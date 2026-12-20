@@ -1,0 +1,124 @@
+// The account can contain models that are newer than the installed catalog.
+const allowed=new Set(['image','video','audio','model'])
+export function mediaKind(...values){
+ for(const value of values){
+  if(typeof value!=='string')continue
+  const type=value.toLowerCase().split(/[?#;]/,1)[0]
+  const name=type.split('/')[0]
+  if(allowed.has(name))return name
+  const ext=type.split('.').pop()
+  if(/^(jpe?g|png|webp|avif|gif)$/.test(ext))return 'image'
+  if(/^(mp4|webm|mov|m4v)$/.test(ext))return 'video'
+  if(/^(wav|mp3|aac|m4a|ogg|flac)$/.test(ext))return 'audio'
+ }
+}
+export function jobKind(file){
+ return mediaKind(file?.kind,file?.mediaType,file?.mimeType,file?.contentType,file?.type,
+  file?.result?.contentType,file?.result?.mimeType,file?.outputFormat,file?.result?.outputFormat,file?.resultUrl,file?.url)
+}
+export const validID=id=>typeof id==='string'&&/^[\w-]{1,160}$/.test(id)
+export const renderId=x=>x?.imgID||x?.id
+export const restricted=x=>x?.sensitiveContentWithheld||x?.urlUnavailable==='sensitiveContent'||
+ x?.mediaEncrypted||(x?.triggeredNSFWFilter===true&&x?.nsfwDetected!==true)
+const rows=value=>Array.isArray(value)?value:[]
+const playable=kind=>['image','video','audio'].includes(kind)
+const delivered=x=>['jobCompleted','completed'].includes(x?.status)
+const link=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value:undefined
+
+// Never persist signed URLs, account data, prompts or reference images in the
+// project index. The render IDs let a saved record find its own local backup.
+export function renderIndex(record){
+ if(restricted(record))return []
+ const jobs=rows(record.jobs)
+ const blocked=new Set(jobs.filter(x=>restricted(x)||restricted(x?.result)).map(renderId))
+ return [...new Set(jobs.filter(delivered).map(renderId).filter(id=>validID(id)&&!blocked.has(id)))]
+}
+
+// Keep the SDK's normal completion and media lookup rules. A render's stored
+// URL can expire before the backed-up bytes or the right to get a new URL.
+export async function projectMedia(client,j,signal){
+ if(!validID(j.id)||restricted(j.record)||restricted(j.statusRecord))return []
+ const originals=rows(j.record?.jobs)
+ const blocked=new Set(originals.filter(x=>restricted(x)||restricted(x?.result)).map(renderId))
+ let result,offline=false
+ try{result=await client.projects.getResult(j.id,{kind:j.media})}
+ catch{offline=true}
+ signal.throwIfAborted()
+ if(restricted(result))return []
+ const current=rows(result?.jobs)
+ const known=new Set(current.map(renderId))
+ // A project response can be truncated. Only use previously indexed, already
+ // delivered IDs for omitted renders. Look those up in the local backup.
+ const extra=originals.filter(x=>delivered(x)&&!known.has(renderId(x)))
+ const found=new Map()
+ for(const job of [...current,...extra]){
+  const id=renderId(job)
+  if(!validID(id)||blocked.has(id)||restricted(job)||!delivered(job)||found.has(id))continue
+  const source=originals.find(x=>renderId(x)===id)
+  const kind=jobKind(job)||jobKind(source)||j.media
+  if(!playable(kind))continue
+  const url=link(job.url)||link(source?.resultUrl)
+  const refresh=!offline&&known.has(id)&&url&&!job.urlUnavailable?async()=>{
+   const p={jobId:j.id,type:'complete'}
+   const next=kind==='image'?await client.projects.downloadUrl({...p,imageId:id}):
+    await client.projects.mediaDownloadUrl({...p,id})
+   return link(next)
+  }:null
+  found.set(id,{id,kind,url,refresh})
+ }
+ return [...found.values()]
+}
+
+async function workflowMedia(client,j){
+ let artifacts
+ try{artifacts=(await client.workflows.get(j.id)).artifacts}catch{}
+ return rows(artifacts?.length?artifacts:j.artifacts)
+  .filter(f=>!restricted(f)&&link(f?.url))
+  .map(f=>({kind:jobKind(f)||j.media,url:f.url}))
+  .filter(f=>playable(f.kind))
+}
+
+export async function showMedia(client,j,panel,signal,backup){
+ const files=j.mode==='workflow'?await workflowMedia(client,j):await projectMedia(client,j,signal)
+ if(signal.aborted)return
+ panel.replaceChildren()
+ if(!files.length){
+  panel.textContent='No playable result available. The file may have expired.'
+  return
+ }
+ for(const file of files){
+  if(signal.aborted)return
+  const el=document.createElement(file.kind==='image'?'img':file.kind)
+  el.controls=true;el.playsInline=true;el.referrerPolicy='no-referrer'
+  panel.append(el)
+  let triedBackup=false,triedRefresh=false
+  // Stop after one exact backup lookup and one new signature. No automatic
+  // resubmission and no unbounded retries on missing or rate-limited files.
+  async function fallback(){
+   if(signal.aborted)return
+   if(file.id&&!triedBackup){
+    triedBackup=true
+    const blob=await backup(file.id)
+    if(signal.aborted)return
+    if(blob?.size){
+     const src=URL.createObjectURL(blob)
+     signal.addEventListener('abort',()=>URL.revokeObjectURL(src),{once:true})
+     el.src=src
+     return
+    }
+   }
+   if(file.refresh&&!triedRefresh){
+    triedRefresh=true
+    try{
+     const url=await file.refresh()
+     if(signal.aborted)return
+     if(url&&url!==file.url){el.src=url;return}
+    }catch{}
+   }
+   if(!signal.aborted)el.replaceWith(document.createTextNode('This result is unavailable from Sogni and local backups.'))
+  }
+  el.onerror=fallback
+  if(file.url)el.src=file.url
+  else await fallback()
+ }
+}

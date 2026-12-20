@@ -1,6 +1,7 @@
 // The account API returns summaries. Recover the first available render from
 // the owner's project, its original list entry, and (as a fallback) metadata
 // embedded in that render. Keep signed links and raw request data out of drafts.
+import {jobKind,mediaKind} from './history-media.js'
 import {readMetadata} from './history-metadata.js'
 import {readStorage,restoreInputs} from './history-inputs.js'
 
@@ -163,7 +164,7 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
  const roots=[...same,project,...same.map(x=>x.parentRequest),record]
  const raw=sources(...roots)
  let model=project?.model?.id||raw('modelId')||j.model||record.model?.id||string(raw('model'))
- const media=j.media||project?.model?.mediaType||project?.model?.type||raw('mediaType')||record.model?.type
+ const media=mediaKind(j.media,project?.model?.mediaType,project?.model?.type,raw('mediaType'),record.model?.type)||jobKind(job)
  const encrypted=project?.mediaEncrypted||record.mediaEncrypted||job?.mediaEncrypted
  const restricted=encrypted||blocked(project)||blocked(record)||(!job&&withheld.size>0)
  let extra={}

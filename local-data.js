@@ -1,3 +1,4 @@
+import {mediaKind,renderIndex} from './history-media.js'
 // Keep credentials out of queue backups, drafts and the Docker data volume.
 async function transaction(dbName,storeName,write,operation){
  const db=await new Promise((resolve,reject)=>{
@@ -64,8 +65,11 @@ export async function projectIndex(wallet){
  return {
   list:()=>history(false,s=>s.getAll(IDBKeyRange.bound([scope],[scope,[]]))),
   remember:rows=>history(true,s=>{
-   for(const {id,modelId,modelName,finishedAt,appSource,jobs} of rows){
-    if(typeof id==='string'&&id)s.put({id,modelId,modelName,finishedAt,appSource,renderCount:jobs?.length||1},[scope,id])
+   for(const row of rows){
+    const {id,modelId,modelName,finishedAt,appSource,jobs}=row
+    const mediaType=mediaKind(row.mediaType)
+    const renderIds=renderIndex(row)
+    if(typeof id==='string'&&id)s.put({id,modelId,modelName,finishedAt,appSource,renderCount:jobs?.length||1,mediaType,renderIds},[scope,id])
    }
    return s.count()
   })

@@ -1,3 +1,4 @@
+import {mediaKind,jobKind,showMedia} from './history-media.js'
 import {originalFiles,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
 import {getArchivedResult} from './archived-result.js'
 import {importProject,importFile} from './history-import.js'
@@ -872,11 +873,21 @@ const icons={
 }
 let restoring,missingInputs=[],literalTags=[]
 let timer,remote=[],historyKey='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
-const historyUrls=new Map()
+const historyUrls=new Map(),activePreviews=new Map()
+function closePreview(uid){
+ const preview=activePreviews.get(uid)
+ if(!preview)return
+ preview.controller.abort()
+ preview.panel.remove()
+ activePreviews.delete(uid)
+}
+function closeAllPreviews(){
+ for(const uid of activePreviews.keys())closePreview(uid)
+}
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
 function tab(name){
- if(name!=='history')restoring?.abort()
+ if(name!=='history'){restoring?.abort();closeAllPreviews()}
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
   if(from&&from!=='settings')previousTab=from
@@ -1013,6 +1024,7 @@ function installUI(){
  account=setupAccount(()=>{
   backup?.updateControls()
   historyGeneration++
+  closeAllPreviews()
   restoring?.abort()
   historySync?.abort()
   historySync=null
@@ -1070,7 +1082,9 @@ function accountClient(){
  return historyClient
 }
 function projectRecord(x){
- const media=catalog.find(m=>m.id===x.modelId)?.mediaType||x.model?.mediaType||x.mediaType
+ if(Array.isArray(x.renderIds)&&!x.jobs)x={...x,jobs:x.renderIds.map(id=>({id,status:'jobCompleted'}))}
+ const media=mediaKind(catalog.find(m=>m.id===x.modelId)?.mediaType,x.model?.mediaType,x.model?.type,x.mediaType,x.type)
+    ||(Array.isArray(x.jobs)?x.jobs.map(jobKind).find(Boolean):undefined)
  const count=x.renderCount||x.jobs?.length||1
  const desc=count+(count===1?' render':' renders')+' · '+(x.appSource||'Sogni')+(x.renderCount?' · Saved record':'')
  return {record:x,uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media,state:x.status||'Completed',shots:[desc],mode:'single',refs:[]}
@@ -1079,10 +1093,11 @@ function workflowRecord(x){
  const params=workflowPlan(x),plan=params?.input
  const seconds=Number(x.createTime)
  const finished=seconds>0?(seconds<1e11?seconds*1000:seconds):Date.parse(x.createdAt)||0
- const kinds=(x.artifacts||[]).map(a=>a.mediaType||a.mimeType?.split('/')[0]||a.type)
+ const artifacts=Array.isArray(x.artifacts)?x.artifacts.filter(Boolean):[]
+ const kinds=artifacts.map(jobKind)
  const lastTool=plan?.steps?.at(-1)?.toolName||''
  const media=kinds.find(m=>['image','video'].includes(m))||(/video/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
- return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[workflowText(params)||x.workflowId],finished,refs:[],params,mode:'workflow',media,artifacts:x.artifacts||[]}
+ return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[workflowText(params)||x.workflowId],finished,refs:[],params,mode:'workflow',media,artifacts}
 }
 function mergeAccount(rows){
  const map=new Map(remote.map(j=>[j.uid,j]))
@@ -1090,20 +1105,41 @@ function mergeAccount(rows){
  remote=Array.from(map.values())
  if(!$('history').hidden)historyView()
 }
-async function loadProjects(epoch){
+async function loadProjects(epoch,signal){
  const client=await accountClient()
  if(epoch!==historyGeneration)return
- const {recent,address}=await recentRecords(client,api,account.value(),historySync?.signal)
- if(epoch!==historyGeneration)return
- let saved=[],warning=''
+ const profile=client.account.currentAccount?.walletAddress?client.account.currentAccount:await client.account.me()
+ const address=profile?.walletAddress||profile?.account?.walletAddress
+ if(!address||epoch!==historyGeneration)return 'Could not verify the account for project history.'
+ const warnings=[]
+ let index
+ // Read this wallet's saved IDs independently of the recent-jobs request.
+ // Refreshes must not overwrite a richer in-memory project with an index row.
  try{
-  const index=await projectIndex(address)
-  saved=await index.list()
+  index=await projectIndex(address)
+  const saved=await index.list()
   if(epoch!==historyGeneration)return
-  if(recent.length)await index.remember(recent)
- }catch{warning='Device index unavailable.'}
- if(epoch===historyGeneration)mergeAccount([...saved,...recent].map(projectRecord))
- return warning
+  const known=new Set(remote.map(j=>j.uid))
+  const rows=saved.map(projectRecord).filter(row=>!known.has(row.uid))
+  if(rows.length)mergeAccount(rows)
+ }catch{warnings.push('Device index unavailable.')}
+ if(epoch!==historyGeneration)return
+ try{
+  const {recent,shortened}=await recentRecords(address,api,account.value(),signal)
+  if(epoch!==historyGeneration)return
+  if(shortened)warnings.push('Showing six days of recent results plus saved records.')
+  const rows=recent.map(projectRecord)
+  mergeAccount(rows)
+  if(index&&recent.length)try{
+   await index.remember(recent.map((x,i)=>({...x,mediaType:rows[i].media})))
+  }catch{warnings.push('Could not update the device index.')}
+ }catch(error){
+  if(signal.aborted)return
+  const reason=[401,403].includes(error.status)?'Check the key in Settings.':
+    error.status===429?'Sogni limited requests. Try again later.':'Try Refresh history again.'
+  warnings.push('Recent projects unavailable. '+reason)
+ }
+ return warnings.join(' ')
 }
 async function loadWorkflows(k,signal){
  // The SDK array omits the server's next offset, so use the paged REST response.
@@ -1135,7 +1171,7 @@ async function syncHistory(){
  $('sync').disabled=true
  $('historyState').textContent='Checking recent projects and workflows…'
  try{
-  const [projects,flows]=await Promise.allSettled([loadProjects(epoch),loadWorkflows(account.value(),request.signal)])
+  const [projects,flows]=await Promise.allSettled([loadProjects(epoch,request.signal),loadWorkflows(account.value(),request.signal)])
   if(epoch!==historyGeneration)return
   const warnings=[]
   if(projects.status==='rejected')warnings.push('Recent projects unavailable.')
@@ -1144,7 +1180,7 @@ async function syncHistory(){
   const count=remote.filter(x=>x.origin==='remote').length
   const describe=(n,noun)=>n+' '+noun+(n===1?'':'s')
   $('historyState').textContent=[describe(count,'project')+' · '+describe(remote.length-count,'workflow'),...warnings,
-   warnings.length?'Check Settings or refresh to retry.':''].join(' ').trim()
+   flows.status==='rejected'?'Refresh history to retry.':''].join(' ').trim()
  }finally{
   if(historySync===request){
    historySync=null
@@ -1158,7 +1194,8 @@ async function findById(){
  if(!/^[\w-]{1,150}$/.test(id))throw Error('Enter a Sogni project ID.')
  const c=await accountClient(),x=await c.projects.getStatus(id)
  if(epoch!==historyGeneration)return
- const item={id,modelId:x.model?.id,modelName:x.model?.name,status:x.status,jobs:x.completedWorkerJobs,finishedAt:x.endTime}
+ const item={id,modelId:x.model?.id||x.modelId,modelName:x.model?.name||x.modelName,status:x.status,
+  mediaType:mediaKind(x.model?.mediaType,x.model?.type,x.mediaType),mediaEncrypted:x.mediaEncrypted,jobs:x.completedWorkerJobs,finishedAt:x.endTime}
  const rec={...projectRecord(item),statusRecord:x}
  if(item.jobs?.length)projectIndex(c.account?.currentAccount?.walletAddress).then(index=>index.remember([item])).catch(()=>{})
  selectMedia('all')
@@ -1308,10 +1345,12 @@ function historyView(){
  localSnapshot=completedSnapshot()
  const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
  if(mediaFilter!=='all'&&(j.mode==='sequence'?'video':j.media)!==mediaFilter&&
-    !j.artifacts?.some(a=>[a.mediaType,a.type,a.mimeType?.split('/')[0]].includes(mediaFilter)))return false
+    !j.artifacts?.some(a=>jobKind(a)===mediaFilter))return false
  if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
- return [labelOf(j),j.id,j.model,j.identity,j.personaText,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
+ return [labelOf(j),j.id,j.model,j.identity,j.personaText,j.record?.appSource,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
  }).sort((a,b)=>(b.finished||b.created||0)-(a.finished||a.created||0))
+ const visible=new Set(rows.map(j=>j.uid))
+ for(const uid of activePreviews.keys())if(!visible.has(uid))closePreview(uid)
  if(!rows.length)list.append(node('p',q||scope!=='all'||mediaFilter!=='all'?'No matching generations.':'No generations to show yet.'))
  for(const j of rows){
  const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
@@ -1327,29 +1366,28 @@ function historyView(){
  if(j.visualStyle?.name)meta.append(node('small','Style · '+j.visualStyle.name,'stamp'))
  if(j.origin==='remote')meta.append(node('small',(j.media?j.media.toUpperCase()+' · ':'')+j.id,'stamp'))
  head.append(meta);card.append(head,body,foot)
- foot.append(button('View',async()=>{
- if(body.childNodes.length){body.replaceChildren();return}
- try{
- if(local){
- const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
- if(output){tab('gallery');output.scrollIntoView({block:'center'});return}
- }else{
- const epoch=historyGeneration,c=await accountClient()
- const files=j.mode==='workflow'?(await c.workflows.get(j.id)).artifacts:(await c.projects.getResult(j.id,{kind:j.media})).jobs
- if(epoch!==historyGeneration||!card.isConnected)return
- for(const f of files||[]){
- if(f.sensitiveContentWithheld||f.urlUnavailable==='sensitiveContent')continue
- if(!/^https:\/\//i.test(f.url||''))continue
- const type=f.kind||f.mediaType||f.mimeType?.split('/')[0]||f.type||j.media
- if(!['video','image','audio'].includes(type))continue
- const el=node(type==='image'?'img':type);el.controls=true;el.playsInline=true;el.referrerPolicy='no-referrer'
- el.onerror=()=>el.replaceWith(node('p','This media is no longer available.'))
- el.src=f.url;body.append(el)
- }
- }
- if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni. The file may have expired.'))
- }catch(e){body.append(node('p',safe(e)))}
- }),button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
+ // A second history page may arrive while a preview is loading. Retain its
+ // panel and abort controller across merges, scoped to the current account.
+ if(activePreviews.has(j.uid))body.append(activePreviews.get(j.uid).panel)
+ const view=button(activePreviews.has(j.uid)?'Close':'View',async()=>{
+  if(local){
+   const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
+   if(output){tab('gallery');output.scrollIntoView({block:'center'})}
+   return
+  }
+  if(activePreviews.has(j.uid)){closePreview(j.uid);view.textContent='View';return}
+  const controller=new AbortController(),signal=controller.signal
+  const panel=node('div','Loading result…')
+  activePreviews.set(j.uid,{panel,controller})
+  body.append(panel)
+  view.textContent='Close'
+  try{
+   const c=await accountClient()
+   if(signal.aborted)return
+   await showMedia(c,j,panel,signal,id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress))
+  }catch{if(!signal.aborted)panel.textContent='Could not load this result. Try Refresh history.'}
+ })
+ foot.append(view,button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
  const saveActions=node('div','','savedHistory')
  saveActions.append(button('Save prompt',()=>saveHistoryPrompt(j),'link'))
  if(j.visualStyle?.direction)saveActions.append(button('Save style',()=>saved.saveStyle(j.visualStyle),'link'))

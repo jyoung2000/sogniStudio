@@ -20,28 +20,40 @@ export function workflowPlan(x){
  const inputs=x.inputs||x.request?.inputs||x.input?.inputs
  if(workflowId&&inputs&&typeof inputs==='object')return {workflowId,inputs,mediaReferences}
 }
-// Keep the account list in memory only. The public SDK listRecent summary
+// Keep the account list in memory only. The SDK's listRecent summary
 // discards prompt, seed and reference information supplied by some clients.
-export async function recentRecords(client,api,key,signal){
- const address=client.account.currentAccount?.walletAddress||(await client.account.me()).walletAddress
+export async function recentRecords(address,api,key,signal){
  if(!address)throw Error('Missing account address.')
- const query=new URLSearchParams({role:'artist',address,state:'completed',mediaOnly:'true',since:Date.now()-7*86400000,limit:100})
- const response=await fetch(api+'jobs/list?'+query,{headers:{'api-key':key},cache:'no-store',redirect:'error',signal})
- if(!response.ok)throw Error('Sogni projects unavailable.')
+ const query=new URLSearchParams({role:'artist',address,state:'completed',mediaOnly:'true',limit:100})
+ // Match listRecent's one-minute allowance for clock skew and transit.
+ // Retry just once on an invalid range, never for auth failures or 429.
+ const day=86400000
+ let response,shortened=false
+ for(const range of [7*day-60000,6*day]){
+  signal?.throwIfAborted()
+  query.set('since',String(Date.now()-range))
+  response=await fetch(api+'jobs/list?'+query,{headers:{'api-key':key},cache:'no-store',redirect:'error',signal})
+  if(response.ok)break
+  if(!shortened&&[400,422].includes(response.status)){
+   shortened=true
+   await response.body?.cancel()
+   continue
+  }
+  throw Object.assign(Error('Sogni projects unavailable.'),{status:response.status})
+ }
  const {data}=await response.json()
  if(!Array.isArray(data?.jobs))throw Error('Invalid job list.')
  const projects=new Map()
  for(const job of data.jobs){
   const p=job?.parentRequest
-  if(!p?.id||!/^[\w-]{1,150}$/.test(p.id))continue
+  if(typeof p?.id!=='string'||!/^[\w-]{1,150}$/.test(p.id))continue
   if(!projects.has(p.id))projects.set(p.id,{...p,modelId:p.model?.id||p.modelId,modelName:p.model?.name||p.modelName,jobs:[]})
   const record=projects.get(p.id)
   record.jobs.push(job)
-  record.finishedAt=Math.max(record.finishedAt||0,Number(job.endTime)||0)
+  record.finishedAt=Math.max(Number(record.finishedAt)||0,Number(job.endTime)||0)
  }
- return {recent:[...projects.values()],address}
+ return {recent:[...projects.values()],shortened}
 }
-
 export async function originalFiles(job,mobile,signal){
  const refs=[]
  for(const [i,ref] of (job.refs||[]).entries()){

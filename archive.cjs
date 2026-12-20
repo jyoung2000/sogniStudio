@@ -124,7 +124,7 @@ async function download(url, target, expected, cancel, request) {
 async function readAPI(endpoint, key, signal) {
   const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.12'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.13'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -142,11 +142,20 @@ async function recent(get, processGroup, catalog) {
   const account = await get('/v1/account/me')
   const address = account.walletAddress || account.account?.walletAddress
   if (!address) throw Error('Missing account')
-  const params = new URLSearchParams({role:'artist', address, state:'completed', mediaOnly:true,
-    since:Date.now()-7*86400000, limit:100})
-  const {jobs} = await get('/v1/jobs/list?'+params)
+  // Like projects.listRecent, allow a minute for transport and clock skew.
+  // If the server rejects the time window, make one shorter request.
+  const list = since => get('/v1/jobs/list?'+new URLSearchParams({
+    role:'artist', address, state:'completed', mediaOnly:true, since, limit:100
+  }))
+  let result
+  try {
+    result = await list(Date.now()-7*86400000+60000)
+  } catch (e) {
+    if (e.status!==400 && e.status!==422) throw e
+    result = await list(Date.now()-6*86400000)
+  }
   const groups = new Map()
-  for (const row of jobs) {
+  for (const row of result.jobs) {
     const id = row?.parentRequest?.id
     if (!validId(id) || !completed(row)) continue
     if (!groups.has(id)) groups.set(id, [])

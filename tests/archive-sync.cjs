@@ -32,6 +32,35 @@ const finish = service => waitFor(()=>!service.status().running)
 const account={walletAddress:'0x'+'a'.repeat(40)}
 const empty = p => p==='/v1/account/me'?account:p.startsWith('/v1/jobs/')?{jobs:[]}:{workflows:[]}
 
+test('media history stays inside seven days and retries only rejected windows once',async t=>{
+  const day=86400000, now=1780000000000
+  t.mock.method(Date,'now',()=>now)
+  for(const codes of [[],[400],[422],[400,422],[401],[403],[429],[503]]){
+    const requests=[]
+    const read=async p=>{
+      if(!p.startsWith('/v1/jobs/list?'))return empty(p)
+      const q=new URLSearchParams(p.split('?')[1])
+      requests.push(Object.fromEntries(q))
+      const status=codes[requests.length-1]
+      if(status)throw Object.assign(Error('Request rejected'),{status})
+      return {jobs:[{id:'off-app',status:'jobCompleted',parentRequest:{id:'external',appSource:'sogni-web'}}]}
+    }
+    const backup=createArchive({dir:setup(t),read:async p=>p==='/v2/projects/external'
+      ?{project:{id:'external',model:{type:'image'},completedWorkerJobs:[
+        {id:'off-app',status:'jobCompleted',resultUrl:url('saved')}
+      ]}}:read(p), request:async()=>response(png)})
+    backup.action('sync','demo')
+    await finish(backup)
+    const trial=[400,422].includes(codes[0])
+    const expected=[now-7*day+60000,...(trial?[now-6*day]:[])]
+    assert.deepEqual(requests,expected.map(since=>({role:'artist',address:account.walletAddress,
+      state:'completed',mediaOnly:'true',since:String(since),limit:'100'})),String(codes))
+    const success=codes.length<expected.length
+    assert.equal(backup.status().saved,success?1:0)
+    assert.equal(backup.status().failed,success?0:1)
+  }
+})
+
 test('multiple renders, two workflow pages, withheld media and local content dedup survive restart',async t=>{
   const dir=setup(t), calls=[], downloads=[]
   const local=Buffer.concat([png,Buffer.from('old')])

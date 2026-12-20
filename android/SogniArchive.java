@@ -48,12 +48,17 @@ final class SogniArchive {
         h.setUseCaches(false);h.setInstanceFollowRedirects(false);
         h.setConnectTimeout(15000);h.setReadTimeout(30000);
         h.setRequestProperty("Accept-Encoding","identity");
-        h.setRequestProperty("User-Agent","Takechain/0.12 Android");
+        h.setRequestProperty("User-Agent","Takechain/0.13 Android");
         return h.getResponseCode();
     }
     private void close(HttpsURLConnection h){
         run.connection=null;
         h.disconnect();
+    }
+    private static final class ApiError extends IOException {
+        private static final long serialVersionUID=1L;
+        final int status;
+        ApiError(int status){this.status=status;}
     }
     private JSONObject api(String path)throws Exception{
         check();
@@ -63,13 +68,24 @@ final class SogniArchive {
             else h.setRequestProperty("api-key",key);
             int status=request(h);
             if(status==429)rateLimited=true;
-            if(status!=200)throw new IOException();
+            if(status!=200)throw new ApiError(status);
             try(InputStream in=h.getInputStream()){
                 JSONObject body=new JSONObject(read(in,8*1024*1024));
                 if(!"success".equals(body.optString("status")))throw new IOException();
                 return body.getJSONObject("data");
             }
         }finally{close(h);}
+    }
+    private JSONArray recentJobs(String wallet)throws Exception{
+        final long day=86400000L;
+        String path="/v1/jobs/list?role=artist&address="+wallet+"&state=completed&mediaOnly=true&limit=100&since=";
+        // Stay a minute inside the server's seven-day limit, as in the SDK.
+        try{
+            return api(path+(System.currentTimeMillis()-7*day+60000)).getJSONArray("jobs");
+        }catch(ApiError e){
+            if(e.status!=400&&e.status!=422)throw e;
+            return api(path+(System.currentTimeMillis()-6*day)).getJSONArray("jobs");
+        }
     }
     private static String string(JSONObject o,String field){
         return o!=null&&o.opt(field) instanceof String?o.optString(field):"";
@@ -238,8 +254,7 @@ final class SogniArchive {
         }
         Map<String,List<JSONObject>> groups=new LinkedHashMap<>();
         try{
-            long since=System.currentTimeMillis()-7L*24*60*60*1000;
-            JSONArray jobs=api("/v1/jobs/list?role=artist&address="+wallet+"&state=completed&mediaOnly=true&since="+since+"&limit=100").getJSONArray("jobs");
+            JSONArray jobs=recentJobs(wallet);
             for(int i=0;i<jobs.length();i++){
                 JSONObject job=jobs.optJSONObject(i);
                 if(!completed(job))continue;
