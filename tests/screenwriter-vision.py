@@ -1,5 +1,8 @@
 """Exercise WebView and browser vision requests with generated test data, offline."""
 import os
+import base64
+import subprocess
+import tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -72,5 +75,60 @@ with sync_playwright() as p:
         ['https://api.sogni.ai/v1/chat/completions', [[1024,256]]],
         ['https://api.sogni.ai/v1/chat/completions', []],
     ], result
+    # Exercise actual in-browser seeking on a small 610-second clip.
+    # The first half is red and the last half blue. No user media or key.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'private.mp4'
+        subprocess.run([os.environ.get('FFMPEG','ffmpeg'),'-loglevel','error',
+            '-f','lavfi','-i','color=red:size=160x90:rate=2:duration=310',
+            '-f','lavfi','-i','color=blue:size=160x90:rate=2:duration=300',
+            '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]','-map','[v]',
+            '-c:v','libx264','-threads','1','-g','10','-pix_fmt','yuv420p',str(path)],check=True)
+        source = base64.b64encode(path.read_bytes()).decode()
+    video_result = page.evaluate("""async source => {
+        const {writeShots} = await import('./screenwriter.js')
+        const calls = []
+        window.fetch = async (_,request) => {
+            const body = JSON.parse(request.body)
+            const content = body.messages[1].content
+            if (/private|data:video|video_url|audio_url|blob:/.test(request.body)) throw Error('Unwanted data')
+            const shots = JSON.parse(Array.isArray(content)?content[0].text:content).shots.map(()=>'By the sea.')
+            calls.push(content)
+            return Response.json({choices:[{message:{content:JSON.stringify({shots})}}]})
+        }
+        const file = new File([Uint8Array.from(atob(source),s=>s.charCodeAt(0))],'private.mp4',{type:'video/mp4'})
+        const asset = {tag:'@video1',role:'Motion',kind:'video',file,seconds:610,timeline:true,start:10}
+        const inputs = {apiKey:'mock-key',shots:['By the sea.',...Array(39).fill('')],durations:Array(40).fill(15),assets:[asset]}
+        await writeShots(inputs)
+        if (typeof calls[0]!=='string') throw Error('Missing opt-in')
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 64
+        const photo = new File([await new Promise(ok=>canvas.toBlob(ok))],'private.png',{type:'image/png'})
+        const photos = Array.from({length:9},(_,i)=>({tag:'@image'+(i+1),kind:'image',file:photo,role:'Portrait'}))
+        await writeShots({...inputs,assets:[asset,...photos],includePhotos:true,includeVideoFrames:true})
+        await writeShots({...inputs,shots:['By the sea.'],assets:[{...asset,timeline:false}],includeVideoFrames:true})
+        const frames = content=>content.filter(p=>p.type==='image_url')
+        const sheets = frames(calls[1]).slice(9), colors=[]
+        for (const part of sheets) {
+            const image = new Image()
+            image.src = part.image_url.url
+            await image.decode()
+            if (image.width!==320 || image.height!==180) throw Error('Wrong grid dimensions')
+            const ctx = canvas.getContext('2d')
+            ctx.drawImage(image,0,0,64,64)
+            for (const y of [16,48]) for (const x of [16,48]) {
+                const [red,green,blue] = ctx.getImageData(x,y,1,1).data
+                colors.push(red>180?'red':blue>180?'blue':'missing')
+            }
+        }
+        const labels = calls[1].filter(p=>p.type==='text').slice(10)
+        if (!labels[0].text.includes('shot 1 at 17.50s') ||
+            !labels.at(-1).text.includes('shot 40 at 602.50s')) throw Error('Incorrect source offsets')
+        try { await writeShots({...inputs,assets:[{...asset,start:400}],includeVideoFrames:true}) }
+        catch (e) { if(!e.message.includes('do not fit')) throw e }
+        return [calls.length,frames(calls[1]).length,frames(calls[2]).length,colors]
+    }""",source)
+    assert video_result == [3,19,3,['red']*20+['blue']*20],video_result
     browser.close()
     print('PASS · Screenwriter photo opt-in, metadata handling and adapter routing')
+    print('PASS · Video opt-in, source offsets and 40 sampled frames with 9 attached photos')

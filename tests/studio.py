@@ -35,9 +35,9 @@ with sync_playwright() as p:
     page.fill('#find','balanced')
     page.locator('.modelEntry').first.click()
     assert 'Balanced' in page.inner_text('#currentModel')
-    click('#custom');page.fill('#minutes','3');page.fill('#sec','1')
+    click('#custom');page.fill('#minutes','10');page.fill('#sec','1')
     assert page.is_disabled('#applyTime')
-    page.fill('#sec','0');click('#applyTime')
+    page.fill('#minutes','3');page.fill('#sec','0');click('#applyTime')
     assert page.locator('#shotTabs button').count()==12
     click('#account');page.fill('#key','demo-key');click('#closeKey')
     click('#showPersonas');page.fill('#personaName','Nova')

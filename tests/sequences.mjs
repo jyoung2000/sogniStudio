@@ -20,11 +20,11 @@ async function params(job,shot=0){
  return result
 }
 
-for(const invalid of [0,4,100.9,181,Infinity,'15',null])assert.throws(()=>shotPlan(invalid))
+for(const invalid of [0,4,100.9,601,Infinity,'15',null])assert.throws(()=>shotPlan(invalid))
 assert.deepEqual(sequencePlan(base),[15,15])
 assert.deepEqual(shotPlan(121),[15,15,15,15,15,15,15,8,8])
 assert.throws(()=>sequencePlan({...base,duration:31}))
-for(let seconds=5;seconds<=180;seconds++){
+for(let seconds=5;seconds<=600;seconds++){
  const plan=shotPlan(seconds)
  assert.equal(plan.length,Math.ceil(seconds/15))
  assert.equal(plan.reduce((a,b)=>a+b),seconds)
@@ -63,4 +63,45 @@ for(const model of ids){
 const single=await params({...base,mode:'single',media:'image',params:{contextImages:['@image1']},singlePrompt:'Character reference'})
 assert.equal(single.positivePrompt,'Character reference')
 assert.equal(single.contextImages[0],pic.file)
-console.log('PASS · 176 durations, legacy plans, asset limits, '+ids.length+' H3 models × 3 shapes, persona images and voice')
+console.log('PASS · 596 durations, legacy plans, asset limits, '+ids.length+' H3 models × 3 shapes, persona images and voice')
+
+// The clip at the SDK boundary must always be the matching cut, even after
+// resuming a later shot and even when the last two sections were rebalanced.
+const source={...vid,timeline:true,start:10,seconds:610}
+const movie={...base,refs:[source],duration:600,shots:Array(40).fill('Restyle @video1')}
+async function clip(job,i){
+ const cuts=[]
+ let sent
+ const client={projects:{create:async p=>{
+  sent=p
+  return {waitForCompletion:async()=>{},jobs:[{getResultData:async()=>new Blob(['ok'])}]}
+ }}}
+ await render({...job},i,client,async()=>pic.file,async()=>{},null,async(file,start,d)=>{
+  assert.equal(file,source.file)
+  cuts.push([start,d])
+  return Buffer.from('cut')
+ })
+ assert.equal(sent.referenceVideo.toString(),'cut')
+ const wire=makeMessage('test',sent,{type:'video'}).keyFrames[0]
+ return {cuts,wire,sent}
+}
+const last=await clip(movie,39)
+assert.deepEqual(last.cuts,[[595,15]])
+assert.deepEqual(last.sent.referenceVideoDurations,[15])
+assert.equal(last.wire.frames,362)
+assert(last.wire.hasReferenceVideo1)
+assert.match(last.sent.positivePrompt,/timing, camera movement/)
+const control={...movie,model:'minimax-h3-ref2va-fp8_v2v_controlnet',pin:false,
+ duration:31,shots:movie.shots.slice(0,3),controlNet:{name:'pose',strength:.85,preserveAudio:true}}
+const scene=await clip(control,2)
+assert.deepEqual(scene.cuts,[[33,8]])
+assert(scene.wire.hasReferenceVideo)
+assert.equal(scene.wire.frames,192)
+assert.deepEqual(scene.wire.currentControlNetsJob,[{name:'pose',controlStrength:.85,preserveAudio:true}])
+assert(!scene.sent.keyframes&&!scene.sent.positivePrompt.includes('@'))
+await assert.rejects(()=>clip({...control,refs:[source,pic,pic]},0),/one appearance/)
+await assert.rejects(()=>clip({...control,refs:[source,voice]},1),/separate audio/)
+await assert.rejects(()=>clip({...control,pin:true},0),/keyframes/)
+await assert.rejects(()=>clip({...control,refs:[source,vid]},0),/one video/)
+await assert.rejects(()=>clip({...movie,refs:[{...source,start:11}]},39),/beyond/)
+console.log('PASS · 10-minute timeline, H3 Control SDK inputs, offsets and incompatible references')

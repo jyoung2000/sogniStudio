@@ -1,8 +1,10 @@
+import {setupPairing} from './pairing.js'
 import {savedLibrary} from './saved.js'
 import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
-import {render,extension,shotPlan,sequencePlan,validateReferences} from './engine.mjs'
+import {cutReference} from './sourcecuts.js'
+import {render,extension,shotPlan,sequencePlan,sourceWindow,isControl} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
@@ -14,13 +16,13 @@ const sequence=()=>$('mode').value==='sequence'
 const plan=()=>sequence()?shotPlan(+$('length').value):[+$('seconds').value||0]
 const count=()=>plan().length
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-let current=0,customDuration=false,library,catalogUI,account,backup,saved
+let current=0,customDuration=false,library,catalogUI,account,backup,saved,pairing
 const attached=[]
 const visual=styleControls(selection=>{
  $('saveStyle').disabled=!selection
  $('activeStyleTitle').textContent=selection?.customName||'Visual style'
 })
-for(let i=0;i<12;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
+for(let i=0;i<40;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
 function showShot(i){
  const durations=plan()
  current=i>=durations.length?0:i
@@ -56,9 +58,9 @@ function timing(){
 }
 function editTime(){
  const minutes=$('minutes').valueAsNumber,seconds=$('sec').valueAsNumber,t=minutes*60+seconds
- const valid=Number.isInteger(minutes)&&minutes>=0&&Number.isInteger(seconds)&&seconds>=0&&seconds<=59&&t>=5&&t<=180
+ const valid=Number.isInteger(minutes)&&minutes>=0&&Number.isInteger(seconds)&&seconds>=0&&seconds<=59&&t>=5&&t<=600
  $('applyTime').disabled=!valid
- $('timeHint').textContent=valid?fmt(t)+' · '+shotPlan(t).join('s + ')+'s':'Choose 0:05 to 3:00. Seconds must be 0–59.'
+ $('timeHint').textContent=valid?fmt(t)+' · '+shotPlan(t).join('s + ')+'s':'Choose 0:05 to 10:00. Seconds must be 0–59.'
  return valid?t:0
 }
 function setTime(t,custom){
@@ -115,7 +117,7 @@ function frame(blob,seconds){
  })
 }
 async function join(files,durations=files.map(()=>15)){
- if(!files.length||files.length>12)throw Error('Choose 1–12 clips.')
+ if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
  for(const [i,file] of files.entries())await new Promise((ok,no)=>{
  const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{URL.revokeObjectURL(v.src);if(v.duration>=durations[i]-.08&&v.duration<17)ok();else no(Error('A clip is too short or too long for its target duration.'))};v.onerror=()=>no(Error('Unsupported video'));v.src=URL.createObjectURL(file)
  })
@@ -158,7 +160,56 @@ for(const f of fields){
  }
  f.onkeydown=e=>{if(e.key==='Escape')menu.replaceChildren();if(e.key==='Enter'&&menu.firstChild){e.preventDefault();menu.firstChild.click()}}
 }
+const control=()=>sequence()&&isControl($('model').value)
+const guideSettings=()=>control()?{name:$('guide').value,strength:+$('guideStrength').value,preserveAudio:$('keepAudio').checked}:undefined
+function sourceAsset(){
+ return sequence()?assets.find(a=>a.kind==='video'&&(a.seconds>15.0001||control())):null
+}
+function sourceDisplay(){
+ const a=sourceAsset()
+ $('controlGuide').hidden=!control()
+ $('pin').parentElement.hidden=control()
+ $('audio').parentElement.hidden=control()
+ $('audio').parentElement.parentElement.classList.toggle('controlUpload',control())
+ $('sourceRange').hidden=!a
+ if(!a)return
+ const start=a.start??0,length=+$('length').value
+ const until=Math.min(86400,Math.ceil(a.seconds-.0001))
+ const valid=Number.isInteger(start)&&start>=0&&start+length<=until
+ $('sourceStart').max=Math.max(0,until-5)
+ if(document.activeElement!==$('sourceStart'))$('sourceStart').value=start
+ $('cutCount').textContent=(plan().length*(+$('copies').value||1))+' renders'
+ $('cutSummary').textContent=valid?fmt(start)+' – '+fmt(start+length)+' of '+fmt(until)+' · '+plan().length+' shots per copy':'Shorten the duration or choose an earlier start.'
+ $('cutSummary').classList.toggle('warning',!valid)
+}
+function setSourceLength(){
+ const source=sourceAsset()
+ if(!source)return
+ const n=Math.min(600,Math.min(86400,Math.ceil(source.seconds-.0001))-(source.start??0))
+ if(!Number.isInteger(n)||n<5||source.start<0)return flash('Choose a whole-second start with at least 5 seconds left.')
+ current=0;setTime(n,![15,30,60,120].includes(n))
+}
+$('sourceStart').oninput=()=>{
+ const a=sourceAsset()
+ if(a){a.start=$('sourceStart').valueAsNumber;sourceDisplay()}
+}
+$('fitSource').onclick=setSourceLength
+// Chunked copies detach Android content-provider files before requesting a
+// persistent IndexedDB job. Avoid a single multi-gigabyte ArrayBuffer.
+async function keepFile(file){
+ if(!mobile)return file
+ const pieces=[]
+ for(let offset=0;offset<file.size;offset+=4*1024**2)
+  pieces.push(new Blob([await file.slice(offset,offset+4*1024**2).arrayBuffer()]))
+ return new File(pieces,file.name,{type:file.type})
+}
+function referenceDraft(){
+ const source=sourceAsset()
+ return assets.map(a=>({...a,timeline:a===source,start:a===source?(a.start??0):undefined}))
+}
+
 function renderAssets(){
+ sourceDisplay()
  $('refCount').textContent=assets.length+' added'
  $('assets').replaceChildren()
  for(const a of assets){
@@ -199,20 +250,33 @@ for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','au
  const added=[]
  try{
  if(assets.filter(a=>a.kind===kind).length+list.length>max)throw Error('Maximum '+max+' '+kind+' files.')
- let sum=assets.reduce((n,a)=>n+(a.seconds||0),0)
+ let sum=assets.filter(a=>a.kind==='video').reduce((n,a)=>n+(a.seconds||0),0)
  for(const file of list){
  if(!(kind==='audio'?file.type.startsWith('audio/'):kind==='video'?file.type==='video/mp4':['image/jpeg','image/png'].includes(file.type)))throw Error('Choose JPEG, PNG or MP4.')
- const stored=mobile?new File([await file.arrayBuffer()],file.name,{type:file.type}):file
+ if(kind==='video'&&file.size>=(mobile?2:4)*1024**3)throw Error('Choose a source MP4 under '+(mobile?2:4)+' GiB.')
+ if(mobile&&file.size>64*1024**2)$('assetmsg').textContent='Copying media into the app…'
+ const stored=await keepFile(file)
  const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':'Character A'}
  added.push(a)
- if(kind==='video'&&$('mode').value==='sequence'){
+ if(kind==='video'){
  a.seconds=await duration(a.url);sum+=a.seconds
- if(!Number.isFinite(sum)||a.seconds<2||sum>15.0001)throw Error('MP4s need 2–15 seconds each, 15 seconds combined.')
+ if(!Number.isFinite(sum)||a.seconds<=0)throw Error('The MP4 has no readable duration.')
+ if(sequence()){
+  const single=list.length===1&&!assets.some(v=>v.kind==='video')
+  if((control()||sum>15.0001)&&!single)throw Error('Use one source MP4 or up to three short references totaling 15 seconds.')
+  if(a.seconds<(control()?5:2))throw Error(control()?'Use a video at least 5 seconds long.':'References must be at least 2 seconds.')
+  if(a.seconds>15.0001||control()){a.start=0;a.role='Character and action'}
+ }
  }
  }
  }catch(e){added.forEach(a=>URL.revokeObjectURL(a.url));$('assetmsg').textContent=safe(e);throw e}
  $('assetmsg').textContent=''
  for(const a of added){a.tag='@'+kind+(++ids[kind]);assets.push(a)}
+ if(kind==='video'&&sourceAsset()){
+  setSourceLength()
+  if(control()&&!$('s0').value.trim())$('s0').value='Recreate the source scene, matching its subject, motion, camera path and timing. Keep the same look across shots.'
+  showShot(current)
+ }
  note('');renderAssets();status(assets.length+' references ready')
  })
 }
@@ -355,16 +419,18 @@ $('mention').onclick=()=>{
  if(!menu.children.length){active.setRangeText('',active.selectionStart-1,active.selectionStart,'end');flash('Upload a file or create a persona first.')}
 }
 $('ai').onclick=()=>lock(async()=>{
- const original=texts(),files=assets.map(a=>({...a}))
+ const original=texts(),files=referenceDraft()
  if(!original[0])throw Error('Write a first prompt for Screenwriter.')
+ if(sourceAsset())sourceWindow({refs:files,shots:original,duration:+$('length').value,model:$('model').value,controlNet:guideSettings()},0)
  const {shots,identity,personas}=prepareCast(original,sequence()?$('identity').value:'',files)
- const task=['all','extend','polish'][$('style').selectedIndex]
+ const task=['all','extend','polish','current'][$('style').selectedIndex]
  if(task==='extend'&&shots.every(Boolean))throw Error('Leave a shot empty to extend the sequence.')
  const apiKey=key()
  $('writerStatus').textContent='Drafting with Sogni Intelligence…'
  try{
   const improved=await writeShots({apiKey,model:$('llm').value,shots,durations:plan(),task,continuity:identity,
-   assets:files,personas,media:sequence()?'video':$('kind').value,style:$('genre').value,
+   currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
+   includeVideoFrames:$('videoVision').checked,assets:files,personas,media:sequence()?'video':$('kind').value,style:$('genre').value,
    targetModel:sequence()?$('model').value:$('pick').value,instructions:$('writerNotes').value,includePhotos:$('vision').checked})
   previous=original;improved.forEach((s,i)=>fields[i+1].value=s)
   showShot(current)
@@ -446,8 +512,8 @@ $('mode').onchange=()=>{
  $('h3').hidden=m!=='sequence'
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
- $('refHint').textContent=m==='sequence'?'Up to 9 images, 3 videos and 3 audio clips. 12 files total including personas. Videos must total 15s or less.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
- $('shots').hidden=m==='workflow';timing();cast();visual.sync()
+ $('refHint').textContent=control()?'Add your MP4 with Videos. Select one image at most. Separate audio and keyframes are unavailable.':m==='sequence'?'Use one long MP4 for a timeline up to 10 minutes, or up to 3 clips totaling 15s. Up to 9 images, 3 audio clips and 12 files total.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
+ $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
 let db
 async function store(){
@@ -538,13 +604,14 @@ async function enqueue(){
  if(sequence()&&!$('durationEditor').hidden)throw Error('Apply or cancel the custom duration first.')
  const visualStyle=visual.snapshot()
  let params={},model=$('model').value,media='video',singlePrompt
- let refs=assets.map(({tag,file,seconds,kind,role})=>({tag,file,name:file.name,seconds,kind,role}))
+ let refs=referenceDraft().map(({tag,file,seconds,kind,role,timeline,start})=>({tag,file,name:file.name,seconds,kind,role,...(timeline?{timeline,start}:{})}))
  const {shots,identity,personas,personaText}=mode==='workflow'?{shots:[''],identity:'',personas:[],personaText:''}:prepareCast(texts(),sequence()?$('identity').value.trim():'',refs)
  if(mode==='sequence'){
  if(picked()?.tags?.includes('premium')&&!confirm('This H3 model is marked Premium. Queue '+(shots.length*n)+' renders with subscription billing? Check your plan before running.'))return false
  if(!refs.length||!shots[0])throw Error('Choose a visual reference and describe the first shot.')
  for(const a of refs)if(a.kind==='video'&&!a.seconds)a.seconds=await duration(assets.find(x=>x.tag===a.tag).url)
- validateReferences(refs)
+ sourceWindow({refs,shots,duration:+$('length').value,model,controlNet:guideSettings()},0)
+ if((control()||sourceAsset()||shots.length>12)&&!confirm('Queue '+(shots.length*n)+' separate Sogni renders for '+n+' video'+(n>1?'s':'')+'? Each request can use plan capacity or Spark. Longer jobs need extra storage and time.'))return false
  }else if(mode==='single'){
  const m=catalog.find(x=>x.id===$('pick').value)
  if(!m)throw Error('Choose a model')
@@ -569,12 +636,17 @@ async function enqueue(){
  if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
  for(let i=0;i<n;i++){
- const j={mode,model,media,personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
- square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ const j={mode,model,media,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
  const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
- refs.forEach((a,k)=>form.append('asset'+k,a.file))
+ for(const [index,asset] of refs.entries()){
+  if(!asset.timeline){form.append('asset'+index,asset.file);continue}
+  note('Saving the source MP4 to Docker…')
+  const response=await fetch('/source/'+j.uid,{method:'POST',headers:{'x-takechain':'1'},body:asset.file})
+  if(!response.ok)throw Error((await response.json()).error||'Source upload failed.')
+ }
  await server('add',form)
  }
  }
@@ -608,7 +680,7 @@ async function batch(){
  j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
  await store()
- const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey)
+ const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference)
  account.generation(apiKey)
  j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
  if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
@@ -636,6 +708,7 @@ async function init(){
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
+ pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]))
  if(mobile){await restore();navigator.storage?.persist?.().catch(()=>{})}
  else{
  await server('status')
@@ -677,11 +750,13 @@ function tab(name){
   if(account.value())void syncHistory()
  }
  if(name==='models')catalogUI.open()
+ if(name!=='settings')pairing?.hide()
  backup?.visible(name)
  window.scrollTo(0,0)
 }
 function openKey(){tab('settings');$('key').focus()}
 function headline(){
+ sourceDisplay()
  const mode=$('mode').value
  const m=picked()
  if(catalogUI&&(m||mode==='workflow'))catalogUI.sync(m,mode==='workflow'?$('tool').value:'')
@@ -1003,7 +1078,10 @@ async function reuse(j){
  }
  $('mode').value=m;current=0;$('length').value=m==='sequence'?(item.duration??item.shots.length*15):30;customDuration=![15,30,60,120].includes(+$('length').value)
  $('shape').selectedIndex=item.square?2:item.portrait?1:0;
- $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('vision').checked=false;$('writerStatus').textContent=''
+ $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('vision').checked=false;$('videoVision').checked=false;$('writerStatus').textContent=''
+ $('guide').value=item.controlNet?.name??'depth'
+ $('guideStrength').value=String(item.controlNet?.strength??1).replace(/^0\./,'.')
+ $('keepAudio').checked=item.controlNet?.preserveAudio??true
  $('pin').checked=!!item.pin
  $('identity').value=item.identity||'';$('copies').value='1'
  fields.slice(1).forEach((f,i)=>f.value=item.shots[i]||'')

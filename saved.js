@@ -269,7 +269,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   })
  }
  $('deleteEntry').onclick=()=>{
-  if(!editing||!confirm('Delete “'+editing.name+'” from this library? Existing drafts and jobs will keep their copies.'))return
+  if(!editing||!confirm('Delete “'+editing.name+'” here and on synced devices? Existing drafts and jobs will keep their copies.'))return
   change(async()=>{
    await deleteEntry(editing)
    await browse(kind,true)
@@ -293,5 +293,8 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
  search.oninput=render
  window.addEventListener('focus',()=>{if(!dialog.open)void counts()})
  void counts()
- return {savePrompt:payload=>editor('prompt',payload),saveStyle:payload=>editor('style',payload)}
+ return {refresh:async()=>{
+  await counts()
+  if(dialog.open&&!list.hidden&&!writing)await browse(kind,true)
+ },savePrompt:payload=>editor('prompt',payload),saveStyle:payload=>editor('style',payload)}
 }

@@ -2,7 +2,7 @@
 // database or Sogni until the user attaches a profile or asks for a rewrite.
 const DB = 'TakechainPersonas'
 const byId = id => document.getElementById(id)
-const localMessage = 'Saved on this device in this app or browser. Profiles are shared across keys here and do not sync with Sogni.'
+const localMessage = 'Saved on this device in this app or browser. Shared across keys. Pair Android and Docker in Settings to sync profiles and media.'
 const normalize = v => v.trim().toLowerCase()
 const slug = v => v.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_]/gi,'').replace(/^[^a-z]+/i,'').slice(0,32)
 const cover = p => p.photos[0] || p.sheet
@@ -31,7 +31,7 @@ function line(...items) {
   e.append(...items)
   return e
 }
-function openLibrary() {
+export function openLibrary() {
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB,1)
     req.onupgradeneeded=()=>{
@@ -45,7 +45,7 @@ function openLibrary() {
 function readAll(db) {
   return new Promise((resolve,reject)=>{
     const req=db.transaction('people').objectStore('people').getAll()
-    req.onsuccess=()=>resolve(req.result.sort((a,b)=>b.updated-a.updated))
+    req.onsuccess=()=>resolve(req.result.filter(p=>!p._deleted).sort((a,b)=>b.updated-a.updated))
     req.onerror=()=>reject(req.error)
   })
 }
@@ -59,10 +59,13 @@ function commit(db,profile,remove=false) {
     let conflict=false
     req.onsuccess=()=>{
       if(req.result?.revision!==profile.revision){conflict=true;tx.abort();return}
-      if(remove)people.delete(profile.id)
+      if(req.result?._sync)next._sync=req.result._sync
+      else delete next._sync
+      if(remove&&next._sync)people.put({id:next.id,_deleted:'persona',revision:next.revision,_sync:next._sync})
+      else if(remove)people.delete(profile.id)
       else people.put(next)
     }
-    tx.oncomplete=()=>resolve(next)
+    tx.oncomplete=()=>{window.dispatchEvent(new Event('librarychange'));resolve(next)}
     tx.onabort=()=>reject(Error(conflict?'That persona changed elsewhere. Reopen it before saving.'
       :tx.error?.name==='ConstraintError'?'That @handle is already taken. Choose a different handle.'
       :'Could not update this library. Check available device storage.'))
@@ -207,7 +210,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     if(p.sheet)root.append(el('h3','Character sheet'),media(p.sheet,'Character sheet'))
     if(p.voice)root.append(el('h3','Voice sample'),media(p.voice,'Voice sample',true))
     root.append(line(btn('Duplicate',()=>duplicate(p),'','personaDuplicate'),btn('Delete',()=>guard(async()=>{
-      if(!confirm('Delete @'+p.handle+' and its files from this library? Drafts and jobs that already use it keep their own copies.'))return
+      if(!confirm('Delete @'+p.handle+' and its files here and on synced devices? Drafts and jobs that already use it keep their own copies.'))return
       await commit(db,p,true)
       records=records.filter(x=>x.id!==p.id)
       flash('Persona deleted.')
@@ -394,6 +397,10 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
   }
   return {
     list:()=>records.slice(),
+    async refresh(){
+      records=await readAll(db)
+      if(!working&&!draft&&!root.hidden&&root.querySelector('.pp-grid'))library()
+    },
     async open(id){
       if(working)return
       if(draft&&(!id||id===draft.id))return

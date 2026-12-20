@@ -1,0 +1,181 @@
+package studio.takechain.queue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.Base64;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+import org.json.JSONObject;
+
+/** One private sync endpoint. No Sogni key, app cookies or system trust changes. */
+final class LibraryLink {
+    static final int LIMIT=600*1024;
+    private static final String HUB="[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+    private static final String INDEX="/library/index";
+
+    interface Store {
+        String load();
+        boolean save(String value);
+        boolean forget();
+    }
+
+    static final class Reply {
+        final int code;
+        final byte[] body;
+        Reply(int status,byte[] bytes){code=status;body=bytes;}
+    }
+
+    private static Reply json(int code,String text){
+        return new Reply(code,text.getBytes(StandardCharsets.UTF_8));
+    }
+    static Reply error(int code,String text){
+        return json(code,"{\"error\":"+JSONObject.quote(text)+"}");
+    }
+    private static Reply status(String host,String hub){
+        return json(200,"{\"enabled\":"+!host.isEmpty()+",\"host\":"+JSONObject.quote(host)+",\"hub\":"+JSONObject.quote(hub)+"}");
+    }
+
+    // Require a canonical dotted-decimal host. No DNS, URLs, ports or IPv4 shorthands.
+    static boolean isPrivate(String host){
+        if(host==null||host.length()>15)return false;
+        String[] parts=host.split("[.]",-1);
+        if(parts.length!=4)return false;
+        int[] ip=new int[4];
+        for(int i=0;i<4;i++){
+            if(!parts[i].matches("0|[1-9][0-9]{0,2}"))return false;
+            ip[i]=Integer.parseInt(parts[i]);
+            if(ip[i]>255)return false;
+        }
+        return ip[0]==10||(ip[0]==172&&ip[1]>=16&&ip[1]<=31)||(ip[0]==192&&ip[1]==168);
+    }
+    static boolean isCode(String code){
+        if(code==null||!code.matches("[a-zA-Z0-9_-]{43}[.][a-zA-Z0-9_-]{43}"))return false;
+        for(String part:code.split("[.]")){
+            byte[] value=Base64.getUrlDecoder().decode(part);
+            if(!part.equals(Base64.getUrlEncoder().withoutPadding().encodeToString(value)))return false;
+        }
+        return true;
+    }
+
+    // The out-of-band code binds the full DER certificate to the chosen address.
+    // Check the pin before sending a bearer token and again on any resumed session.
+    static final class Peer implements X509TrustManager,HostnameVerifier {
+        private final String host;
+        private final byte[] digest;
+        Peer(String host,String fingerprint){
+            this.host=host;
+            digest=Base64.getUrlDecoder().decode(fingerprint);
+        }
+        private void check(X509Certificate cert)throws CertificateException {
+            try{
+                cert.checkValidity();
+                if(!MessageDigest.isEqual(digest,MessageDigest.getInstance("SHA-256").digest(cert.getEncoded())))
+                    throw new CertificateException("Wrong Docker certificate");
+            }catch(java.security.GeneralSecurityException e){throw new CertificateException(e);}
+        }
+        public void checkServerTrusted(X509Certificate[] chain,String authType)throws CertificateException {
+            if(chain==null||chain.length==0)throw new CertificateException("Missing Docker certificate");
+            check(chain[0]);
+        }
+        public boolean verify(String name,SSLSession session){
+            if(!host.equals(name))return false;
+            try{
+                check((X509Certificate)session.getPeerCertificates()[0]);
+                return true;
+            }catch(Exception e){return false;}
+        }
+        public void checkClientTrusted(X509Certificate[] chain,String authType)throws CertificateException {
+            throw new CertificateException("Client certificates are unsupported");
+        }
+        public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
+    }
+
+    private static Reply post(String host,String code,String path,String body)throws Exception {
+        if(!isPrivate(host)||!isCode(code)||!path.matches("/library/(index|read|chunk|commit)"))
+            return error(400,"Invalid sync endpoint.");
+        byte[] input=body.getBytes(StandardCharsets.UTF_8);
+        if(input.length>LIMIT)return error(413,"Sync request is too large.");
+        Peer peer=new Peer(host,code.substring(0,43));
+        SSLContext context=SSLContext.getInstance("TLS");
+        context.init(null,new TrustManager[]{peer},null);
+        URL url=new URL("https",host,8787,path);
+        HttpsURLConnection connection=(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
+        try{
+            connection.setSSLSocketFactory(context.getSocketFactory());
+            connection.setHostnameVerifier(peer);
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(15000);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(input.length);
+            connection.setRequestProperty("Content-Type","application/json");
+            connection.setRequestProperty("Accept-Encoding","identity");
+            connection.setRequestProperty("Authorization","Bearer "+code.substring(44));
+            try(OutputStream out=connection.getOutputStream()){out.write(input);}
+            int status=connection.getResponseCode();
+            if(status>=300&&status<400)return error(502,"The sync server attempted a redirect.");
+            if(status==401)return error(401,"Pair again using the current Docker code.");
+            if(connection.getContentLengthLong()>LIMIT)return error(413,"Sync response is too large.");
+            try(InputStream in=status>=400?connection.getErrorStream():connection.getInputStream()){
+                if(in==null)return error(status>=400?status:502,"Missing sync response.");
+                ByteArrayOutputStream data=new ByteArrayOutputStream();
+                byte[] bytes=new byte[8192];
+                for(int count;(count=in.read(bytes))!=-1;){
+                    if(data.size()+count>LIMIT)return error(413,"Sync response is too large.");
+                    data.write(bytes,0,count);
+                }
+                return new Reply(status,data.toByteArray());
+            }
+        }finally{connection.disconnect();}
+    }
+
+    // Called on a single worker. An unsuccessful pairing cannot replace an existing link.
+    static Reply execute(Store store,String action,String path,String body){
+        try{
+            if("unlink".equals(action)){
+                if(!store.forget())return error(500,"Could not remove the saved pairing.");
+                return status("","");
+            }
+            if("pair".equals(action)){
+                String host=path.trim(),code=body.trim();
+                if(!isPrivate(host))return error(400,"Enter the private IPv4 address of the Docker computer.");
+                if(!isCode(code))return error(400,"Paste the complete pairing code from Docker.");
+                Reply check=post(host,code,INDEX,"{}");
+                if(check.code!=200)return check;
+                String hub=new JSONObject(new String(check.body,StandardCharsets.UTF_8)).getString("hub");
+                if(!hub.matches(HUB))return error(502,"Invalid library ID.");
+                if(!store.save(host+":"+code+":"+hub))return error(500,"Could not save the pairing on this phone.");
+                return status(host,hub);
+            }
+            String saved=store.load();
+            if("".equals(saved))return "status".equals(action)?status("",""):error(401,"Pair with Docker first.");
+            String[] fields=saved==null?new String[0]:saved.split(":",-1);
+            if(fields.length!=3||!isPrivate(fields[0])||!isCode(fields[1])||!fields[2].matches(HUB))
+                return error(500,"Cannot read the saved pairing. Unlink and pair again.");
+            if("status".equals(action))return status(fields[0],fields[2]);
+            if("post".equals(action))return post(fields[0],fields[1],path,body);
+            return error(400,"Unknown library action.");
+        }catch(SSLException e){
+            return error(502,"Could not verify this Docker server. Check its address and pairing code.");
+        }catch(IOException e){
+            return error(503,"Cannot reach Docker. Check the local network and sync port 8787.");
+        }catch(Exception e){
+            return error(502,"Could not complete library sync.");
+        }
+    }
+}

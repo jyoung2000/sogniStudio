@@ -20,11 +20,11 @@ function payloadFields(kind,payload){
  if(kind==='style')return styleFields(payload)
  const {media,shots,identity,duration,style}=payload??{}
  if(typeof media!=='string'||!media.trim())throw Error('Choose a media type for the prompt.')
- if(!Array.isArray(shots)||shots.length>12||![...shots].every(s=>typeof s==='string')||!shots.some(s=>s.trim()))
-  throw Error('Write at least one prompt and use up to 12 shots.')
+ if(!Array.isArray(shots)||shots.length>40||![...shots].every(s=>typeof s==='string')||!shots.some(s=>s.trim()))
+  throw Error('Write at least one prompt and use up to 40 shots.')
  const result={media,shots:[...shots]}
  if(duration!==undefined){
-  if(!Number.isInteger(duration)||duration<5||duration>180)throw Error('Choose 5–180 whole seconds.')
+  if(!Number.isInteger(duration)||duration<5||duration>600)throw Error('Choose 5–600 whole seconds.')
   result.duration=duration
  }
  if(identity!==undefined){
@@ -41,7 +41,7 @@ function payloadFields(kind,payload){
 function record({id,kind,name,payload,revision,pinned,updated}){
  return {id,kind,name,payload,revision,pinned,updated}
 }
-function openDB(){
+export function openSavedDB(){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open(database,1)
   req.onupgradeneeded=()=>{
@@ -58,7 +58,7 @@ async function transact(kind,mode,run){
  checkKind(kind)
  let db
  try{
-  db=await openDB()
+  db=await openSavedDB()
   return await new Promise((resolve,reject)=>{
    const tx=db.transaction(storeName,mode)
    let result,reason
@@ -67,6 +67,9 @@ async function transact(kind,mode,run){
     ?'A '+kind+' with this name already exists. Choose a different name.'
     :unavailable)))
    run(tx.objectStore(storeName),value=>{result=value},message=>{reason=message;tx.abort()})
+  }).then(value=>{
+   if(mode==='readwrite')window.dispatchEvent(new Event('librarychange'))
+   return value
   })
  }catch(error){
   if(error instanceof DOMException||!db)throw Error(unavailable)
@@ -88,13 +91,15 @@ function change({kind,id,revision},edit){
  if(!creating&&(typeof id!=='string'||!id||!Number.isSafeInteger(revision)))throw Error(conflict)
  return transact(kind,'readwrite',(entries,done,abort)=>{
   function apply(current){
-   if(!creating&&(!current||current.kind!==kind||current.revision!==revision))return abort(conflict)
+   if(!creating&&(!current||current.kind!==kind||current._deleted||current.revision!==revision))return abort(conflict)
    if(!edit){
-    entries.delete(id)
+    if(current._sync)entries.put({id,_deleted:kind,revision:revision+1,_sync:current._sync})
+    else entries.delete(id)
     done(record(current))
     return
    }
    const next=edit(current)
+   if(current?._sync)next._sync=current._sync
    // Multiple changes may share one millisecond. Keep recency unambiguous.
    const latest=entries.index('updated').openKeyCursor(null,'prev')
    latest.onsuccess=()=>{

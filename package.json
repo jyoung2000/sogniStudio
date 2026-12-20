@@ -4,6 +4,7 @@
     "@sogni-ai/sogni-client": "^5.110.0",
     "esbuild": "^0.28.2",
     "mp4-muxer": "^5.2.2",
-    "mp4box": "^2.6.0"
+    "mp4box": "^2.6.0",
+    "node-forge": "1.4.5"
   }
 }

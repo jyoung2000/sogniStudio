@@ -1,17 +1,49 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
 const {SogniClient}=require('@sogni-ai/sogni-client')
-const {render,extension,sequencePlan,validateReferences}=require('./engine.mjs')
+const {render,extension,sequencePlan,sourceWindow}=require('./engine.mjs')
 const {prepareShot,needsSilence,finishMovie}=require('./web/stitch.js')
 const {createArchive,mimeTypes}=require('./archive.cjs')
 const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=process.env.FFMPEG||'/ffmpeg'
 fs.mkdirSync(dir+'/gallery',{recursive:true})
 const archive=createArchive({dir})
+const {createSyncHub}=require('./sync-server.cjs')
+const syncHub=createSyncHub({dir})
 let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
 function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)}
 function persist(){write(db,JSON.stringify(jobs))}
 for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){j.state='Interrupted';message='Check Sogni before resuming interrupted work.'}
 function locationOf(j){return dir+'/'+j.uid}
 function status(){return {running,message,jobs:jobs.map(j=>({...j,params:j.params}))}}
+// A long video streams directly to disk, separate from the small FormData
+// fields. It is only moved into a job after the job passes validation.
+const {pipeline}=require('node:stream/promises')
+const {sliceArgs,verifySlice}=require('./web/slice.js')
+const staging=dir+'/sources'
+fs.mkdirSync(staging,{recursive:true})
+for(const f of fs.readdirSync(staging))if(/^[a-f0-9-]{36}(\.tmp)?$/.test(f))fs.rmSync(staging+'/'+f,{force:true})
+async function stageVideo(req,res,id){
+ const size=Number(req.headers['content-length'])
+ if(!Number.isSafeInteger(size)||size<=0||size>4*1024**3)throw Error('Use an MP4 up to 4 GiB.')
+ const path=staging+'/'+id
+ if(fs.existsSync(path)||fs.existsSync(path+'.tmp'))throw Error('Source upload already exists.')
+ try{
+  await pipeline(req,fs.createWriteStream(path+'.tmp',{flags:'wx',mode:0o600}))
+  if(fs.statSync(path+'.tmp').size!==size)throw Error('Incomplete source upload.')
+  fs.renameSync(path+'.tmp',path)
+  setTimeout(()=>fs.rm(path,{force:true},()=>{}),3600000).unref()
+  res.setHeader('Content-Type','application/json')
+  res.end('{"ok":true}')
+ }finally{fs.rmSync(path+'.tmp',{force:true})}
+}
+async function cutVideo(input,start,seconds){
+ const output=input+'.clip.mp4'
+ try{
+  await exec(ff,sliceArgs(input,start,seconds,output),{timeout:300000})
+  return verifySlice(fs.readFileSync(output),seconds)
+ }catch{throw Error('Cannot prepare this source section. Check the MP4, selected time and free disk space.')}
+ finally{fs.rmSync(output,{force:true})}
+}
+
 async function stitch(root,plan){
  const parts=[]
  try{
@@ -43,7 +75,7 @@ async function processQueue(apiKey){
  current=j
  const root=locationOf(j)
  const plan=j.mode==='sequence'?sequencePlan(j):null
- const refs=j.refs.map((a,k)=>({...a,file:fs.readFileSync(root+'/asset'+k)}))
+ const refs=j.refs.map((a,k)=>({...a,file:a.timeline?root+'/asset'+k:fs.readFileSync(root+'/asset'+k)}))
  while(j.completed<j.shots.length&&!paused){
  const i=j.completed
  message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';persist()
@@ -53,7 +85,7 @@ async function processQueue(apiKey){
  fs.rmSync(root+'/guide.jpg',{force:true})
  await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]-1/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
  return fs.readFileSync(root+'/guide.jpg')
- },sync,apiKey)
+ },sync,apiKey,cutVideo)
  const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
  write(root+'/'+i+'.'+ext,Buffer.from(await blob.arrayBuffer()))
  j.ext=ext;j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;persist()
@@ -82,12 +114,18 @@ async function upload(req){
  const form=await new Request('http://localhost',{method:'POST',headers:{'content-type':req.headers['content-type']},body:req,duplex:'half'}).formData()
  const j=JSON.parse(form.get('job'))
  if(!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!Array.isArray(j.shots)||!j.shots.length||!Array.isArray(j.refs))throw Error('Invalid job')
- if(j.mode==='sequence'){sequencePlan(j);validateReferences(j.refs)}
+ if(j.mode==='sequence')sourceWindow(j,0)
+ if(j.refs.some(a=>a.timeline&&(a.kind!=='video'||j.mode!=='sequence')))throw Error('Invalid source timeline.')
  if(jobs.some(x=>x.uid===j.uid))return
  const root=locationOf(j)
- fs.mkdirSync(root,{recursive:true})
- for(const [i,a] of j.refs.entries())write(root+'/asset'+i,Buffer.from(await form.get('asset'+i).arrayBuffer()))
- if(running)throw Error('Queue is running')
+ fs.mkdirSync(root)
+ try{
+  for(const [i,a] of j.refs.entries()){
+   if(a.timeline)fs.renameSync(staging+'/'+j.uid,root+'/asset'+i)
+   else write(root+'/asset'+i,Buffer.from(await form.get('asset'+i).arrayBuffer()))
+  }
+  if(running)throw Error('Queue is running')
+ }catch(e){fs.rmSync(root,{recursive:true,force:true});throw e}
  jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null})
  persist();message='Queue saved'
 }
@@ -110,6 +148,7 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|mjs|css|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ if(p.startsWith('/library/'))return syncHub.handle(req,res)
  const backup=p.match(/^\/archive\/(enable|resume|disable|sync|status)$/)
  if(backup){
   const action=backup[1]
@@ -127,13 +166,14 @@ http.createServer(async(req,res)=>{
  const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
  if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.9'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.10'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }
  if(p==='/status'&&req.method==='GET'){}
  else if(req.method!=='POST')throw Error('Invalid action')
  else if(p==='/pause')paused=true
  else if(running)throw Error('Batch is running')
+ else if(/^\/source\/[a-f0-9-]{36}$/.test(p))return await stageVideo(req,res,p.slice(8))
  else if(p==='/add')await upload(req)
  else if(p==='/run'&&k){processQueue(k)}
  else if(p.startsWith('/remove/')){

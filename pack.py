@@ -18,7 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 
-VERSION = '0.9'
+VERSION = '0.10'
 
 
 def metadata(info):
@@ -75,7 +75,7 @@ def package(node, ffmpeg, output):
             'config': {
                 'User': '65534:65534', 'Entrypoint': ['/node', '/worker.cjs'],
                 'Env': ['DATA_DIR=/data', 'FFMPEG=/ffmpeg', 'HOME=/tmp'],
-                'Volumes': {'/data': {}}, 'ExposedPorts': {'8080/tcp': {}},
+                'Volumes': {'/data': {}}, 'ExposedPorts': {'8080/tcp': {}, '8787/tcp': {}},
                 'Labels': {'org.opencontainers.image.version': VERSION}
             },
             'rootfs': {'type': 'layers', 'diff_ids': [diff_id]},

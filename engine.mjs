@@ -1,7 +1,7 @@
 // H3 accepts 124 + 17n frames at 24 fps. Always round up so export can
 // trim to the exact requested duration without dropping the last action.
 export function shotPlan(seconds){
- if(!Number.isInteger(seconds)||seconds<5||seconds>180)throw Error('Choose 5–180 whole seconds.')
+ if(!Number.isInteger(seconds)||seconds<5||seconds>600)throw Error('Choose 5–600 whole seconds.')
  const plan=Array(Math.ceil(seconds/15)).fill(15)
  plan[plan.length-1]=seconds-15*(plan.length-1)
  if(plan.length>1&&plan.at(-1)<6){
@@ -27,6 +27,56 @@ export function validateReferences(refs){
  if(videos.some(a=>!Number.isFinite(a.seconds)||a.seconds<2||a.seconds>15.0001)||videos.reduce((n,a)=>n+a.seconds,0)>15.0001)
   throw Error('Use 2–15 second videos, 15 seconds combined.')
 }
+export const isControl=id=>id==='minimax-h3-ref2va-fp8_v2v_controlnet'
+// The queued reference remains whole. Each SDK call gets a fresh cut at the
+// cumulative offset (the two final shots can be shorter than 15 seconds).
+export function sourceWindow(job,index){
+ const plan=sequencePlan(job)
+ const videos=job.refs.filter(a=>a.kind==='video')
+ const source=videos.find(a=>a.timeline)
+ const control=isControl(job.model)
+ if(control){
+  if(!source||job.refs.filter(a=>a.kind==='image').length>1||job.refs.some(a=>a.kind==='audio')||job.pin)
+   throw Error('H3 Control needs a source video, at most one appearance image, and no separate audio or keyframes.')
+  const {name,strength,preserveAudio}=job.controlNet||{}
+  if(!['depth','pose','hed','mlsd'].includes(name)||!Number.isFinite(strength)||strength<0||strength>1||typeof preserveAudio!=='boolean')
+   throw Error('Choose valid H3 Control settings.')
+ }
+ if(!source){validateReferences(job.refs);return}
+ if(videos.length!==1)throw Error('Use one video for the source timeline.')
+ const start=source.start??0,total=plan.reduce((n,d)=>n+d,0)
+ if(!Number.isInteger(start)||start<0||!Number.isFinite(source.seconds)||start+total>86400||
+    start+total>Math.ceil(source.seconds-0.0001)||!plan[index])
+  throw Error('The timeline extends beyond the video. Shorten the duration or move the start earlier.')
+ const seconds=plan[index]
+ validateReferences(job.refs.map(a=>a===source?{...a,seconds}:a))
+ return {source,start:start+plan.slice(0,index).reduce((n,d)=>n+d,0),seconds}
+}
+
+async function sequenceRequest(job,index,cut){
+ const window=sourceWindow(job,index)
+ if(!window)return request(job,index)
+ if(!cut)throw Error('Reference video preparation is unavailable.')
+ const {source,start,seconds}=window
+ const file=await cut(source.file,start,seconds)
+ const clip={...source,file,seconds}
+ const j={...job,refs:job.refs.map(a=>a===source?clip:a)}
+ if(!isControl(job.model))return request(j,index)
+ const image=j.refs.find(a=>a.kind==='image')
+ const tags=new Map([[source.tag,'the source video']])
+ if(image){
+  tags.set(image.tag,'the appearance reference')
+  if(image.persona)tags.set(image.persona,'the reference character')
+ }
+ const text=[j.personaText,j.identity,j.shots[index]||j.shots.slice(0,index).filter(Boolean).at(-1)]
+  .filter(Boolean).join('\n').replace(/@[\w-]+/g,t=>tags.get(t)??t)
+ return {type:'video',network:'fast',numberOfMedia:1,modelId:j.model,billingMode:'subscription',tokenType:'spark',
+  frames:124+17*Math.max(0,Math.ceil((24*seconds-124)/17)),
+  width:j.square||j.portrait?768:1344,height:j.portrait?1344:768,
+  referenceVideo:file,...(image?{referenceImage:image.file}:{}),
+  generateAudio:true,controlNet:j.controlNet,positivePrompt:styled(text,j)}
+}
+
 // MP4 track metadata only. Skip media payloads even if moov is at the end.
 // An unrecognized layout leaves the prior "video has a soundtrack" default.
 async function hasSoundtrack(file){
@@ -55,8 +105,7 @@ async function hasSoundtrack(file){
  }
  return await scan(0,source.size)||!foundVideo
 }
-// Keep prompt direction out of editable shots, workflow plans and Screenwriter
-// inputs. It is applied only when building a request, including on resume.
+// Keep visual direction out of editable shots and workflow plans. It is applied only when building a request, including on resume.
 const visualTools=new Set(['generate_image','generate_video','edit_image','animate_photo',
  'apply_style','video_to_video','extend_video','replace_video_segment'])
 export const visualStep=step=>visualTools.has(step?.toolName)
@@ -116,7 +165,10 @@ async function request(j,i){
  const pin=j.pin&&i>0,pic='<Picture '+(images.length+1)+'>'
  if(pin){defs.push(pic+' is the keyframe of [Shot 1], showing the previous closing pose.');retain.push(pic+' ([Shot 1] keyframe): fully_preserved - match framing.')}
  const replace=s=>s.replace(/@[\w-]+/g,t=>map.get(t)??t)
- const action=replace(j.shots[i]||'Continue the previous action naturally. '+j.shots.slice(0,i).filter(Boolean).at(-1))
+ const guided=videos.some(a=>a.timeline)
+ const continuation=guided?'':'Continue the previous action naturally. '
+ const action=replace(j.shots[i]||continuation+j.shots.slice(0,i).filter(Boolean).at(-1))
+  +(guided?' Follow the timing, camera movement and action of this section of <Video 1>.':'')
  const positivePrompt=`subject_definitions:
 ${defs.join('\n')}
 
@@ -155,7 +207,7 @@ function expand(x,refs){
  return x
 }
  
-export async function render(j,i,client,frame,checkpoint,apiKey){
+export async function render(j,i,client,frame,checkpoint,apiKey,cut){
  if(j.media==='text'){
  const r=await fetch('https://api.sogni.ai/v1/chat/completions',{method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
  const d=await r.json()
@@ -189,7 +241,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey){
  await wait(6500)
  }
  }
- const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await request(j,i)
+ const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
  if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
  const project=await client.projects.create(p)

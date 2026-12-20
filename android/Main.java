@@ -185,15 +185,20 @@ public class Main extends Activity {
   }
   picker.onReceiveValue(out);picker=null;
  }
- static final class Keys{
+ static final class Keys implements LibraryLink.Store {
   private final Context app;
-  Keys(Context context){app=context.getApplicationContext();}
-  private static final String ALIAS="studio.takechain.sogni.v1";
+  private final boolean library;
+  private final String alias;
+  Keys(Context context){this(context,false);}
+  Keys(Context context,boolean library){
+   app=context.getApplicationContext();this.library=library;
+   alias=library?"studio.takechain.library.v1":"studio.takechain.sogni.v1";
+  }
   private static final String PROVIDER="AndroidKeyStore";
   private static final String TRANSFORMATION="AES/GCM/NoPadding";
   private static final int IV_SIZE=12,TAG_BITS=128;
   private AtomicFile keyFile(){
-   return new AtomicFile(new File(app.getNoBackupFilesDir(),"sogni-key-v1.bin"));
+   return new AtomicFile(new File(app.getNoBackupFilesDir(),library?"library-link-v1.bin":"sogni-key-v1.bin"));
   }
   private KeyStore keyStore()throws Exception{
    KeyStore store=KeyStore.getInstance(PROVIDER);
@@ -202,18 +207,19 @@ public class Main extends Activity {
   }
   private SecretKey encryptionKey()throws Exception{
    KeyStore store=keyStore();
-   if(store.containsAlias(ALIAS))return (SecretKey)store.getKey(ALIAS,null);
+   if(store.containsAlias(alias))return (SecretKey)store.getKey(alias,null);
    KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
-   generator.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+   generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
     .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
     .setRandomizedEncryptionRequired(true).build());
    return generator.generateKey();
   }
-  // Called under the Keys.class lock, shared with the headless archive job.
-  boolean save(String value){
+  // Sogni calls share the Keys.class lock with the headless archive job.
+  // Pairing uses its own key, file and serialized worker.
+  public boolean save(String value){
    if(value==null||!value.matches("[!-~]{1,4096}"))return false;
-   if(!value.equals(load()))ArchiveJob.disable(app);
+   if(!library&&!value.equals(load()))ArchiveJob.disable(app);
    byte[] clear=value.getBytes(StandardCharsets.UTF_8);
    try{
     Cipher cipher=Cipher.getInstance(TRANSFORMATION);
@@ -233,7 +239,7 @@ public class Main extends Activity {
    }catch(Exception e){return false;}
    finally{Arrays.fill(clear,(byte)0);}
   }
-  String load(){
+  public String load(){
    try{
     AtomicFile file=keyFile();
     byte[] record;
@@ -241,7 +247,7 @@ public class Main extends Activity {
     catch(FileNotFoundException e){return file.getBaseFile().exists()?null:"";}
     int length=record.length-IV_SIZE-TAG_BITS/8;
     if(length<1||length>4096)return null;
-    SecretKey key=(SecretKey)keyStore().getKey(ALIAS,null);
+    SecretKey key=(SecretKey)keyStore().getKey(alias,null);
     if(key==null)return null;
     Cipher cipher=Cipher.getInstance(TRANSFORMATION);
     cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(TAG_BITS,record,0,IV_SIZE));
@@ -250,8 +256,8 @@ public class Main extends Activity {
     finally{Arrays.fill(clear,(byte)0);}
    }catch(Exception e){return null;}
   }
-  boolean forget(){
-   ArchiveJob.disable(app);
+  public boolean forget(){
+   if(!library)ArchiveJob.disable(app);
    boolean deleted=false;
    try{
     AtomicFile file=keyFile();
@@ -260,12 +266,33 @@ public class Main extends Activity {
    }catch(Exception ignored){}
    try{
     KeyStore store=keyStore();
-    if(store.containsAlias(ALIAS))store.deleteEntry(ALIAS);
-    return deleted&&!store.containsAlias(ALIAS);
+    if(store.containsAlias(alias))store.deleteEntry(alias);
+    return deleted&&!store.containsAlias(alias);
    }catch(Exception e){return false;}
   }
  }
  public class Export{
+  final LibraryLink.Store link=new Keys(Main.this,true);
+  final java.util.concurrent.ThreadPoolExecutor linkWorker=new java.util.concurrent.ThreadPoolExecutor(
+   0,1,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<Runnable>(8));
+  private void libraryReply(String id,LibraryLink.Reply reply){
+   final String script="window.tcLibraryResponse("+org.json.JSONObject.quote(id)+","+reply.code+",'"+
+     android.util.Base64.encodeToString(reply.body,android.util.Base64.NO_WRAP)+"')";
+   runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(script,null);}});
+  }
+  @JavascriptInterface public void library(final String id,final String action,final String path,final String body){
+   if(!trustedDocument||id==null||id.length()>128)return;
+   if(body==null||body.length()>LibraryLink.LIMIT||path==null||path.length()>64||action==null||action.length()>12){
+    libraryReply(id,LibraryLink.error(400,"Invalid sync request."));return;
+   }
+   try{
+    linkWorker.execute(new Runnable(){public void run(){
+     if(trustedDocument)libraryReply(id,LibraryLink.execute(link,action,path,body));
+    }});
+   }catch(java.util.concurrent.RejectedExecutionException e){
+    libraryReply(id,LibraryLink.error(429,"Library sync is busy. Please try again."));
+   }
+  }
   @JavascriptInterface public boolean saveApiKey(String value){
    synchronized(Keys.class){return trustedDocument&&new Keys(Main.this).save(value);}
   }
@@ -298,9 +325,11 @@ public class Main extends Activity {
      java.net.URL u=new java.net.URL(url);
      if(!"https".equals(u.getProtocol())||!"api.sogni.ai".equals(u.getAuthority()))throw new IOException();
      java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
-     h.setConnectTimeout(20000);h.setReadTimeout(u.getPath().equals("/v1/chat/completions")?240000:60000);h.setInstanceFollowRedirects(false);
+     boolean chat=u.getPath().equals("/v1/chat/completions");
+     h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
+     if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.9 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.10 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

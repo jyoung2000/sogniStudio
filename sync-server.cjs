@@ -1,0 +1,279 @@
+// The existing localhost server remains the only administrative surface. The
+// optional LAN socket accepts just four library operations over pinned TLS.
+const fs=require('node:fs')
+const path=require('node:path')
+const https=require('node:https')
+const crypto=require('node:crypto')
+const {promisify}=require('node:util')
+const pki=require('node-forge/lib/pki')
+const sha256=require('node-forge/lib/sha256')
+
+const limit=600*1024
+const chunkSize=384*1024
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
+const kinds=new Set(['prompt','style','persona'])
+const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk'])
+const secret=()=>crypto.randomBytes(32).toString('base64url')
+const privateNet=new (require('node:net').BlockList)()
+for(const [host,bits] of [['127.0.0.0',8],['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10]])privateNet.addSubnet(host,bits)
+
+async function identity(){
+ // Generate the private key with Node's native provider. Forge is used only
+ // with our own keys and fixed certificate attributes, never network input.
+ const pair=await promisify(crypto.generateKeyPair)('rsa',{
+  modulusLength:3072,publicKeyEncoding:{type:'spki',format:'pem'},
+  privateKeyEncoding:{type:'pkcs8',format:'pem'}
+ })
+ const cert=pki.createCertificate()
+ cert.publicKey=pki.publicKeyFromPem(pair.publicKey)
+ cert.serialNumber='01'+crypto.randomBytes(15).toString('hex')
+ cert.validity.notBefore=new Date(Date.now()-86400000)
+ cert.validity.notAfter.setUTCFullYear(new Date().getUTCFullYear()+10)
+ const name=[{name:'commonName',value:'takechain.local'}]
+ cert.setSubject(name)
+ cert.setIssuer(name)
+ cert.setExtensions([
+  {name:'basicConstraints',critical:true,cA:false},
+  {name:'keyUsage',critical:true,digitalSignature:true,keyEncipherment:true},
+  {name:'extKeyUsage',serverAuth:true},
+  {name:'subjectAltName',altNames:[{type:2,value:'takechain.local'}]}
+ ])
+ cert.sign(pki.privateKeyFromPem(pair.privateKey),sha256.create())
+ return {cert:pki.certificateToPem(cert),key:pair.privateKey,token:secret()}
+}
+
+class Failure extends Error{
+ constructor(status,msg){super(msg);this.status=status}
+}
+function requireValue(condition){
+ if(!condition)throw new Failure(400,'Invalid library request.')
+}
+function conflict(){
+ throw new Failure(409,'The library item changed. Sync again.')
+}
+function atomic(file,bytes){
+ const tmp=file+'.tmp'
+ fs.writeFileSync(tmp,bytes,{mode:0o600,flush:true})
+ fs.renameSync(tmp,file)
+}
+function load(file,fallback){
+ try{return JSON.parse(fs.readFileSync(file,'utf8'))}
+ catch(e){if(e.code==='ENOENT')return fallback;throw e}
+}
+async function payload(req){
+ if(Number(req.headers['content-length'])>limit)throw new Failure(413,'Library request is too large.')
+ const parts=[]
+ let size=0
+ for await(const part of req.iterator({destroyOnReturn:false})){
+  if((size+=part.length)>limit)throw new Failure(413,'Library request is too large.')
+  parts.push(part)
+ }
+ let value
+ try{value=JSON.parse(Buffer.concat(parts).toString('utf8'))}catch{}
+ requireValue(value&&typeof value==='object'&&!Array.isArray(value))
+ return value
+}
+
+// Stage independently addressed chunks. The single atomic manifest rename
+// publishes an entire revision or its tombstone, even across process restarts.
+// Never serve partial uploads and never let a retired version become live again.
+function library(root){
+ const file=path.join(root,'manifest.json')
+ let {entries,retired}=load(file,{entries:{},retired:{}})
+ const location=(id,version)=>path.join(root,id+'.'+version)
+ const staging=new Map()
+ let nextSweep=0
+ function sweep(){
+  const now=Date.now()
+  if(now<nextSweep)return
+  nextSweep=now+3600000
+  staging.clear()
+  for(const d of fs.readdirSync(root,{withFileTypes:true})){
+   if(!d.isDirectory())continue
+   const [id,version]=d.name.split('.')
+   if(!uuid(id)||!uuid(version)||d.name!==id+'.'+version)continue
+   const current=entries[id]
+   if(current?.version===version&&!current.deleted)continue
+   const target=location(id,version)
+   const updated=fs.statSync(target).mtimeMs
+   if(retired[d.name]||current?.version===version||updated<now-86400000)
+    fs.rmSync(target,{recursive:true,force:true})
+   else staging.set(target,updated)
+  }
+ }
+ // Keep interrupted transfers for retry. If many clients reconnect, trim the
+ // oldest partial uploads, never records referenced by the live manifest.
+ function stage(dir){
+  if(!staging.has(dir)&&staging.size>=64){
+   const oldest=[...staging].sort((a,b)=>a[1]-b[1])[0][0]
+   fs.rmSync(oldest,{recursive:true,force:true})
+   staging.delete(oldest)
+  }
+  staging.set(dir,Date.now())
+ }
+ return (hub,route,input)=>{
+  sweep()
+  if(route==='/library/index')return {hub,entries:Object.values(entries)}
+  const {id,kind,version,index,data,base,chunks,deleted}=input
+  requireValue(uuid(id)&&uuid(version))
+  const current=entries[id],dir=location(id,version)
+  if(route==='/library/commit'){
+   requireValue(kinds.has(kind)&&(base===null||uuid(base))&&typeof deleted==='boolean'&&
+    Number.isInteger(chunks)&&(deleted?chunks===0:chunks>0&&chunks<=1024))
+   if(current?.version===version){
+    if(kind!==current.kind||deleted!==current.deleted||chunks!==current.chunks)conflict()
+    return {ok:true}
+   }
+   if((current?.version??null)!==base||current&&current.kind!==kind||retired[id+'.'+version])conflict()
+   if(deleted&&fs.existsSync(dir))conflict()
+   if(!deleted){
+    if(!fs.existsSync(dir))conflict()
+    const names=new Set(fs.readdirSync(dir).filter(n=>/^\d+$/.test(n)))
+    if(names.size!==chunks)conflict()
+    for(let n=0;n<chunks;n++)if(!names.has(String(n)))conflict()
+   }
+   const next={...entries,[id]:{id,kind,version,chunks,deleted}}
+   if(Buffer.byteLength(JSON.stringify({hub,entries:Object.values(next)}))>limit)
+    throw new Failure(507,'Library index is full.')
+   const old=current?{...retired,[id+'.'+current.version]:true}:retired
+   atomic(file,JSON.stringify({entries:next,retired:old}))
+   entries=next;retired=old
+   staging.delete(dir)
+   if(current&&!current.deleted){
+    try{fs.rmSync(location(id,current.version),{recursive:true,force:true})}catch{} // reap on next sweep
+   }
+   return {ok:true}
+  }
+  requireValue(Number.isInteger(index)&&index>=0&&index<1024)
+  const part=path.join(dir,String(index))
+  if(route==='/library/read'){
+   if(!current||current.deleted||current.version!==version||index>=current.chunks)conflict()
+   return {data:fs.readFileSync(part,'base64')}
+  }
+  requireValue(typeof data==='string'&&data.length>0&&data.length<=chunkSize*4/3)
+  const bytes=Buffer.from(data,'base64')
+  requireValue(bytes.toString('base64')===data)
+  if(retired[id+'.'+version]||current?.version===version)conflict()
+  stage(dir)
+  fs.mkdirSync(dir,{recursive:true,mode:0o700})
+  if(fs.existsSync(part)){
+   if(!fs.readFileSync(part).equals(bytes))conflict()
+  }else atomic(part,bytes)
+  return {ok:true}
+ }
+}
+
+function createSyncHub({dir,port=8787}){
+ const root=path.join(dir,'library'),file=path.join(root,'hub.json')
+ let state,access,listener,closed=false
+ function persist(next){
+  atomic(file,JSON.stringify(next))
+  state=next
+ }
+ function stop(){
+  const server=listener
+  listener=undefined
+  if(!server)return
+  const done=new Promise(resolve=>server.close(resolve))
+  server.closeAllConnections()
+  return done
+ }
+ async function start(){
+  if(listener)return
+  const server=https.createServer({
+   cert:state.cert,key:state.key,minVersion:'TLSv1.2',handshakeTimeout:10000,
+   headersTimeout:10000,requestTimeout:45000,maxHeaderSize:8192
+  },(req,res)=>serve(req,res,server))
+  server.maxConnections=32
+  server.setTimeout(45000)
+  await new Promise((resolve,reject)=>{
+   server.once('error',reject)
+   server.listen(port,'0.0.0.0',()=>{
+    server.off('error',reject)
+    server.on('error',()=>{if(server===listener)stop()})
+    listener=server
+    resolve()
+   })
+  })
+ }
+ async function init(){
+  fs.mkdirSync(root,{recursive:true,mode:0o700})
+  state=load(file,null)
+  if(!state)persist({hub:crypto.randomUUID(),enabled:false})
+  if(!uuid(state.hub))throw Error()
+  access=library(root)
+  if(state.enabled)await start()
+ }
+ // Serialize local controls only. A damaged sync volume or occupied port
+ // must not prevent normal generation and export from starting.
+ let control=init().catch(()=>{})
+ async function configure(action){
+  requireValue(['enable','status','reveal','rotate','disable'].includes(action))
+  if(closed||!state||!access)throw Error()
+  if(action==='enable'){
+   if(!state.cert||Date.parse(new crypto.X509Certificate(state.cert).validTo)<=Date.now())
+    persist({...state,...await identity()})
+   await start()
+   if(!state.enabled){
+    try{persist({...state,enabled:true})}catch(e){await stop();throw e}
+   }
+  }else if(action==='disable'){
+   persist({...state,enabled:false})
+   await stop()
+  }else if(action==='rotate'){
+   if(!listener)throw new Failure(401,'Library sync is off.')
+   persist({...state,token:secret()})
+  }
+  const enabled=!!listener&&state.enabled
+  const result={enabled,hub:state.hub,port:listener?.address()?.port??port}
+  if(enabled&&['enable','rotate','reveal'].includes(action)){
+   const pin=crypto.createHash('sha256').update(new crypto.X509Certificate(state.cert).raw).digest('base64url')
+   result.code=pin+'.'+state.token
+  }
+  return result
+ }
+ function authorize(req,remote){
+  if(!listener||closed||!state?.enabled)throw new Failure(401,'Library sync is off.')
+  if(!remote)return
+  const received=Buffer.from(req.headers.authorization||'')
+  const wanted=Buffer.from('Bearer '+state.token)
+  if(remote!==listener||!privateNet.check(req.socket.remoteAddress)||
+     received.length!==wanted.length||!crypto.timingSafeEqual(received,wanted))
+   throw new Failure(401,'Check the pairing code.')
+ }
+ async function serve(req,res,remote){
+  res.setHeader('Content-Type','application/json')
+  res.setHeader('Cache-Control','no-store')
+  res.setHeader('X-Content-Type-Options','nosniff')
+  try{
+   const route=req.url,admin=!remote&&route==='/library/config'
+   if(!admin&&!methods.has(route))throw new Failure(404,'Unknown library route.')
+   if(req.method!=='POST'||(remote&&req.headers.origin))throw new Failure(403,'Invalid library client.')
+   if(!admin)authorize(req,remote)
+   requireValue(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
+   const body=await payload(req)
+   let result
+   if(admin){
+    const task=control.then(()=>configure(body.action))
+    control=task.catch(()=>{})
+    result=await task
+   }else{
+    // Rotation or disabling during an upload also invalidates that request.
+    authorize(req,remote)
+    result=access(state.hub,route,body)
+   }
+   res.end(JSON.stringify(result))
+  }catch(error){
+   if(!req.complete)req.resume()
+   if(res.destroyed)return
+   res.statusCode=error instanceof Failure?error.status:503
+   res.end(JSON.stringify({error:error instanceof Failure?error.message:
+    error.code==='EADDRINUSE'?'The library port is in use.':'Library unavailable. Check the Docker volume and port.'}))
+  }
+ }
+ return {
+  handle:(req,res)=>serve(req,res,null),
+  async close(){closed=true;await control;await stop()}
+ }
+}
+module.exports={createSyncHub}

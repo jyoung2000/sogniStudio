@@ -1,9 +1,11 @@
+import {isControl} from './engine.mjs'
 // Workflow suggestions for the bundled catalog. Direct model IDs remain searchable.
-export const isSequence = id => /^minimax-h3-.*_r2v/.test(id)
+export const isSequence = id => isControl(id)||/^minimax-h3-.*_r2v/.test(id)
 export const isEdit = id => /^qwen_image_edit_2511/.test(id)
 export function flow(m) {
  const id=m.id
  if(m.mediaType==='video'){
+  if(isControl(id))return 'Recreate video · H3 Control'
   if(isSequence(id))return 'Reference to video'
   if(/_t2v/.test(id))return 'Text to video'
   if(/_i2v/.test(id))return 'Image to video'

@@ -1,4 +1,4 @@
-# Takechain Studio 0.9
+# Takechain Studio 0.10
 
 <img alt="Takechain Studio video creation with a style selected" src="docs/create.png" width="290"> <img alt="Style presets, custom direction and strength controls" src="docs/style.png" width="290">
 
@@ -18,6 +18,21 @@ The account card shows your username, subscription tier and status, net Spark ba
 - Save only on a trusted device. Anyone able to use the unlocked app or browser profile, including code running on the same origin, can use the saved account. There is no biometric prompt. Keep the device locked when unattended. Never expose the Docker port or share its origin with another application.
 - **Forget key** removes the stored credential on this installation and clears the current account display. This leaves other open sessions, running batches, local jobs, the project index and personas intact. To revoke the key everywhere, revoke it through Sogni. No credentials are bundled.
 
+## Sync your personal libraries
+
+<img alt="Android pairing form in Library sync" src="docs/link.png" width="300">
+
+Sync is optional and independent of your Sogni key. It shares saved prompts, style presets, favorites and personas including their photos, character sheets and voice recordings. You can keep using either device offline. Pair only devices you trust with the entire library, including entries from other accounts on that installation.
+
+1. Start the new Docker image with the same data volume and publish TCP port 8787 on your private network. Keep the Studio web port 8080 on loopback. The Compose file and example command below include these mappings. Allow 8787 only on your trusted LAN. Do not forward either port to the Internet.
+2. On the computer, open the same browser profile and Studio address you used before. Go to **Settings → Library sync → Enable library sync**. Copy the private pairing code. **Show code** displays it again.
+3. Connect the phone to the same network. In the Android app open **Settings → Library sync**. Enter the computer’s private IPv4 address, for example `192.168.1.25`, with no protocol or port. Paste the code and choose **Pair with Docker**. Confirm the library merge. Use a stable LAN address. If the address changes, unlink the phone and pair again.
+4. The app checks on startup, on return to the foreground, after a save or deletion and about every 30 seconds while visible. **Sync now** also requests a check. Keep Docker running. Once the web browser finishes the first sync it can close, and the hub will continue accepting Android changes. Reopen either client to catch up on missed changes. Wait for the last sync before closing a client after edits.
+
+Changes and deletions propagate in both directions. Conflicting offline edits are preserved as separate copies. A suffix distinguishes clashing names and handles. Check your `@mentions` after a merge. Clearing site data does not request a remote deletion. **Unlink phone** removes its stored credentials. **Turn off sync** closes the listener and retains the data. **Replace code** revokes all previous phone pairings.
+
+The pairing code contains a certificate fingerprint and a secret. Android verifies the pinned Docker certificate on the dedicated HTTPS link and stores its pairing credentials separately from the Sogni key using Android Keystore. Synced files are stored in the Docker volume under `/data/library` and in local app/browser storage. These files are not encrypted at rest by Takechain. Protect the volume and its backups. Entries can be up to 200 MiB each. Imported media, render queues, job history, API keys and unsaved drafts stay independent.
+
 ## Back up Sogni media
 
 1. Open **Settings** and use **Save key**. If you already saved your key in 0.7, keep it.
@@ -36,10 +51,20 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 ## Create and Models
 
 1. Choose **Video** or **Image**, then a workflow. Tap the model name or **Models** to browse, search by ID or name, or refresh. The workflow categories are suggested from model IDs. Use **All models** for the full media type, or **More model types** for audio, 3D and text. Some models need specific SDK options.
-2. For long video, select **Reference to video**, an H3 model, then a preset or **Custom**. Enter 5 seconds through 3 minutes in whole seconds. The timeline lists each shot and its starting time. For example, 2:01 gives seven 15-second shots and two 8-second shots. At 3:00 there are 12 separate generation requests per copy. Plan limits, GPU availability and charges apply independently to each request.
-3. Add at least one visual reference and enter a first prompt. Use the numbered shot buttons to specify action and dialogue, or let Screenwriter fill the rest. Unwritten later shots continue the last action. Keep closing-frame guidance enabled for smoother transitions. Support for 3 minutes is specific to H3 Reference sequences.
+2. For long video, select **Reference to video**, an H3 model, then a preset or **Custom**. Enter 5 seconds through 10 minutes in whole seconds. The timeline lists each shot and its starting time. For example, 2:01 gives seven 15-second shots and two 8-second shots. At 10:00 there are 40 separate generation requests per copy. Plan limits, GPU availability and charges apply independently to each request.
+3. Add at least one visual reference and enter a first prompt. Use the numbered shot buttons to specify action and dialogue, or let Screenwriter fill the rest. Unwritten later shots continue the last action. Keep closing-frame guidance enabled for smoother transitions. Both H3 Reference and H3 Control support the extended timeline.
 4. Choose aspect ratio and batch size. **Add to queue** saves a job for each copy. Review the models, billing and shot count in **Queue** before **Run batch**.
 5. For hosted tools, open **Workflow** and select from the Sogni cloud group. You can load account templates, adjust the instructions and inspect the steps. Generate Image and Generate Video have separate hosted model options. Hosted tools use hosted references and may need their own workflow input values.
+
+### Recreate a longer video
+
+<img alt="H3 Control motion and sound settings" src="docs/control.png" width="300"> <img alt="Source range for a ten-minute output" src="docs/range.png" width="300">
+
+- Choose **Video → Recreate video · H3 Control**. Add one MP4 under **Videos**. The app fits up to 10 minutes of footage. Give it a new look with your prompt or a style. Choose Depth for layout, Body & face for a performance, Soft edges for contours or Straight lines for architecture. Higher strength follows the guide more closely. **Keep original audio** asks Sogni to retain the soundtrack. You can attach one appearance image. When using a persona, select just one view and turn off its voice. Control accepts no separate audio, extra images or closing-frame keyframes.
+- Choose **Video → Reference to video** instead to use a long MP4 alongside multiple photos, voices and previous-frame guidance. An MP4 over 15 seconds automatically becomes the timeline. Short references totaling up to 15 seconds remain reusable across all shots.
+- Enter **Start at (seconds)** and choose **Fit duration** to use up to the next ten minutes. Use **Custom** above to shorten the excerpt. The selection must fit into the first 24 hours of the source. Inputs must be readable MP4s under 2 GiB on Android or 4 GiB on Docker. Queue additional ranges as separate outputs for longer sources. Each copy uses storage for its own source and results.
+- Review the shot and render counts before starting. Takechain seeks to each matching interval and converts it to a short 24 fps MP4 locally. Each request sends only that section and eligible references. The final partial second can be padded. Each generated shot is trimmed to its target duration and joined into one MP4. A new generation can vary in detail, identity, timing and sound, especially at cuts. Try a short section first and allow several GB of working space for longer jobs.
+- [H3 Control](https://docs.sogni.ai/models/minimax-h3-control/) uses subscription billing in Takechain. Check Unlimited eligibility and fair use before starting. Long renders can take hours. Keep Docker running or monitor Android battery and service limits. A paid or interrupted request may require inspection in Sogni before resuming.
 
 ### Style
 
@@ -56,15 +81,16 @@ The app adds the visual direction at render time to each H3 shot, supported sing
 - In **Create → Style**, choose a base look or enter your own direction, select a strength, then tap **Save style → Save & apply**. Open **My styles** to apply that combination to another draft.
 - Both libraries support search, starring favorites, adding a new entry, editing, renaming and deleting. You can also save from **History** when the original prompt or style is available. Changes in the library leave existing drafts and queued jobs intact. Loading a preset or prompt never starts a generation.
 
-The libraries keep text on this Android installation or in this browser profile at the same site address. They work without a key, remain visible across account changes and are not encrypted by the saved-key feature. They do not sync to Sogni, another device or the Docker volume. Clearing site or app data or uninstalling the APK erases them. An `@mention` keeps its spelling. Check your attachments and personas before queuing because saved prompts do not include those files.
+The libraries keep text on this Android installation or in this browser profile at the same site address. They work without a key, remain visible across account changes and are not encrypted by the saved-key feature. Enable Library sync to share them through Docker. Clearing site or app data or uninstalling the APK erases the local copies. An `@mention` keeps its spelling. Check your attachments and personas before queuing because saved prompts do not include those files.
 
 ## Personas and Screenwriter
 
 - Open **Create → References → Personas**. Add a name and unique handle. Attach JPEG, PNG or WebP photos, a character sheet or both (up to nine images together). Pick a cover, reorder images, write a description, and add aliases, role, wardrobe, personality, backstory, and voice direction. A decodable voice sample up to 15 seconds and 16 MB is converted to mono WAV. Use material you have permission to use.
 - **Enhance description** can polish written notes or analyze the photos you choose to include. Review, edit, apply, discard or undo the draft. **Save and use** attaches the profile. Reopen the library to search, edit, duplicate or delete profiles.
 - Type a handle such as `@Nova` or tap a suggestion. Use the portrait in Create to select a subset of views or omit the voice for that draft. H3 receives selected references across shots and maps them to character and voice labels. H3 guidance cannot guarantee an exact likeness. **Image → Edit image** with a Qwen Image Edit 2511 model uses up to three images including persona references. Other models can have different input requirements.
-- **Screenwriter** uses [Sogni Intelligence](https://docs.sogni.ai/sogni-intelligence/chat-completions/) with Takechain's writing instructions. Choose a model, style and extra direction. Polish existing prompts, complete empty shots, or do both. It uses shot durations, asset roles, character details and continuity notes. The editor checks for missing shots and changed mentions before applying a response. Inspect and undo the result before generating. Both writing tools send text to Sogni. Sending reference photos for writing requires opting in. Voice samples are excluded from writing requests.
-- **Storage** is local to the current browser origin or Android installation. There is no Sogni Persona account sync. Profiles remain visible across API key changes. Clearing browser or app storage erases the library. A Docker data volume preserves submitted jobs and outputs, while the character library stays in the browser. Queued jobs retain their own input copies. Deleting a profile leaves existing drafts and jobs intact. Android keeps original job references in local history. Docker drops submitted files after export and can reattach a saved persona from this browser on reuse. Check the current photos and settings before running.
+- **Screenwriter** uses [Sogni Intelligence](https://docs.sogni.ai/sogni-intelligence/chat-completions/) with the selected model, style direction, shot timings, camera, cast and continuity notes. Choose to improve just the current shot, fill gaps, polish written shots or draft the full sequence. It checks the response for missing shots, changed references, truncated replies and changes to quoted text. Review the result and choose **Undo** to restore your previous text.
+- Both writing tools send text when you request a rewrite. Photos and video analysis are separate opt-ins. **Include sampled video frames** sends reduced stills from your video to the writing model, including a midpoint for each shot on a source timeline. These are visual hints. The writer receives no original video or audio, and cannot infer exact dialogue or all intervening motion. Video generation itself uses the selected reference media.
+- **Storage** is local by default. Profiles stay visible across API key changes. Optional Library sync copies them to your own Docker installation and paired clients. Existing drafts and jobs keep their own input copies. Android retains original references in local job history. Docker drops submitted files after export and can reattach a saved persona from this browser on reuse. Check the photos, source range and settings before running.
 
 ## History and gallery
 
@@ -76,7 +102,7 @@ The libraries keep text on this Android installation or in this browser profile 
 
 ## Android
 
-Install the signed APK over 0.3 through 0.8 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.9 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -89,12 +115,12 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 ## Docker
 
-Use the Linux x86-64 image or build the source on another architecture. Stop the previous container if port 8080 is occupied.
+Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.9-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -v takechain-data:/data takechain:0.9
+    docker load -i Takechain-0.10-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.10
 
-Open http://127.0.0.1:8080 on the host. Keep the port private. The server accepts local hosts only and has no separate user login. Submitted jobs, their prompts and outputs are stored in the Docker volume. Your personal libraries stay in the browser. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
+Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 
 Reopen the page to view results. Video and image jobs are stored in /data/gallery. To copy all outputs onto the host run
 
@@ -115,6 +141,6 @@ The bundled public model catalog was fetched December 19, 2026. It has 532 entri
 
 Build the web assets and Node worker before packaging. Use Node 22+, npm ci, then bash bundle.sh. The APK script expects Java, Android SDK build tools 35, android.jar, Eclipse ECJ 3.39.0, Java-WebSocket 1.5.7, SLF4J API 1.7.36 and your own signing key. Set BUILD_TOOLS, ANDROID_JAR, ECJ, WS, LOG, KEYSTORE and KPASS before running bash build.sh. No signing key or API key is included.
 
-Run `bash tests/check.sh` with FFmpeg, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, saved sequences and custom styles, multi-tab editing conflicts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 176 lengths and the SDK request shape for all nine bundled H3 Reference variants. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
+Run `bash tests/check.sh` with FFmpeg, ffprobe, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, saved sequences and custom styles, multi-tab editing conflicts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 596 whole-second lengths and SDK request shapes for H3 Control and all nine bundled H3 Reference variants. Additional tests cover TLS and code revocation, cross-profile library edits and media, offline conflicts, automatic pairing UI, precise long-source cuts, 40-shot vision prompts and 600-second synthetic exports. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
 
-Components include Sogni JS SDK 5.110.0 (ISC), Java-WebSocket (MIT), SLF4J (MIT), Node.js 22.22.0, @ffmpeg/core 0.12.10, and FFmpeg 7.0.2 static for Linux x64 from imageio-ffmpeg 0.6.0. See notices, https://github.com/ffmpegwasm/ffmpeg.wasm, https://johnvansickle.com/ffmpeg/ and https://github.com/FFmpeg/FFmpeg for component sources and build information.
+Components include node-forge (BSD-3-Clause), Sogni JS SDK 5.110.0 (ISC), Java-WebSocket (MIT), SLF4J (MIT), Node.js 22.22.0, @ffmpeg/core 0.12.10, and FFmpeg 7.0.2 static for Linux x64 from imageio-ffmpeg 0.6.0. See notices, https://github.com/ffmpegwasm/ffmpeg.wasm, https://johnvansickle.com/ffmpeg/ and https://github.com/FFmpeg/FFmpeg for component sources and build information.

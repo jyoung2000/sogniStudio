@@ -28,3 +28,9 @@ python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
+node --test tests/sync-server.cjs tests/library-codec.mjs
+python -u tests/sync-cross.py
+python -u tests/sourcecuts.py
+python -u tests/pair-ui.py
+python -u tests/timeline.py
+python -u tests/long-export.py
