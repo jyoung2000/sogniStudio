@@ -1,0 +1,297 @@
+// Local, reusable text only. Applying an entry never calls Sogni or queues work.
+import {listSaved,saveEntry,deleteEntry,setPinned} from './saved-store.js'
+import {styleTitle,styleSnapshot} from './styles.js'
+const $=id=>document.getElementById(id)
+function el(tag,text='',cls=''){
+ const node=document.createElement(tag)
+ node.textContent=text;node.className=cls
+ return node
+}
+function action(text,task,handler,cls=''){
+ const b=el('button',text,cls)
+ b.type='button'
+ b.dataset.action=task
+ b.onclick=handler
+ return b
+}
+function sample(preset){
+ const shell=el('div','','savedSample'),frame=el('div')
+ shell.setAttribute('aria-hidden','true')
+ frame.dataset.look=preset
+ frame.append(el('span'));shell.append(frame)
+ return shell
+}
+const durationLabel=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
+const styleLabel=s=>[s.customName||(s.preset==='none'?'Custom':styleTitle(s.preset)),s.strength].join(' · ')
+function describe({kind,payload:p}){
+ if(kind==='style')return styleLabel(p)
+ const media={video:'Video',image:'Image',audio:'Audio',text:'Text',model:'3D',workflow:'Workflow'}[p.media]||'Prompt'
+ return [media,p.duration&&durationLabel(p.duration),p.shots.length>1&&p.shots.length+' shots',p.style&&styleLabel(p.style)].filter(Boolean).join(' · ')
+}
+function content({kind,payload:p}){
+ if(kind==='style')return p.notes.trim()||styleSnapshot(p)?.direction||''
+ return [...p.shots,p.identity].filter(Boolean).join('\n')
+}
+function label(text,id){
+ const l=el('label',text);l.htmlFor=id
+ return l
+}
+function select(id,options,value){
+ const field=el('select')
+ field.id=id
+ for(const [v,name] of options)field.add(new Option(name,v))
+ field.value=value
+ return field
+}
+function area(id,text,rows=3){
+ const field=el('textarea')
+ field.rows=rows;field.id=id;field.value=text||''
+ return field
+}
+function styleFields(root,payload){
+ const preview=sample(payload.preset)
+ const group=el('div','','savedStyleFields'),fields=el('div')
+ const options=[...$('looks').children].map(b=>[b.dataset.look,styleTitle(b.dataset.look)])
+ const base=select('savedPreset',options,payload.preset)
+ const strength=select('savedStrength',['Subtle','Balanced','Bold'].map(v=>[v,v]),payload.strength)
+ const notes=area('savedNotes',payload.notes,4)
+ notes.maxLength=600
+ notes.placeholder='Lighting, texture, color and other details…'
+ fields.append(label('Base style',base.id),base)
+ group.append(preview,fields)
+ root.append(group,label('Strength',strength.id),strength,label('Custom direction',notes.id),notes)
+ const example=el('p','','savedExample')
+ root.append(example)
+ function read(){
+  const p={preset:base.value,strength:strength.value,notes:notes.value}
+  if(!styleSnapshot(p))throw Error('Choose a base style or write your own direction.')
+  return p
+ }
+ function update(){
+  preview.firstChild.dataset.look=base.value
+  try{example.textContent=styleSnapshot(read()).direction}
+  catch(e){example.textContent=e.message}
+ }
+ notes.oninput=base.onchange=strength.onchange=update
+ update()
+ return read
+}
+function promptFields(root,payload,active,editing){
+ const p=payload
+ const inputs=p.shots.map((text,i)=>area('savedShot'+i,text,p.shots.length>1?2:5))
+ const identity=area('savedIdentity',p.identity,2)
+ const shotFields=el('div')
+ let scope
+ if(p.duration&&!editing){
+  const options=[['all','Full sequence · '+durationLabel(p.duration)+' · '+inputs.length+' shot'+(inputs.length===1?'':'s')]]
+  inputs.forEach((_,i)=>options.push([String(i),'Shot '+(i+1)+' only']))
+  const all=p.shots.filter(s=>s.trim()).length>1||p.identity?.trim()||!p.shots[active]?.trim()
+  scope=select('savedScope',options,all?'all':String(active))
+  root.append(label('Save as',scope.id),scope)
+  scope.onchange=paint
+ }
+ function full(){return !!p.duration&&(!scope||scope.value==='all')}
+ function paint(){
+  shotFields.replaceChildren()
+  inputs.forEach((field,i)=>{
+   if(full()||i===Number(scope?.value||0)){
+    shotFields.append(label(full()?'Shot '+(i+1):'Prompt',field.id),field)
+    if(i>0&&full())field.placeholder='Leave blank to continue the previous shot'
+   }
+  })
+  if(full())shotFields.append(label('Continuity notes',identity.id),identity)
+ }
+ paint()
+ root.append(shotFields)
+ let include
+ if(p.style){
+  include=el('input');include.type='checkbox';include.id='savedWithStyle';include.checked=editing
+  const option=el('label','','savedInclude')
+  option.append(include,el('span','Include style · '+styleLabel(p.style)))
+  root.append(option)
+ }
+ root.append(el('small','Keeps @mentions as text. Reference files and persona photos stay separate.'))
+ return ()=>{
+  const shots=full()?inputs.map(f=>f.value):[inputs[Number(scope?.value||0)].value]
+  if(!shots.some(text=>text.trim()))throw Error('Write a prompt before saving.')
+  return {media:p.media,shots,...(full()?{duration:p.duration,identity:identity.value}:{}),...(include?.checked?{style:p.style}:{})}
+ }
+}
+
+export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,locked}){
+ const dialog=$('savedDialog'),list=$('savedList'),form=$('savedForm'),search=$('savedSearch')
+ const problem=$('savedProblem'),name=$('savedName'),results=$('savedResults')
+ let kind,records=[],editing,read,returnToList=false,applyOnSave=false,writing=false,version=0
+ const count=(type,n)=>$(type+'Count').textContent=n?String(n):''
+ async function counts(){
+  for(const type of ['prompt','style']){
+   try{count(type,(await listSaved(type)).length)}catch{count(type,0)}
+  }
+ }
+ function screen(title,browse){
+  $('savedTitle').textContent=title
+  $('savedLabel').textContent=window.Takechain?'Saved on this phone':'Saved in this browser'
+  list.hidden=!browse
+  form.hidden=$('savedBar').hidden=browse
+  problem.textContent=''
+  if(!dialog.open)dialog.showModal()
+  const panel=browse?list:form
+  panel.scrollTop=0
+ }
+ function report(error){
+  const message=error?.message||'Unable to update the library.'
+  if(dialog.open)problem.textContent=message
+  else flash(message)
+ }
+ async function change(fn){
+  if(writing)return
+  writing=true;dialog.setAttribute('aria-busy','true')
+  const controls=[...dialog.querySelectorAll('button,input,textarea,select')].filter(e=>!e.disabled)
+  controls.forEach(e=>e.disabled=true)
+  problem.textContent=''
+  try{await fn()}catch(e){report(e)}
+  finally{controls.forEach(e=>e.disabled=false);writing=false;dialog.removeAttribute('aria-busy')}
+ }
+ function editor(type,payload,{active=0,record=null,back=false,apply=false}={}){
+  if(locked())return flash('Wait for the current operation to finish.')
+  kind=type;editing=record;returnToList=back;applyOnSave=apply
+  ++version
+  name.value=record?.name||''
+  name.placeholder=kind==='prompt'?'e.g. Harbor at dusk':'e.g. Faded copper'
+  $('deleteEntry').hidden=!record
+  $('saveEntry').textContent=record?'Save changes':apply?'Save & apply':'Save'
+  const root=$('savedFields')
+  root.replaceChildren()
+  read=type==='prompt'?promptFields(root,payload,active,!!record):styleFields(root,payload)
+  screen((record?'Edit ':'Save ')+type,false)
+  name.focus({preventScroll:true})
+ }
+ function use(entry,append,index){
+  if(writing||locked())return
+  try{
+   const {payload:p}=entry
+   const ok=kind==='style'?applyStyle(p,entry.name):
+    applyPrompt(index===null?p:{media:p.media,shots:[p.shots[index]],style:p.style},append)
+   if(ok!==false){
+    closeDialog()
+    flash(kind==='prompt'?(append?'Added to the prompt.':'Prompt loaded. Review any @mentions before queuing.'):'Applied '+entry.name+'.')
+   }
+  }catch(e){report(e)}
+ }
+ function card(entry){
+  const row=el('article','','savedEntry'),top=el('div','','savedTop'),details=el('div')
+  const p=entry.payload
+  if(kind==='style')top.append(sample(p.preset))
+  details.append(el('h3',entry.name),el('small',describe(entry)))
+  const pin=action(entry.pinned?'★':'☆','pin',()=>change(async()=>{
+   await setPinned(entry,!entry.pinned)
+   await browse(kind,true)
+  }),'savedPin')
+  pin.setAttribute('aria-pressed',String(entry.pinned))
+  pin.setAttribute('aria-label',(entry.pinned?'Unpin ':'Pin ')+entry.name)
+  top.append(details,pin)
+  const preview=el('p',content(entry),'savedText')
+  row.append(top,preview)
+  let index=null
+  const actions=el('div','','savedActions')
+  const apply=action(p.duration?'Use sequence':'Use','use',()=>use(entry,false,index),'primary')
+  const append=action('Append','append',()=>use(entry,true,index))
+  append.hidden=!!p.duration
+  if(p.duration){
+   const choices=[['all','Full sequence · '+durationLabel(p.duration)]]
+   p.shots.forEach((text,i)=>{if(text.trim())choices.push([String(i),'Shot '+(i+1)+' only'])})
+   const scope=select('',choices,'all')
+   scope.removeAttribute('id')
+   scope.setAttribute('aria-label','Use part of '+entry.name)
+   scope.onchange=()=>{
+    index=scope.value==='all'?null:Number(scope.value)
+    preview.textContent=index===null?content(entry):p.shots[index]
+    append.hidden=index===null
+    apply.textContent=index===null?'Use sequence':'Use shot'
+   }
+   row.append(scope)
+  }
+  actions.append(action('Edit','edit',()=>editor(kind,p,{record:entry,back:true})))
+  if(kind==='prompt')actions.append(append)
+  actions.append(apply)
+  row.append(actions)
+  return row
+ }
+ function render(){
+  results.replaceChildren()
+  const query=search.value.trim().toLowerCase()
+  const filtered=records.filter(r=>[r.name,describe(r),content(r)].join(' ').toLowerCase().includes(query))
+  if(!filtered.length){
+   const empty=el('div','','savedEmpty')
+   empty.append(el('h3',query?'No matches':'No saved '+kind+'s yet'),
+    el('p',query?'Try another name or keyword.':'Tap + New to start one here, or save the current '+kind+' from Create.'))
+   results.append(empty)
+  }
+  for(const record of filtered)results.append(card(record))
+ }
+ async function browse(type,retain=false){
+  const id=++version
+  kind=type;editing=null;read=null
+  if(!retain)search.value=''
+  screen(kind==='style'?'My styles':'My prompts',true)
+  results.replaceChildren(el('p','Loading…'))
+  try{
+   const rows=await listSaved(kind)
+   if(id!==version||!dialog.open)return
+   records=rows;count(type,rows.length);render()
+  }catch(e){results.replaceChildren();report(e)}
+ }
+ function closeDialog(){
+  dialog.close()
+  ++version
+  results.replaceChildren()
+  $('savedFields').replaceChildren()
+  read=editing=null
+  records=[]
+ }
+ function cancel(){
+  if(writing)return
+  if(!form.hidden&&returnToList)void browse(kind,true)
+  else closeDialog()
+ }
+ form.onsubmit=event=>{
+  event.preventDefault()
+  change(async()=>{
+   const payload=read()
+   const item=await saveEntry({kind,name:name.value,payload,id:editing?.id,revision:editing?.revision})
+   if(applyOnSave)applyStyle(item.payload,item.name,true)
+   if(returnToList)await browse(kind,true)
+   else{
+    closeDialog()
+    flash('Saved “'+item.name+'” to My '+kind+'s.')
+    void counts()
+   }
+  })
+ }
+ $('deleteEntry').onclick=()=>{
+  if(!editing||!confirm('Delete “'+editing.name+'” from this library? Existing drafts and jobs will keep their copies.'))return
+  change(async()=>{
+   await deleteEntry(editing)
+   await browse(kind,true)
+  })
+ }
+ $('newEntry').onclick=()=>editor(kind,kind==='style'?{preset:'none',notes:'',strength:'Balanced'}:
+  {media:readPrompt().media,shots:['']},{back:true})
+ $('myPrompts').onclick=()=>browse('prompt')
+ $('myStyles').onclick=()=>browse('style')
+ $('savePrompt').onclick=()=>{
+  try{const draft=readPrompt();editor('prompt',draft,{active:draft.active})}
+  catch(e){report(e)}
+ }
+ $('saveStyle').onclick=()=>{
+  try{const style=readStyle();if(style)editor('style',style,{apply:true})}
+  catch(e){report(e)}
+ }
+ $('savedCancel').onclick=cancel
+ $('savedClose').onclick=()=>{if(!writing)closeDialog()}
+ dialog.oncancel=e=>{e.preventDefault();cancel()}
+ search.oninput=render
+ window.addEventListener('focus',()=>{if(!dialog.open)void counts()})
+ void counts()
+ return {savePrompt:payload=>editor('prompt',payload),saveStyle:payload=>editor('style',payload)}
+}

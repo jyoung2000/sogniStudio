@@ -300,7 +300,7 @@ public class Main extends Activity {
      java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
      h.setConnectTimeout(20000);h.setReadTimeout(u.getPath().equals("/v1/chat/completions")?240000:60000);h.setInstanceFollowRedirects(false);
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.8 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.9 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

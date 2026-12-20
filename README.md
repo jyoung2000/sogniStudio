@@ -1,6 +1,5 @@
-# Takechain Studio 0.8
+# Takechain Studio 0.9
 
- 
 <img alt="Takechain Studio video creation with a style selected" src="docs/create.png" width="290"> <img alt="Style presets, custom direction and strength controls" src="docs/style.png" width="290">
 
 Run locally with Docker Compose using `docker compose up -d --build`. Open http://127.0.0.1:8080. For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
@@ -48,6 +47,17 @@ In **Create**, select **Image** or **Video** and open **Style** beside **Prompt*
 
 The app adds the visual direction at render time to each H3 shot, supported single-model image and video prompts, and supported prompt-based visual steps in a hosted workflow. Each job keeps its own choice. **Reuse settings** restores it alongside the original editable text. Style strength changes the prompt wording, so the result depends on the model. This control is separate from Screenwriter and needs no extra AI call.
 
+### My prompts and My styles
+
+<img alt="Search saved prompts or reuse a single shot from a sequence" src="docs/prompts.png" width="290"> <img alt="Personal styles with a pinned favorite" src="docs/styles.png" width="290">
+
+- In **Create → Prompt**, tap **Save prompt** and give it a name. For H3, save one shot or a full sequence with its duration, blank continuation shots and continuity notes. Check **Include style** to keep a copy of the current look with the prompt.
+- In **My prompts**, choose **Use** to load a draft or **Append** to add just the text to the current prompt. A saved shot can be used for an image or video. For a sequence, choose a single shot from its dropdown or tap **Use sequence** to open the whole H3 timeline. Hosted tools use the instructions from the first workflow step.
+- In **Create → Style**, choose a base look or enter your own direction, select a strength, then tap **Save style → Save & apply**. Open **My styles** to apply that combination to another draft.
+- Both libraries support search, starring favorites, adding a new entry, editing, renaming and deleting. You can also save from **History** when the original prompt or style is available. Changes in the library leave existing drafts and queued jobs intact. Loading a preset or prompt never starts a generation.
+
+The libraries keep text on this Android installation or in this browser profile at the same site address. They work without a key, remain visible across account changes and are not encrypted by the saved-key feature. They do not sync to Sogni, another device or the Docker volume. Clearing site or app data or uninstalling the APK erases them. An `@mention` keeps its spelling. Check your attachments and personas before queuing because saved prompts do not include those files.
+
 ## Personas and Screenwriter
 
 - Open **Create → References → Personas**. Add a name and unique handle. Attach JPEG, PNG or WebP photos, a character sheet or both (up to nine images together). Pick a cover, reorder images, write a description, and add aliases, role, wardrobe, personality, backstory, and voice direction. A decodable voice sample up to 15 seconds and 16 MB is converted to mono WAV. Use material you have permission to use.
@@ -66,7 +76,7 @@ The app adds the visual direction at render time to each H3 shot, supported sing
 
 ## Android
 
-Install the signed APK over 0.3 through 0.7 without uninstalling. The package ID, signing key and IndexedDB database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.8 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -81,10 +91,10 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. Stop the previous container if port 8080 is occupied.
 
-    docker load -i Takechain-0.8-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -v takechain-data:/data takechain:0.8
+    docker load -i Takechain-0.9-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -v takechain-data:/data takechain:0.9
 
-Open http://127.0.0.1:8080 on the host. Keep the port private. The server accepts local hosts only and has no separate user login. Private files, prompts and outputs are stored in the Docker volume. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
+Open http://127.0.0.1:8080 on the host. Keep the port private. The server accepts local hosts only and has no separate user login. Submitted jobs, their prompts and outputs are stored in the Docker volume. Your personal libraries stay in the browser. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 
 Reopen the page to view results. Video and image jobs are stored in /data/gallery. To copy all outputs onto the host run
 
@@ -105,6 +115,6 @@ The bundled public model catalog was fetched December 19, 2026. It has 532 entri
 
 Build the web assets and Node worker before packaging. Use Node 22+, npm ci, then bash bundle.sh. The APK script expects Java, Android SDK build tools 35, android.jar, Eclipse ECJ 3.39.0, Java-WebSocket 1.5.7, SLF4J API 1.7.36 and your own signing key. Set BUILD_TOOLS, ANDROID_JAR, ECJ, WS, LOG, KEYSTORE and KPASS before running bash build.sh. No signing key or API key is included.
 
-Run `bash tests/check.sh` with FFmpeg, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 176 lengths and the SDK request shape for all nine bundled H3 Reference variants. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
+Run `bash tests/check.sh` with FFmpeg, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, saved sequences and custom styles, multi-tab editing conflicts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 176 lengths and the SDK request shape for all nine bundled H3 Reference variants. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
 
 Components include Sogni JS SDK 5.110.0 (ISC), Java-WebSocket (MIT), SLF4J (MIT), Node.js 22.22.0, @ffmpeg/core 0.12.10, and FFmpeg 7.0.2 static for Linux x64 from imageio-ffmpeg 0.6.0. See notices, https://github.com/ffmpegwasm/ffmpeg.wasm, https://johnvansickle.com/ffmpeg/ and https://github.com/FFmpeg/FFmpeg for component sources and build information.

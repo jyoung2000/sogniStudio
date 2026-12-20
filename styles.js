@@ -21,30 +21,51 @@ const strengths={
   Balanced:'Use',
   Bold:'Strongly emphasize'
 }
-export function styleControls(){
-  let chosen=presets[0],strength='Balanced'
+const presetFor=id=>presets.find(p=>p[0]===id)||presets[0]
+const strengthFor=value=>Object.hasOwn(strengths,value)?value:'Balanced'
+const mentionWarning='Keep @mentions in the scene prompt. Remove references from custom style direction.'
+export function styleTitle(presetId){return presetFor(presetId)[1]}
+export function styleSnapshot(payload={},customName=payload?.customName){
+  const [preset,title,look]=presetFor(payload?.preset)
+  const strength=strengthFor(payload?.strength)
+  const notes=typeof payload?.notes==='string'?payload.notes:''
+  const custom=notes.trim().replace(/\s+/g,' ')
+  if(!look&&!custom)return
+  if(/@[\w-]+/.test(custom))throw Error(mentionWarning)
+  const savedName=typeof customName==='string'?customName.trim():''
+  const name=savedName||(look?title:'Custom')
+  const direction=strengths[strength]+' this visual style — '+[look,custom].filter(Boolean).join(' ')
+  // Only generated direction is normalized. Keep the author's editable layout.
+  return {preset,name,strength,notes,direction,...(savedName?{customName:savedName}:{})}
+}
+export function styleControls(onPaint=()=>{}){
+  let preset='none',strength='Balanced',customName='',originalNotes=''
   const notes=$('visualNotes'),tabs=[$('promptTab'),$('styleTab')],editor=$('styleEditor')
   function read(){
     if($('visualStyle').hidden)return
-    const [preset,title,look]=chosen
-    const custom=notes.value.trim().replace(/\s+/g,' ')
-    if(!look&&!custom)return
-    const name=look?title:'Custom'
-    const direction=strengths[strength]+' this visual style — '+[look,custom].filter(Boolean).join(' ')
-    return {preset,name,strength,notes:custom,direction}
+    // Textarea values normalize CRLF on assignment. Preserve imported notes
+    // exactly until the first actual edit, including changes to spacing.
+    if(notes.value!==originalNotes.replace(/\r\n?/g,'\n')){
+      customName=''
+      originalNotes=notes.value
+    }
+    return styleSnapshot({preset,strength,notes:originalNotes,customName})
   }
   function paint(){
-    const selection=read()
-    for(const b of $('looks').children)b.setAttribute('aria-pressed',b.dataset.look===chosen[0])
+    let selection,warning
+    try{selection=read()}catch(err){warning=err.message}
+    for(const b of $('looks').children)b.setAttribute('aria-pressed',b.dataset.look===preset)
     for(const b of $('strengths').children)b.setAttribute('aria-pressed',b.textContent===strength)
     const scope=$('mode').value==='sequence'?'all shots':$('mode').value==='workflow'?'visual prompts':$('kind').value
     $('styleSummary').hidden=!editor.hidden||!selection
     $('editStyle').textContent=selection?[selection.name,selection.strength,scope].join(' · '):''
     $('styleTab').classList.toggle('has-look',!!selection)
-    $('stylePreview').textContent=selection?.direction||'Select a look or describe your own. You can also combine both.'
+    notes.setAttribute('aria-invalid',String(!!warning))
+    $('stylePreview').textContent=warning||selection?.direction||'Select a look or describe your own. You can also combine both.'
     $('styleScope').textContent=$('mode').value==='workflow'
       ?'Adds direction to supported image and video steps with a written prompt. Your workflow JSON stays editable.'
       :'Adds direction to '+(scope==='all shots'?'every shot':'the prompt')+' at render time. Your original text stays editable.'
+    onPaint(selection)
   }
   function switchTab(style,scroll=false){
     editor.hidden=!style
@@ -67,9 +88,11 @@ export function styleControls(){
     switchTab(false)
   }
   function restore(saved){
-    chosen=presets.find(([id])=>id===saved?.preset)||presets[0]
-    strength=Object.hasOwn(strengths,saved?.strength)?saved.strength:'Balanced'
-    notes.value=saved?.notes||''
+    preset=presetFor(saved?.preset)[0]
+    strength=strengthFor(saved?.strength)
+    customName=saved?.customName||''
+    originalNotes=typeof saved?.notes==='string'?saved.notes:''
+    notes.value=originalNotes
     paint()
   }
   for(const [id,name] of presets){
@@ -77,10 +100,13 @@ export function styleControls(){
     tile.setAttribute('aria-hidden','true')
     card.dataset.look=id
     card.append(tile,name)
-    card.onclick=()=>{chosen=presets.find(p=>p[0]===id);paint()}
+    card.onclick=()=>{if(preset!==id)customName='';preset=id;paint()}
     $('looks').append(card)
   }
-  for(const b of $('strengths').children)b.onclick=()=>{strength=b.textContent;paint()}
+  for(const b of $('strengths').children)b.onclick=()=>{
+    if(strength!==b.textContent)customName=''
+    strength=b.textContent;paint()
+  }
   tabs.forEach((b,i)=>{
     b.onclick=()=>switchTab(!!i,true)
     b.onkeydown=e=>{
@@ -95,9 +121,5 @@ export function styleControls(){
   $('editStyle').onclick=()=>switchTab(true,true)
   $('applyStyle').onclick=()=>switchTab(false,true)
   $('plan').addEventListener('input',sync)
-  return {sync,restore,prompt:()=>switchTab(false),snapshot(){
-    const look=read()
-    if(look&&/@[\w-]+/.test(look.notes))throw Error('Keep @mentions in the scene prompt. Remove references from custom style direction.')
-    return look
-  }}
+  return {sync,restore,prompt:()=>switchTab(false),snapshot:read}
 }

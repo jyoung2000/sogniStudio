@@ -71,6 +71,20 @@ with sync_playwright() as runner:
     page.reload()
     page.wait_for_selector('#add:enabled')
     click('[data-tab=history]')
+    # Saving a past result copies the original text and style without requeuing.
+    click('#historyList .savedHistory button:first-child')
+    page.select_option('#savedScope','all')
+    assert page.input_value('#savedShot0')==first['shots'][0]
+    page.fill('#savedName','The crossing')
+    page.check('#savedWithStyle')
+    click('#saveEntry')
+    page.wait_for_selector('#savedDialog',state='hidden')
+    click('#historyList .savedHistory button:last-child')
+    assert page.input_value('#savedNotes')=='Copper reflections'
+    page.fill('#savedName','Shimmer')
+    click('#saveEntry')
+    page.wait_for_selector('#savedDialog',state='hidden')
+    assert saved()==[first]
     page.locator('#historyList .record button.primary').first.click()
     page.wait_for_selector('#styleSummary')
     assert page.input_value('#s0')==first['shots'][0]
@@ -105,6 +119,20 @@ with sync_playwright() as runner:
     assert not jobs[3].get('visualStyle')
     assert jobs[4]['mode']=='single' and jobs[4]['media']=='video'
     assert jobs[5]['params']['input']['steps'][0]['arguments']['prompt']=='A snowy ridge'
+    click('[data-tab=create]')
+    click('#myPrompts')
+    click('#savedResults [data-action=use]')
+    page.wait_for_selector('#s0')
+    assert page.input_value('#s0')==first['shots'][0]
+    assert page.input_value('#visualNotes')=='Copper reflections'
+    click('#styleTab')
+    click('#myStyles')
+    click('#savedResults [data-action=edit]')
+    page.fill('#savedNotes','An entirely new finish')
+    click('#saveEntry')
+    click('#savedResults [data-action=use]')
+    assert page.input_value('#visualNotes')=='An entirely new finish'
+    assert saved()==jobs
     assert not errors,errors
     browser.close()
 server.shutdown()

@@ -1,3 +1,4 @@
+import {savedLibrary} from './saved.js'
 import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
@@ -13,9 +14,12 @@ const sequence=()=>$('mode').value==='sequence'
 const plan=()=>sequence()?shotPlan(+$('length').value):[+$('seconds').value||0]
 const count=()=>plan().length
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-let current=0,customDuration=false,library,catalogUI,account,backup
+let current=0,customDuration=false,library,catalogUI,account,backup,saved
 const attached=[]
-const visual=styleControls()
+const visual=styleControls(selection=>{
+ $('saveStyle').disabled=!selection
+ $('activeStyleTitle').textContent=selection?.customName||'Visual style'
+})
 for(let i=0;i<12;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
 function showShot(i){
  const durations=plan()
@@ -641,6 +645,8 @@ async function init(){
  draw()
 }
 const icons={
+ bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4zM9 9h6M12 6v6',
+ collection:'M4 5v14M8 5v14M12 5v14M16 6l4 12',
  backup:'M5 16a4 4 0 0 1-.5-7.97 7.5 7.5 0 0 1 14.3-.6A4.5 4.5 0 0 1 19 16M12 10v11M8 17l4 4 4-4',
  settings:'M10 2h4l.6 2.6 2 .9 2.4-1.2 2.4 3.6-1.9 1.9.2 2.2-.2 2.2 1.9 1.9-2.4 3.6-2.4-1.2-2 .9L14 22h-4l-.6-2.6-2-.9L5 19.7l-2.4-3.6 1.9-1.9-.2-2.2.2-2.2-1.9-1.9L5 4.3l2.4 1.2 2-.9zM8.6 12a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0-6.8 0',
 
@@ -709,6 +715,80 @@ function editPlan(){
  $('plan').value=JSON.stringify(p,null,2)
  }catch{flash('Correct the workflow JSON first.')}
 }
+// Saved prompts carry editable text, not the rendered SDK request or references.
+function promptDraft(){
+ const mode=$('mode').value
+ let style
+ try{style=visual.snapshot()}catch{} // Invalid style notes do not prevent saving the scene.
+ if(mode==='workflow')return {media:'workflow',shots:[$('brief').value],active:0,style}
+ if(!sequence())return {media:$('kind').value||'text',shots:[$('s0').value],active:0,style}
+ return {media:'video',shots:fields.slice(1,count()+1).map(f=>f.value),
+  duration:+$('length').value,identity:$('identity').value,active:current,style}
+}
+function applySavedStyle(payload,name,fromEditor=false){
+ let prior
+ try{prior=visual.snapshot()}catch{}
+ if(!fromEditor&&($('visualNotes').value.trim()||prior)&&
+   (prior?.preset!==payload.preset||prior?.strength!==payload.strength||prior?.notes!==payload.notes)&&
+   !confirm('Replace the current style with “'+name+'”? Your prompt will stay the same.'))return false
+ visual.restore({...payload,customName:name})
+}
+function applySavedPrompt(p,append){
+ const workflow=$('mode').value==='workflow'
+ const full=Number.isInteger(p.duration)
+ const target=workflow?$('brief'):fields[current+1]
+ const withStyle=!append&&!!p.style
+ const changeLook=withStyle&&($('visualNotes').value.trim()||$('looks').querySelector('[aria-pressed=true]')?.dataset.look!=='none')
+ if(withStyle&&!full&&$('visualStyle').hidden)throw Error('This prompt includes a visual style. Use an image or video workflow, or append just the text.')
+ if(full){
+  if(shotPlan(p.duration).length!==p.shots.length)throw Error('The saved shots no longer match the sequence length.')
+  const model=catalog.find(x=>x.id===$('model').value&&isSequence(x.id))||catalogUI.initial()
+  if(!model||!isSequence(model.id))throw Error('No H3 reference model is available in the current catalog.')
+  if((!sequence()||changeLook||fields.some(f=>f.value.trim()))&&
+   !confirm((sequence()?'Replace the current sequence':'Switch to H3 Reference and replace the current draft')+' with the saved shots, timing and continuity notes'+(withStyle?' and style':'')+'? Attached references stay in place.'))return false
+  if(!sequence())choose(model)
+  fields.slice(1).forEach((field,i)=>field.value=p.shots[i]||'')
+  $('identity').value=p.identity||''
+  current=0
+  setTime(p.duration,![15,30,60,120].includes(p.duration))
+ }else{
+  if(workflow){
+   let plan
+   try{plan=JSON.parse($('plan').value)}catch{}
+   if(!plan?.input?.steps?.[0]?.arguments)throw Error('Select a workflow with editable instructions first.')
+  }
+  if(!append&&(target.value.trim()||changeLook)&&
+   !confirm('Replace the current prompt'+(withStyle?' and style':'')+'? Other shots and references will stay in place.'))return false
+  target.value=append&&target.value.trim()?target.value+'\n'+p.shots[0]:p.shots[0]
+  if(workflow)editPlan()
+  else showShot(current)
+ }
+ if(withStyle)visual.restore(p.style)
+ previous=null;$('undo').disabled=true
+ $('writerStatus').textContent=''
+ $('notice').textContent=''
+ note('')
+ const field=full?fields[1]:target
+ requestAnimationFrame(()=>field.scrollIntoView({block:'center'}))
+}
+async function saveHistoryPrompt(j){
+ if(busy)return flash('Wait for the current operation to finish.')
+ const epoch=historyGeneration
+ try{
+  const job=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))||await remoteSettings(j):j
+  if(epoch!==historyGeneration||busy)return
+  const cloud=job.mode==='workflow'
+  const shots=cloud?[job.params?.input?.steps?.[0]?.arguments?.prompt]:job.shots
+  if(!shots?.some(s=>typeof s==='string'&&s.trim()))return flash('No prompt text is available for this generation.')
+  const p={media:cloud?'workflow':job.media||catalog.find(m=>m.id===job.model)?.mediaType||'text',
+   shots:[...shots],style:job.visualStyle}
+  if(job.mode==='sequence'){
+   p.duration=job.duration??shots.length*15
+   p.identity=job.identity||''
+  }
+  saved.savePrompt(p)
+ }catch(e){if(epoch===historyGeneration)flash(safe(e))}
+}
 function installUI(){
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
@@ -739,6 +819,8 @@ function installUI(){
   }
  },{stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
  backup=setupBackup({account,tab,flash})
+ saved=savedLibrary({readPrompt:promptDraft,readStyle:visual.snapshot,
+  applyStyle:applySavedStyle,applyPrompt:applySavedPrompt,flash,locked:()=>busy})
  for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
   selectMedia(filter.dataset.media)
   historyView()
@@ -998,6 +1080,10 @@ function historyView(){
  if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni. The file may have expired.'))
  }catch(e){body.append(node('p',safe(e)))}
  }),button('Reuse settings',()=>reuse(j),'primary'))
+ const saveActions=node('div','','savedHistory')
+ saveActions.append(button('Save prompt',()=>saveHistoryPrompt(j),'link'))
+ if(j.visualStyle?.direction)saveActions.append(button('Save style',()=>saved.saveStyle(j.visualStyle),'link'))
+ card.append(saveActions)
  list.append(card)
  }
 }
