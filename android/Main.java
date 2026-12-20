@@ -28,6 +28,7 @@ public class Main extends Activity {
   public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
  }
  protected void onDestroy(){
+  if(picker!=null){picker.onReceiveValue(null);picker=null;}
   if(screen==this){
    if(web.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)web.getParent()).removeView(web);
    wrapper.setBaseContext(getApplicationContext());screen=null;
@@ -38,6 +39,38 @@ public class Main extends Activity {
  public void onBackPressed(){moveTaskToBack(true);}
  WebView web;
  ValueCallback<Uri[]> picker;
+ static final int PICK_MEDIA=5;
+ static String assetMime(String path){
+  if(path.endsWith(".css"))return "text/css";
+  if(path.endsWith(".js")||path.endsWith(".mjs"))return "application/javascript";
+  if(path.endsWith(".json"))return "application/json";
+  if(path.endsWith(".wasm"))return "application/wasm";
+  if(path.endsWith(".svg"))return "image/svg+xml";
+  if(path.endsWith(".png"))return "image/png";
+  if(path.endsWith(".webp"))return "image/webp";
+  return "text/html";
+ }
+ static Intent mediaPicker(WebChromeClient.FileChooserParams params){
+  java.util.Set<String> types=new java.util.LinkedHashSet<>();
+  for(String accept:params.getAcceptTypes()){
+   for(String piece:accept.split(",")){
+    String type=piece.trim().toLowerCase(java.util.Locale.ROOT);
+    if(type.startsWith("."))type=MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.substring(1));
+    if(type!=null&&type.matches("(audio|video|image)/[a-z0-9.+*_-]+"))types.add(type);
+   }
+  }
+  Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+  pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+  pick.setType(types.size()==1?types.iterator().next():"*/*");
+  if(types.size()>1)pick.putExtra(Intent.EXTRA_MIME_TYPES,types.toArray(new String[0]));
+  // Delegate recording to an installed app. No mic or broad storage access required.
+  if(types.contains("audio/*")&&types.size()==1){
+   Intent chooser=Intent.createChooser(pick,"Select audio or record a voice");
+   chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,new Intent[]{new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)});
+   return chooser;
+  }
+  return pick;
+ }
  public void onCreate(Bundle b){
   super.onCreate(b);
   screen=this;
@@ -53,10 +86,11 @@ public class Main extends Activity {
    public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
    public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
     Uri u=r.getUrl();if(!"appassets.androidplatform.net".equals(u.getHost()))return null;
-    String path=u.getPath().substring(1);
     try{
-     if(!path.matches("[a-zA-Z0-9.-]+"))throw new IOException();
-     return new WebResourceResponse(path.endsWith(".json")?"application/json":path.endsWith(".js")?"application/javascript":path.endsWith(".wasm")?"application/wasm":"text/html",path.endsWith(".wasm")?null:"UTF-8",getAssets().open(path));
+     String path=u.getPath().substring(1);
+     if(!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))throw new IOException();
+     String mime=assetMime(path);
+     return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",getAssets().open(path));
     }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",null);}
    }
   });
@@ -70,9 +104,12 @@ public class Main extends Activity {
    }
    public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
     if(picker!=null)picker.onReceiveValue(null);picker=cb;
-    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-    String accept=java.util.Arrays.toString(p.getAcceptTypes());i.setType(accept.contains("video")?"video/mp4":accept.contains("audio")?"audio/*":"image/*");
-    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,5);return true;
+    try{startActivityForResult(mediaPicker(p),PICK_MEDIA);}
+    catch(ActivityNotFoundException e){
+     picker=null;cb.onReceiveValue(null);
+     android.widget.Toast.makeText(Main.this,"No file picker available",android.widget.Toast.LENGTH_LONG).show();
+    }
+    return true;
    }
   });
   if(!fresh)return;
@@ -81,13 +118,13 @@ public class Main extends Activity {
  }
  protected void onActivityResult(int request,int result,Intent d){
   super.onActivityResult(request,result,d);
-  if(picker==null)return;
+  if(request!=PICK_MEDIA||picker==null)return;
   Uri[] out=null;
   if(result==RESULT_OK&&d!=null){
    ClipData c=d.getClipData();
    if(c!=null){out=new Uri[c.getItemCount()];for(int i=0;i<out.length;i++)out[i]=c.getItemAt(i).getUri();}
    else if(d.getData()!=null)out=new Uri[]{d.getData()};
-   if(out!=null)for(Uri u:out)if(!"content".equals(u.getScheme())){out=null;break;}
+   if(out!=null)for(Uri u:out)if(u==null||!"content".equals(u.getScheme())){out=null;break;}
   }
   picker.onReceiveValue(out);picker=null;
  }
@@ -112,11 +149,15 @@ public class Main extends Activity {
      java.net.URL u=new java.net.URL(url);
      if(!"https".equals(u.getProtocol())||!"api.sogni.ai".equals(u.getAuthority()))throw new IOException();
      java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
-     h.setConnectTimeout(20000);h.setReadTimeout(60000);h.setInstanceFollowRedirects(false);
+     h.setConnectTimeout(20000);h.setReadTimeout(u.getPath().equals("/v1/chat/completions")?240000:60000);h.setInstanceFollowRedirects(false);
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.4 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.5 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
-     if(!body.isEmpty()){h.setDoOutput(true);try(OutputStream o=h.getOutputStream()){o.write(body.getBytes("UTF-8"));}}
+     if(!body.isEmpty()){
+      byte[] data=body.getBytes("UTF-8");
+      h.setDoOutput(true);h.setFixedLengthStreamingMode(data.length);
+      try(OutputStream o=h.getOutputStream()){o.write(data);}
+     }
      code=h.getResponseCode();
      try(InputStream s=code>=400?h.getErrorStream():h.getInputStream()){
       if(s!=null){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] bytes=new byte[8192];int n;
@@ -148,15 +189,33 @@ public class Main extends Activity {
   @JavascriptInterface public void send(String id,String data){sockets.get(id).send(data);}
   @JavascriptInterface public void close(String id){if(sockets.containsKey(id))sockets.get(id).close();}
   OutputStream stream; Uri uri;
+  void discardPending(){
+   if(stream!=null)try{stream.close();}catch(IOException ignored){}
+   if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(RuntimeException ignored){}
+   stream=null;uri=null;
+  }
   @JavascriptInterface public void start(String name)throws IOException{
    if(!name.matches("[A-Za-z0-9-]+[.](mp4|webm)"))throw new IOException();
+   discardPending();
    ContentValues cv=new ContentValues();cv.put("_display_name",name);cv.put("mime_type",name.endsWith(".webm")?"video/webm":"video/mp4");cv.put("relative_path","Movies/Takechain");cv.put("is_pending",1);
-   uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
-   stream=getContentResolver().openOutputStream(uri);
+   try{
+    uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
+    if(uri==null)throw new IOException("Gallery unavailable");
+    stream=getContentResolver().openOutputStream(uri);
+    if(stream==null)throw new IOException("Could not open video");
+   }catch(IOException|RuntimeException e){discardPending();throw e;}
   }
-  @JavascriptInterface public void write(String b)throws IOException{stream.write(android.util.Base64.decode(b,0));}
+  @JavascriptInterface public void write(String b)throws IOException{
+   try{stream.write(android.util.Base64.decode(b,0));}
+   catch(IOException|RuntimeException e){discardPending();throw e;}
+  }
   @JavascriptInterface public void finish()throws IOException{
-   stream.close();ContentValues cv=new ContentValues();cv.put("is_pending",0);if(getContentResolver().update(uri,cv,null,null)!=1)throw new IOException("Gallery save failed");
+   try{
+    stream.close();stream=null;
+    ContentValues cv=new ContentValues();cv.put("is_pending",0);
+    if(getContentResolver().update(uri,cv,null,null)!=1)throw new IOException("Gallery save failed");
+    uri=null;
+   }catch(IOException|RuntimeException e){discardPending();throw e;}
   }
  }
 }

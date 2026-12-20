@@ -13,6 +13,7 @@ with sync_playwright() as p:
  t.goto('http://127.0.0.1:8080/')
  t.click('#account');t.fill('#key','not-a-real-key');t.click('#closeKey')
  t.set_input_files('#refs',root+'/face.png')
+ t.wait_for_selector('#assets img')
  t.set_viewport_size({'width':380,'height':820})
  t.set_input_files('#videos',root+'/motion.mp4')
  t.wait_for_selector('#assets video')
@@ -31,7 +32,7 @@ with sync_playwright() as p:
  t.click('#add');t.wait_for_selector('.job')
  t.click('[data-tab=create]');t.locator('.asset > button:last-child').first.click()
  t.fill('#s0','@image1');t.click('#add');assert 'Unknown' in t.inner_text('#note')
- t.fill('#s0','Camera follows @video1');t.fill('#s1','Continue');t.select_option('#length','4')
+ t.fill('#s0','Camera follows @video1');t.click('[data-secs="60"]');t.locator('#shotTabs button').nth(1).click();t.fill('#s1','Continue')
  t.click('#add');t.wait_for_selector('.job:nth-child(2)');assert t.locator('.job').count()==2
  assert t.evaluate('document.body.scrollWidth<=innerWidth')
  t.click('#run');t.click('#pause')
@@ -49,7 +50,7 @@ with sync_playwright() as p:
  t.locator('.record .primary').first.click()
  t.wait_for_selector('#create')
  assert t.input_value('#s0')=='Camera follows @video1'
- assert t.input_value('#length')=='4'
+ assert t.input_value('#length')=='60'
  assert t.locator('.asset video').count()==1
  assert t.locator('.job').count()==2
  print('PASS')

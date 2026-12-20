@@ -1,19 +1,70 @@
-importScripts('ffmpeg-core.js')
-onmessage=async ({data:files})=>{
- try{
- const f=await createFFmpegCore({wasmBinary:await (await fetch('ffmpeg-core.wasm')).arrayBuffer()})
- let log=''
- f.setLogger(({message})=>log=(log+' '+message).slice(-500))
- let list=''
- for(let i=0;i<files.length;i++){
- postMessage({status:'Preparing shot '+(i+1)+' of '+files.length})
- f.FS.writeFile('input.mp4',new Uint8Array(await files[i].arrayBuffer()))
- const name='part'+i+'.mp4'
- if(f.exec('-i','input.mp4','-map','0:v:0','-map','0:a:0','-t','15','-vf','fps=24,format=yuv420p','-c:v','libx264','-threads','1','-preset','ultrafast','-crf','17','-af','aresample=48000,apad,afade=t=in:d=0.035,afade=t=out:st=14.96:d=0.04','-ac','2','-c:a','aac',name))throw Error(log)
- f.reset();f.FS.unlink('input.mp4');list+='file '+name+'\nduration 15\n'
+importScripts('ffmpeg-core.js','stitch.js')
+
+// Keep encoded data in browser-managed Blobs. A regular in-memory file would
+// make several copies of a three-minute movie while it grows and is read back.
+// The MOV/MP4 muxer appends media, then seeks back to patch its length header.
+function blobOutput(fs,name){
+ const node=fs.create(name)
+ let chunks=[],pending=[],size=0
+ function flush(){
+  if(!size)return
+  chunks.push(new Blob(pending));pending=[];size=0
  }
- f.FS.writeFile('list.txt',list)
- if(f.exec('-f','concat','-safe','0','-i','list.txt','-c','copy','-t',String(files.length*15),'-movflags','+faststart','final.mp4'))throw Error(log)
- let data=f.FS.readFile('final.mp4');postMessage({data},[data.buffer])
+ node.stream_ops={...node.stream_ops,write(stream,bytes,offset,length,position){
+  if(position===node.usedBytes){
+   pending.push(bytes.slice(offset,offset+length));size+=length
+   if(size>=1024*1024)flush()
+  }else{
+   flush()
+   const old=new Blob(chunks)
+   if(position>old.size)throw Error('Unexpected sparse video output.')
+   chunks=[old.slice(0,position),new Blob([bytes.subarray(offset,offset+length)]),old.slice(position+length)]
+  }
+  node.usedBytes=Math.max(node.usedBytes,position+length)
+  return length
+ }}
+ return ()=>{
+  flush()
+  fs.unlink(name)
+  return new Blob(chunks,{type:'video/mp4'})
+ }
+}
+
+onmessage=async ({data})=>{
+ try{
+  const files=data.files||data
+  const durations=data.durations||files.map(()=>15)
+  if(files.length<1||files.length>12||files.length!==durations.length||
+     durations.some(s=>!Number.isInteger(s)||s<5||s>15))throw Error('Invalid shot durations.')
+  const f=await createFFmpegCore({wasmBinary:await (await fetch('ffmpeg-core.wasm')).arrayBuffer()})
+  const fs=f.FS,parts=[]
+  let log=''
+  f.setLogger(({message})=>log=(log+' '+message).slice(-500))
+  function run(args){
+   log='';f.reset()
+   if(f.exec(...args))throw Error(log||'Encoding failed. Check the source clips and free storage.')
+  }
+  function mount(path,blobs){
+   fs.mkdir(path);fs.mount(fs.filesystems.WORKERFS,{blobs},path)
+  }
+  mount('/raw',files.map((file,i)=>({name:i+'.mp4',data:file})))
+  let list=''
+  for(const [i,duration] of durations.entries()){
+   postMessage({status:'Preparing shot '+(i+1)+' of '+files.length})
+   const input='/raw/'+i+'.mp4',name='part'+i+'.mov',output=blobOutput(fs,name)
+   try{run(prepareShot(input,duration,name,{mobile:true}))}catch(e){
+    if(!needsSilence(e.message))throw e
+    run(prepareShot(input,duration,name,{mobile:true,silent:true}))
+   }
+   parts.push({name,data:output()})
+   list+='file /parts/'+name+'\nduration '+duration+'\n'
+  }
+  postMessage({status:'Joining '+files.length+' shot(s)'})
+  fs.unmount('/raw')
+  mount('/parts',parts)
+  fs.writeFile('list.txt',list)
+  const movie=blobOutput(fs,'final.mp4')
+  run(finishMovie('list.txt',durations.reduce((a,b)=>a+b,0),'final.mp4',true))
+  postMessage({data:movie()})
  }catch(e){postMessage({error:String(e)})}
 }

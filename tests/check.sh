@@ -1,6 +1,7 @@
 #!/bin/bash
-# Run from the studio directory with Node dependencies, FFmpeg, Go and Python Playwright installed.
+# Run from the studio directory with Node dependencies, FFmpeg and Python Playwright installed.
 set -eu
+bash bundle.sh
 tmp=$(mktemp -d)
 export TEST_DIR="$tmp"
 node_modules/.bin/esbuild client.js --bundle --alias:@sogni-ai/sogni-client=./tests/mockclient.js --outfile="$tmp/mockapp.js"
@@ -14,3 +15,8 @@ node "$tmp/test.cjs" & pid=$!
 trap 'kill "$pid" || true' EXIT
 python -u tests/recovery.py
 python -u tests/batch.py
+python -u tests/history.py
+python -u tests/studio.py
+python -u tests/screenwriter-vision.py
+node --test tests/screenwriter.mjs
+node tests/sequences.mjs

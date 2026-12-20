@@ -1,45 +1,130 @@
-function request(j,i){
- const groups=new Map(),defs=[],retain=[],map={},images=[],videos=[]
- for(const a of j.refs){
- if(a.kind==='video'){
- const v='<Video '+videos.push(a)+'>'
- map[a.tag]=v
- defs.push(v+' guides '+a.role.toLowerCase()+'.')
- retain.push(v+' ('+a.role+'): '+(a.role==='Character and action'?'partially_preserved':'weak_reference')+' - use the indicated visual cue.')
- }else{
- const k=a.role.startsWith('Character')?a.role:a.tag
- if(!groups.has(k))groups.set(k,{label:'<Subject '+(groups.size+1)+'>',role:a.role,pics:[]})
- const g=groups.get(k)
- g.pics.push('<Picture '+images.push(a)+'>');map[a.tag]=g.label
+// H3 accepts 124 + 17n frames at 24 fps. Always round up so export can
+// trim to the exact requested duration without dropping the last action.
+export function shotPlan(seconds){
+ if(!Number.isInteger(seconds)||seconds<5||seconds>180)throw Error('Choose 5–180 whole seconds.')
+ const plan=Array(Math.ceil(seconds/15)).fill(15)
+ plan[plan.length-1]=seconds-15*(plan.length-1)
+ if(plan.length>1&&plan.at(-1)<6){
+  const tail=15+plan.pop()
+  plan[plan.length-1]=Math.ceil(tail/2)
+  plan.push(Math.floor(tail/2))
  }
+ return plan
+}
+export function sequencePlan(j){
+ // v0.4 records had no duration because all of their shots ran for 15s.
+ const plan=shotPlan(j.duration??j.shots.length*15)
+ if(plan.length!==j.shots.length)throw Error('Shot count does not match the selected duration.')
+ return plan
+}
+export function validateReferences(refs){
+ const videos=refs.filter(a=>a.kind==='video')
+ const images=refs.filter(a=>a.kind==='image')
+ const audio=refs.filter(a=>a.kind==='audio')
+ if(!images.length&&!videos.length)throw Error('H3 needs at least one image or video.')
+ if(images.length>9||videos.length>3||audio.length>3||refs.length>12)
+  throw Error('H3 accepts up to 9 images, 3 videos and 3 audio samples, 12 files total including personas.')
+ if(videos.some(a=>!Number.isFinite(a.seconds)||a.seconds<2||a.seconds>15.0001)||videos.reduce((n,a)=>n+a.seconds,0)>15.0001)
+  throw Error('Use 2–15 second videos, 15 seconds combined.')
+}
+// MP4 track metadata only. Skip media payloads even if moov is at the end.
+// An unrecognized layout leaves the prior "video has a soundtrack" default.
+async function hasSoundtrack(file){
+ const source=file instanceof Blob?file:new Blob([file])
+ let headers=0,foundVideo=false
+ async function scan(start,end){
+  for(let pos=start;pos+8<=end;){
+   if(++headers>200)return true
+   const bytes=await source.slice(pos,pos+32).arrayBuffer()
+   const view=new DataView(bytes),type=String.fromCharCode(...new Uint8Array(bytes,4,4))
+   let length=view.getUint32(0)||end-pos,header=8
+   if(length===1){
+    if(bytes.byteLength<16)return true
+    header=16;length=Number(view.getBigUint64(8))
+   }
+   if(length<header||length>end-pos)return true
+   if(['moov','trak','mdia'].includes(type)&&await scan(pos+header,pos+length))return true
+   if(type==='hdlr'&&length>=header+12){
+    const handler=String.fromCharCode(...new Uint8Array(bytes,header+8,4))
+    if(handler==='soun')return true
+    if(handler==='vide')foundVideo=true
+   }
+   pos+=length
+  }
+  return false
+ }
+ return await scan(0,source.size)||!foundVideo
+}
+async function request(j,i){
+ const seconds=sequencePlan(j)[i]
+ if(!seconds)throw Error('Invalid shot number.')
+ const frames=124+17*Math.max(0,Math.ceil((24*seconds-124)/17))
+ validateReferences(j.refs)
+ const groups=new Map(),defs=[],retain=[],map=new Map(),images=[],videos=[],audio=[],sound=[]
+ for(const a of j.refs){
+  if(a.kind==='video'){
+   const v='<Video '+videos.push(a)+'>'
+   map.set(a.tag,v)
+   defs.push(v+' guides '+a.role.toLowerCase()+'.')
+   retain.push(v+' ('+a.role+'): '+(a.role==='Character and action'?'partially_preserved':'weak_reference')+' - use the indicated visual cue.')
+  }else if(a.kind==='audio'){
+   audio.push(a)
+  }else{
+   const k=a.persona||(a.role.startsWith('Character')?a.role:a.tag)
+   if(!groups.has(k))groups.set(k,{label:'<Subject '+(groups.size+1)+'>',role:a.persona?'character '+a.persona.slice(1):a.role,pics:[]})
+   const g=groups.get(k)
+   g.pics.push('<Picture '+images.push(a)+'>')
+   map.set(a.tag,g.label)
+   if(a.persona)map.set(a.persona,g.label)
+  }
  }
  for(const g of groups.values()){
- defs.push(g.label+' is the '+g.role+' reference from '+g.pics.join(' and ')+'.')
- retain.push(g.label+' (appears in [Shot 1]): fully_preserved - keep '+g.role+' consistent.')
+  defs.push(g.label+' is the '+g.role+' reference from '+g.pics.join(' and ')+'.')
+  retain.push(g.label+' (appears in [Shot 1]): fully_preserved - keep '+g.role+' consistent.')
+ }
+ // H3 gives embedded video soundtracks the first audio labels, followed
+ // by the standalone clips in upload order. Keep a voice tied to its speaker.
+ if(audio.length)for(const v of videos)v.hasAudio??=await hasSoundtrack(v.file)
+ const tracks=videos.filter(a=>a.hasAudio!==false).length
+ for(const [n,a] of audio.entries()){
+  const label='<Audio '+(tracks+n+1)+'>',speaker=map.get(a.persona)
+  map.set(a.tag,label)
+  if(a.persona&&!speaker)throw Error('Missing character photos for '+a.persona+'.')
+  const use=speaker?'the voice timbre of '+speaker+' when speaking':'a sound reference for this scene'
+  defs.push(label+' guides '+use+'.')
+  retain.push(label+': reference - preserve '+use+' without copying the recording.')
+  sound.push('Use '+label+' for '+use+'.')
  }
  const pin=j.pin&&i>0,pic='<Picture '+(images.length+1)+'>'
  if(pin){defs.push(pic+' is the keyframe of [Shot 1], showing the previous closing pose.');retain.push(pic+' ([Shot 1] keyframe): fully_preserved - match framing.')}
- const replace=s=>s.replace(/@[\w-]+/g,t=>map[t])
+ const replace=s=>s.replace(/@[\w-]+/g,t=>map.get(t)??t)
  const action=replace(j.shots[i]||'Continue the previous action naturally. '+j.shots.slice(0,i).filter(Boolean).at(-1))
  const positivePrompt=`subject_definitions:
 ${defs.join('\n')}
 
 summary:
-[reference generation${pin?' + keyframe completion':''}] ${action}
+[reference generation${audio.length?' + audio reference':''}${pin?' + keyframe completion':''}] ${action}
 
 retention_analysis:
 ${retain.join('\n')}
 
 detailed_description:
-[Shot 1] ${replace(j.identity)} ${pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":''} ${action}
+[Shot 1] ${replace([j.personaText,j.identity].filter(Boolean).join(' '))} ${pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":''} ${action}
 
 overall_soundscape:
-Keep ambient sound consistent with the described scene.
+${sound.join(' ')} Keep ambient sound consistent with the described scene.
 
 non_diegetic_music:
 None unless requested.`
- return {type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',modelId:j.model,positivePrompt,frames:362,width:j.portrait?768:1344,height:j.portrait?1344:768,
+ // Two-stage models double the requested canvas on the worker.
+ const scale=j.model.endsWith('_2stage')?2:1
+ const turbo=j.model==='minimax-h3-ref2va-fp8_r2v_turbo'
+ const long=turbo?960:1344,short=turbo?544:768,square=turbo?704:768
+ const width=(j.square?square:j.portrait?short:long)/scale
+ const height=(j.square?square:j.portrait?long:short)/scale
+ return {type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',modelId:j.model,positivePrompt,frames,generateAudio:true,width,height,
  ...(images.length?{referenceImage:images[0].file}:{}),...(images.length>1?{contextImages:images.slice(1).map(a=>a.file)}:{}),
+ ...(audio.length?{referenceAudio:audio[0].file}:{}),...(audio.length>1?{referenceAudios:audio.slice(1).map(a=>a.file)}:{}),
  ...(videos.length?{referenceVideo:videos[0].file,referenceVideoDurations:videos.map(a=>a.seconds)}:{}),...(videos.length>1?{referenceVideos:videos.slice(1).map(a=>a.file)}:{})}
 }
 export const wait=ms=>new Promise(ok=>setTimeout(ok,ms))
@@ -86,7 +171,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey){
  await wait(6500)
  }
  }
- const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:request(j,i)
+ const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await request(j,i)
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
  const project=await client.projects.create(p)
  j.projectId=project.id;await checkpoint()

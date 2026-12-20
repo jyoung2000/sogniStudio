@@ -1,0 +1,90 @@
+/* Shared handheld and desktop studio */
+body{max-width:740px;padding:0 18px calc(188px + env(safe-area-inset-bottom));font-size:14px}
+html{scroll-padding-bottom:175px}
+header{height:62px;font-size:18px}
+.mark em{color:#bebdc8;font-weight:400;font-style:normal}
+.mark svg{width:31px;height:31px}
+#statusLine:empty{display:none}
+h1{font-size:25px}h2{font-size:15px}label{color:#c1c1cf;font-size:13px;margin:13px 0 6px}
+small,p{font-size:12px}select,input,textarea{font-size:14px;border-radius:12px;background:#1c1d24;border-color:#33343d}
+button{font-size:14px;border-radius:12px}
+input[type=checkbox]{width:19px;height:19px;flex:none}
+#choices,.types{display:flex;gap:4px;border-radius:14px;background:#1e1f26;padding:4px;margin:4px 0 17px}
+#choices button,.types button{display:flex;align-items:center;justify-content:center;gap:8px;border:0;background:transparent;color:#aaaab7;font-size:14px;padding:11px;border-radius:10px}
+#choices .selected,.types button.selected,#models .selected{color:var(--accent);background:#412e29}
+#choices svg,.types svg{width:18px;height:18px}
+#browseModel,.modelEntry{display:flex;align-items:center;gap:11px;background:#1c1d24;border:1px solid #33343d;text-align:left;padding:11px 12px;overflow-wrap:anywhere}
+#browseModel>span:nth-child(2),.modelEntry>span:nth-child(2){flex:1}
+#browseModel>span:last-child,.modelEntry>span:last-child{font-size:21px}
+#family,.family{display:grid;place-items:center;background:#46302a;color:var(--accent);border-radius:10px;height:35px;min-width:35px;font-weight:750;font-size:12px}
+#browseModel small,.modelEntry small{font-size:11px;margin-top:4px;font-weight:450}
+#models .modelEntry.selected{border-color:#b37d62;background:#352722}
+.modelEntry{margin-bottom:9px}#filterBtns{margin-top:12px}
+#models .row button{font-size:12px;padding:11px 5px}
+#models #refresh{padding-inline:13px}
+.sectionTitle{margin:19px 0 10px}
+.lengths,#ruler,#shotTabs,#cast{display:flex;gap:6px}
+.lengths button,#shotTabs button,#mention{font-size:13px;background:#1c1d24;border:1px solid #33343d;padding:11px 3px;border-radius:10px}
+.lengths button:last-child{width:145%}
+.lengths .selected,#shotTabs .selected{color:var(--accent);background:#352722;border-color:#b37d62}
+#clock{font-size:16px;font-variant-numeric:tabular-nums}
+#durationEditor{margin:8px 0;padding:0 13px 13px;background:#1b1c24;border-radius:14px}
+#durationEditor input{margin-top:5px;background:#101115}
+#ruler{gap:4px;margin:13px 0 7px}
+#ruler i{background:var(--accent);height:6px;border-radius:6px}
+#ruler i:nth-child(even){background:#cc8b71}
+#shotTabs,#cast{overflow:auto;scrollbar-width:thin;scrollbar-color:#393a45 transparent}
+#shotTabs button{white-space:nowrap;width:auto;flex:none;padding:9px 12px}
+#shotTabs button.written:before{content:"";display:inline-block;width:5px;height:5px;background:var(--accent);border-radius:50%;margin:0 6px 2px 0}
+#shots label{font-size:12px;font-weight:500;color:var(--muted);margin-top:10px}
+#shots textarea{background:#1c1d24;min-height:105px;font-size:15px}
+#mention{width:auto;padding:8px 10px}#assistant{margin:10px 0;background:#1b1c24;padding:8px 14px;border-radius:14px}
+#assistant summary{color:var(--accent);font-weight:600}
+#assistant select,#assistant textarea{background:#111218}
+#showPersonas,#openWriter{display:flex;align-items:center;gap:6px}
+#showPersonas svg,#openWriter svg{width:16px;height:16px}
+.upload label{font-size:12px;background:#191a21;color:#c7c5cf;border-color:#535460}
+.upload svg{color:#d0ceda}
+#cast>div{flex:none;width:118px;border-radius:12px;background:#1f2029;overflow:hidden;position:relative}
+#cast .photo{width:100%;height:86px;object-fit:cover;display:block}
+#cast .tag{display:block;background:none;color:var(--accent);width:100%;padding:7px;overflow:hidden;text-overflow:ellipsis;text-align:left;margin:0}
+#cast .remove{position:absolute;top:5px;right:5px;padding:5px;background:#11121add;width:30px;height:30px}
+#cast small{padding:0 7px 9px;font-size:11px}
+#cast .edit{padding:0;display:block}
+#info,#explain{overflow-wrap:anywhere}
+#sequenceOptions{margin:18px 0}
+#sequenceOptions .spread,#copies{font-size:14px}
+#assistant .row,#director>.spread{margin:12px 0}
+nav,.addBar{max-width:740px;background:#14151b;box-shadow:0 -1px #292a34}
+nav{height:calc(70px + env(safe-area-inset-bottom));padding:7px 5px calc(9px + env(safe-area-inset-bottom));gap:3px}
+nav button{font-size:11px;font-weight:520}
+nav .selected{background:transparent}
+.addBar{position:fixed;z-index:8;margin:auto;bottom:calc(69px + env(safe-area-inset-bottom));left:0;right:0;padding:10px 18px}
+#add{font-size:15px;padding:15px}
+#feedback:not(:empty){bottom:calc(150px + env(safe-area-inset-bottom));pointer-events:none}
+#keyPanel small{margin:8px 0}
+@media(min-width:670px){#modelList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.modelEntry{margin:0}#shots textarea{min-height:137px}}
+@media(max-width:365px){body{padding-inline:12px}.lengths button{font-size:12px}#account{font-size:11px}.mark{font-size:16px}}
+#refCount{font-size:11px;font-weight:400;color:var(--muted)}
+#director .spread.sectionTitle{margin-bottom:7px}
+#shotTabs:not(:empty){padding-bottom:3px}
+#shots textarea{min-height:90px}
+#modelList:empty{display:none}
+@media(max-width:599px){
+ header{height:55px}#choices{margin:1px 0 10px}
+ #create label{margin:10px 0 5px}
+ #create .upload label{display:flex;justify-content:center;gap:6px;padding:12px 0;margin:0}
+ #create .upload svg{width:17px;height:17px}
+ .sectionTitle{margin:14px 0 8px}
+ #create select,#browseModel{padding:10px 12px}
+ #create .upload{margin:8px 0}
+ #create #refHint{font-size:11px}
+ #ruler{margin:10px 0 6px}
+ #shots label{margin:4px 0 5px}
+}
+#cast .fileChoice{font-size:11px;background:transparent;padding:0 7px 9px;text-align:left;color:var(--muted)}
+#castFiles:not(:empty){padding:14px;margin:10px 0;background:#1b1c24;border-radius:14px}
+.castGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.castGrid label{position:relative;cursor:pointer}
+.castGrid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
+.castGrid input{position:absolute;top:4px;right:4px}
