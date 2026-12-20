@@ -1,4 +1,4 @@
-# Takechain Studio 0.5
+# Takechain Studio 0.6
 
  
 <img alt="Takechain Studio create screen" src="docs/create.png" width="290">
@@ -6,9 +6,15 @@
 Run locally with Docker Compose using `docker compose up -d --build`. Open http://127.0.0.1:8080. For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
 Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. The two installations have separate queues and galleries. Use the APK for automatic saving to your phone.
 
-## Create and Models
+## Settings
 
-Enter a Sogni developer key under **API key**. The indicator shows that a key was entered. It does not verify the account. No credentials are bundled.
+Open **Settings** or tap the account indicator in the header. Enter your Sogni developer key and tap **Test API key**. Testing only reads [Sogni account information](https://docs.sogni.ai/api-reference/account-and-usage/). It never submits a generation. A green indicator means Sogni verified the key. The check is optional.
+
+The account card shows your username, subscription tier and status, net Spark balance and Premium Spark credit. These are account-wide amounts. Premium credit is already classified by Sogni and is not added to the net amount. Use **Refresh account** for an updated snapshot. A missing read appears as unavailable. A plan with a future cancellation can still be active.
+
+The key stays in session memory. Editing or clearing it removes displayed account information without deleting your draft, queue or library. A batch already running uses its original key until the run ends. **Done** returns to your previous tab. No credentials are bundled.
+
+## Create and Models
 
 1. Choose **Video** or **Image**, then a workflow. Tap the model name or **Models** to browse, search by ID or name, or refresh. The workflow categories are suggested from model IDs. Use **All models** for the full media type, or **More model types** for audio, 3D and text. Some models need specific SDK options.
 2. For long video, select **Reference to video**, an H3 model, then a preset or **Custom**. Enter 5 seconds through 3 minutes in whole seconds. The timeline lists each shot and its starting time. For example, 2:01 gives seven 15-second shots and two 8-second shots. At 3:00 there are 12 separate generation requests per copy. Plan limits, GPU availability and charges apply independently to each request.
@@ -26,13 +32,13 @@ Enter a Sogni developer key under **API key**. The indicator shows that a key wa
 
 ## History and gallery
 
-- **History** lists completed local jobs, including those retained from 0.3 and 0.4. Select Sync Sogni history to query the current account. The SDK recent-project method returns at most 100 renders from the past seven days, grouped by project. Workflow history has separate paging. Use project ID lookup to try retrieving another known project. Only the account's available project records can be retrieved. Cloud records stay in memory for the current session. Local records belong to this installation and remain visible across account changes.
+- **History** lists completed local jobs, including those retained from 0.3 through 0.5. Select Sync Sogni history to query the current account. The SDK recent-project method returns at most 100 renders from the past seven days, grouped by project. Workflow history has separate paging. Use project ID lookup to try retrieving another known project. Only the account's available project records can be retrieved. Cloud records stay in memory for the current session. Local records belong to this installation and remain visible across account changes.
 - **Reuse settings** loads an editable draft. Nothing runs until you queue and start it. New Android jobs retain original attached assets as well as final media, consuming additional local storage. Old 0.3 records and Docker results may require reattaching files. Account records restore the fields that Sogni returns, which can omit the prompt, recipe or files. Review all settings and estimates, particularly when using a paid model. Signed links can expire and remote videos can become unavailable.
 - **Gallery** is the playback and download area. Local clips can also be joined here. Removing a completed job from the Queue erases the app's copy and its History entry.
 
 ## Android
 
-Install the signed APK over 0.3 without uninstalling. The package ID, signing key and IndexedDB database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3, 0.4 or 0.5 without uninstalling. The package ID, signing key and IndexedDB database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key. It stays in memory for the current session.
 2. Attach reference media. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -47,8 +53,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. Stop the previous container if port 8080 is occupied.
 
-    docker load -i Takechain-0.5-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -v takechain-data:/data takechain:0.5
+    docker load -i Takechain-0.6-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -v takechain-data:/data takechain:0.6
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The server accepts local hosts only and has no separate user login. Private files, prompts and outputs are stored in the Docker volume. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 
@@ -71,6 +77,6 @@ The bundled public model catalog was fetched December 19, 2026. It has 532 entri
 
 Build the web assets and Node worker before packaging. Use Node 22+, npm ci, then bash bundle.sh. The APK script expects Java, Android SDK build tools 35, android.jar, Eclipse ECJ 3.39.0, Java-WebSocket 1.5.7, SLF4J API 1.7.36 and your own signing key. Set BUILD_TOOLS, ANDROID_JAR, ECJ, WS, LOG, KEYSTORE and KPASS before running bash build.sh. No signing key or API key is included.
 
-Run `bash tests/check.sh` with FFmpeg, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 176 lengths and the SDK request shape for all nine bundled H3 Reference variants. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
+Run `bash tests/check.sh` with FFmpeg, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It covers browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, stale account responses, Spark precision, persona storage, optional vision requests, Qwen inputs, remote history with simulated responses, all 176 lengths and the SDK request shape for all nine bundled H3 Reference variants. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
 
 Components include Sogni JS SDK 5.110.0 (ISC), Java-WebSocket (MIT), SLF4J (MIT), Node.js 22.22.0, @ffmpeg/core 0.12.10, and FFmpeg 7.0.2 static for Linux x64 from imageio-ffmpeg 0.6.0. See notices, https://github.com/ffmpegwasm/ffmpeg.wasm, https://johnvansickle.com/ffmpeg/ and https://github.com/FFmpeg/FFmpeg for component sources and build information.

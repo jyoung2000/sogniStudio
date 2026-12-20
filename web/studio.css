@@ -88,3 +88,26 @@ nav .selected{background:transparent}
 .castGrid label{position:relative;cursor:pointer}
 .castGrid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
 .castGrid input{position:absolute;top:4px;right:4px}
+/* Account details are only filled by an explicit authenticated read. */
+#settings .pageTitle{margin:8px 0 16px}
+#settings article{border-radius:17px}
+#settings h2{font-size:16px}
+#settings #key{margin:14px 0 8px;background:#111217;font-size:16px}
+#settings #testKey{margin-top:15px}
+#keyStatus{font-size:13px;margin:12px 0 0}
+#keyPanel[data-state=verified] #keyStatus{color:#9debc9}
+#keyPanel:is([data-state=error],[data-state=invalid]) #keyStatus{color:#ffb8a2}
+#settings #clearKey{padding:6px 0}
+#settings .accountRow{border-top:1px solid var(--line);padding:14px 0;display:flex;justify-content:space-between;gap:12px;text-align:right;align-items:baseline;overflow-wrap:anywhere}
+#accountCard>.spread{margin-bottom:14px}
+.accountRow>span{color:#bcbcc8}
+#planStatus:not(:empty){margin-top:4px}
+#sparkCard{background:linear-gradient(115deg,#392925,#26212a);border:1px solid #50392f;border-radius:14px;padding:15px;margin:0 0 11px;overflow-wrap:anywhere}
+#sparkCard>.row{color:var(--accent);font-size:13px;font-weight:620}
+#sparkCard .spread{border-top:1px solid #ffffff1a;padding-top:12px;font-size:13px}
+#sparkCard .spread b{text-align:right}
+#sparkBalance{display:block;font-size:clamp(23px,7vw,33px);letter-spacing:-.6px;margin:5px 0 12px;font-variant-numeric:tabular-nums}
+#settings #sessionInfo{padding:6px 2px}
+#sessionInfo summary{color:#d8d8e2}
+#sessionInfo button{width:100%;margin:8px 0}
+@media(max-width:370px){nav{gap:0;padding-inline:2px}nav button{font-size:10px}.mark em{display:none}}

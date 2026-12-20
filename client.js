@@ -1,3 +1,4 @@
+import {setupAccount} from './account.js'
 import {render,extension,shotPlan,sequencePlan,validateReferences} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
@@ -173,7 +174,8 @@ function safe(e){return String(e.message||e).replaceAll($('key').value||'\0','[h
 async function lock(fn){
  if(busy)return
  busy=true
- const controls=[...document.querySelectorAll('input,textarea,select,button:not(#pause):not(#clear):not(#clips button):not(#output button):not(nav button):not(#history button):not(#account):not(#closeKey)')]
+ const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
+  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;draw()}
@@ -623,6 +625,8 @@ async function init(){
  draw()
 }
 const icons={
+ settings:'M10 2h4l.6 2.6 2 .9 2.4-1.2 2.4 3.6-1.9 1.9.2 2.2-.2 2.2 1.9 1.9-2.4 3.6-2.4-1.2-2 .9L14 22h-4l-.6-2.6-2-.9L5 19.7l-2.4-3.6 1.9-1.9-.2-2.2.2-2.2-1.9-1.9L5 4.3l2.4 1.2 2-.9zM8.6 12a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0-6.8 0',
+
  plus:'M12 3v18M3 12h18',person:'M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
  queue:'M9 6h12M9 12h12M9 18h8M3 6h1M3 12h1M3 18h1',
  layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
@@ -637,14 +641,19 @@ const icons={
 let timer,remote=[],workflowOffset=0,historyKey='',historyClient,historyGeneration=0
 const historyUrls=new Map()
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
+let previousTab='create'
 function tab(name){
+ if(name==='settings'){
+  const from=document.querySelector('main>section:not([hidden])')?.id
+  if(from&&from!=='settings')previousTab=from
+ }
  for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==name
  for(const b of document.querySelectorAll('[data-tab]')){b.classList.toggle('selected',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')}
  if(name==='history')historyView()
  if(name==='models')catalogUI.open()
  window.scrollTo(0,0)
 }
-function openKey(){$('keyPanel').hidden=false;window.scrollTo(0,0);$('key').focus()}
+function openKey(){tab('settings');$('key').focus()}
 function headline(){
  const mode=$('mode').value
  const m=picked()
@@ -684,13 +693,12 @@ function installUI(){
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
  catalogUI=modelBrowser({hasCast:()=>attached.length>0,choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
  $('browseModel').onclick=()=>tab('models')
- $('account').onclick=()=>{if($('keyPanel').hidden)openKey();else $('keyPanel').hidden=true}
- $('closeKey').onclick=()=>{$('keyPanel').hidden=true}
- $('key').oninput=()=>{
- $('account').classList.toggle('ready',!!$('key').value.trim());$('account').textContent=$('key').value?'Key entered':'API key'
- historyGeneration++;remote=[];historyKey='';historyClient?.dispose?.();historyClient=null;workflowOffset=0
- $('histMore').hidden=true;$('historyState').textContent='Sync to see the current account’s history.';historyView()
- }
+ $('account').onclick=()=>tab('settings')
+ $('closeKey').onclick=()=>tab(previousTab)
+ setupAccount(()=>{
+  historyGeneration++;remote=[];historyKey='';historyClient?.then(c=>c.dispose?.()).catch(()=>{});historyClient=null;workflowOffset=0
+  $('histMore').hidden=true;$('historyState').textContent='Sync to see the current account’s history.';historyView()
+ })
  $('query').oninput=$('scope').onchange=historyView
  $('model').onchange=headline;$('length').addEventListener('change',headline)
  $('options').oninput=modelFields
