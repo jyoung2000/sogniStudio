@@ -2,8 +2,10 @@ const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),
 const {SogniClient}=require('@sogni-ai/sogni-client')
 const {render,extension,sequencePlan,validateReferences}=require('./engine.mjs')
 const {prepareShot,needsSilence,finishMovie}=require('./web/stitch.js')
+const {createArchive,mimeTypes}=require('./archive.cjs')
 const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=process.env.FFMPEG||'/ffmpeg'
 fs.mkdirSync(dir+'/gallery',{recursive:true})
+const archive=createArchive({dir})
 let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
 function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)}
 function persist(){write(db,JSON.stringify(jobs))}
@@ -59,9 +61,14 @@ async function processQueue(apiKey){
  if(j.completed<j.shots.length){j.state='Paused';break}
  j.state='Exporting';message='Saving job '+j.id;persist()
  if(j.mode==='sequence')await stitch(root,plan)
- const dest='Takechain-'+j.id+'-'+j.uid.slice(0,8)+'.'+j.ext
+ let dest='Takechain-'+j.id+'-'+j.uid.slice(0,8)+'.'+j.ext
  const target=dir+'/gallery/'+dest
- if(!fs.existsSync(target))fs.renameSync(root+'/'+(j.mode==='sequence'?'out.mp4':'0.'+j.ext),target)
+ if(!fs.existsSync(target)){
+  const source=root+'/'+(j.mode==='sequence'?'out.mp4':'0.'+j.ext)
+  const saved=await archive.exportLocal(source,dest).catch(()=>null)
+  if(saved)dest=saved
+  else if(!fs.existsSync(target))fs.renameSync(source,target)
+ }
  j.output=dest;j.finished=Date.now();j.state='Done';persist()
  fs.rmSync(root,{recursive:true,force:true})
  }
@@ -84,7 +91,7 @@ async function upload(req){
  jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null})
  persist();message='Queue saved'
 }
-const types={css:'text/css',mjs:'application/javascript',html:'text/html',js:'application/javascript',wasm:'application/wasm',json:'application/json',mp4:'video/mp4',webm:'video/webm',png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg',wav:'audio/wav',webp:'image/webp'}
+const types={...mimeTypes,css:'text/css',mjs:'application/javascript',html:'text/html',js:'application/javascript',wasm:'application/wasm',json:'application/json',mp3:'audio/mpeg',wav:'audio/wav'}
 function file(req,res,p){
  const size=fs.statSync(p).size
  const range=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/)
@@ -103,10 +110,24 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|mjs|css|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ const backup=p.match(/^\/archive\/(enable|resume|disable|sync|status)$/)
+ if(backup){
+  const action=backup[1]
+  if(req.method!==(action==='status'?'GET':'POST'))throw Error('Invalid action')
+  res.setHeader('Content-Type','application/json')
+  try{
+   const state=archive.action(action,k)
+   res.statusCode=['status','disable'].includes(action)?200:202
+   return res.end(JSON.stringify(state))
+  }catch(e){
+   res.statusCode=e.status===409?409:400
+   return res.end(JSON.stringify({error:e.status===409?e.message:!k&&action!=='disable'?'Enter a Sogni API key.':'Backup unavailable. Check the Docker volume.'}))
+  }
+ }
  const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
  if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.7'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.8'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }
  if(p==='/status'&&req.method==='GET'){}

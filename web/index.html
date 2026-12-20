@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101116"><title>Takechain Studio</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;--accent:#ffb28c;--muted:#abaeba;--line:#33343f;background:#101116;color:#f7f6f4;font:15px system-ui,sans-serif}body{margin:auto;max-width:860px;padding:0 17px 122px}button,input,textarea,select{color:inherit;font:inherit;background:#121319;border:1px solid #393a45;border-radius:13px;width:100%;min-width:0;padding:13px}textarea,input,select{font-size:16px}select{padding-right:20px;text-overflow:ellipsis}button{font-weight:620;cursor:pointer;background:#2c2d37;border:0}button:active{transform:scale(.985)}button:disabled{opacity:.5}button:focus-visible,textarea:focus,input:focus,select:focus{outline:2px solid var(--accent)}[hidden]{display:none!important}h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-1.15px;line-height:1.15}h2{font-size:18px;letter-spacing:-.45px}p,small,summary{font-size:13px;line-height:1.48;color:var(--muted);overflow-wrap:anywhere}p:not(:empty){margin:9px 0}label{display:block;color:#d8d8e2;font-size:13px;margin:14px 0 7px}article,details.panel{background:#1b1c24;border:1px solid #30313b;border-radius:20px;margin:14px 0;padding:17px}summary{cursor:pointer;padding:9px 0;color:#d1cafa}textarea{resize:vertical;line-height:1.48;min-height:88px}small{display:block}svg{width:21px;height:21px;vertical-align:middle;flex-shrink:0}header,.row,nav,.spread,.mark{display:flex;align-items:center;gap:9px}header,.spread{justify-content:space-between}header{height:68px;font-size:19px;font-weight:720;letter-spacing:-.65px}.mark svg{width:33px;height:33px}#account{width:auto;font-size:12px;padding:10px 12px;border:1px solid var(--line);border-radius:25px;background:#1d1e25}#account:before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;background:#ffb28c;border-radius:50%}#account.ready:before{background:#9debc9}.hero{min-height:145px;position:relative;border-radius:20px;overflow:hidden;background:#27243b;isolation:isolate;padding:21px;display:flex;justify-content:center;flex-direction:column}.hero svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:2px;font-weight:750;color:#f1b49d;margin-bottom:10px}.hero small{margin-top:8px;color:#eee4ff}.hero h1{text-shadow:0 2px 16px #1b152a}.cardtitle{display:flex;align-items:center;gap:9px;margin-bottom:12px}.cardtitle svg{color:var(--accent)}#choices{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}#choices button{background:#14151b;border:1px solid var(--line);font-size:12px;display:grid;gap:9px;justify-items:center;padding:14px 3px;color:#b7b9c5}#choices .selected{border-color:#f3ac89;background:#352924;color:#ffc19f}#model,#pick,#tool,#cloudModel{background:#252630;font-weight:570}#model,#cloudModel{margin-top:4px}.upload{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.upload label{display:grid;justify-items:center;gap:6px;padding:13px 0;border:1px dashed #676375;background:#23232d;border-radius:12px;margin:0;color:#dddaea;cursor:pointer}.upload svg{color:#c7b6ff}.upload input{position:absolute;width:1px;height:1px;opacity:0;padding:0;pointer-events:none}.asset{display:grid;grid-template-columns:66px minmax(0,1fr) 35px;gap:9px;align-items:center;margin-top:10px}.asset img,.asset video,.asset audio{width:66px;height:78px;object-fit:cover;border-radius:10px}.asset small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.asset select,.asset button,.mini,.tag{font-size:13px;padding:9px}.tag{width:auto;color:#d9ccff;background:#393149;margin:3px}#shots label{color:var(--accent);font-weight:600}#shots textarea{background:#15161d}#ai,#sync{color:#d9c9ff;background:#373045}#copies{max-width:78px}#run,#add,.primary{background:var(--accent);color:#301a11}#note,#msg,#assetmsg,#catalogStatus,#feedback{color:#ffc49e}#pause{margin-top:8px}#llm,#style,#tool,#templates{margin-top:9px}#preview:empty{display:none}.job{padding:13px 0;border-top:1px solid var(--line)}.job strong{font-size:14px}#queue{margin:12px 0}progress{width:100%;accent-color:var(--accent)}nav{position:fixed;bottom:0;left:0;right:0;z-index:10;padding:8px 9px calc(10px + env(safe-area-inset-bottom));margin:auto;background:#191a22f7;max-width:860px;border-top:1px solid var(--line);backdrop-filter:blur(15px)}nav button{display:grid;justify-items:center;gap:4px;background:transparent;color:var(--muted);font-size:12px;padding:8px 0}nav .selected{background:#352926;color:var(--accent)}#feedback:not(:empty){position:fixed;bottom:94px;left:5%;right:5%;margin:auto;max-width:610px;padding:13px;background:#362c28;z-index:11;border-radius:12px;box-shadow:0 6px 25px #0006}#output video,#output img,#preview video,.record video,.record img,audio{width:100%;max-height:350px;border-radius:12px;object-fit:contain;background:#101116}#output>div,.record{margin-top:14px}.record h3{font-size:16px;overflow-wrap:anywhere}.record .row{margin-top:10px}.record .thumb{width:74px;height:74px;object-fit:cover;flex:none;border-radius:12px}.record .meta{flex:1;min-width:0}.meta p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.record .stamp{font-size:11px;margin-top:5px}.pill{padding:5px 9px;border-radius:18px;font-size:11px;color:#c6b3f9;background:#312b42;white-space:nowrap}.record pre,pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto}#historyFilters{margin-top:14px}#historyFilters select{width:42%}#historyFilters input{width:58%}#keyPanel{margin-top:0}#clear,#refresh{width:auto}#historyState{color:#d5caef}#historyList:empty:before{content:"No matching generations yet.";display:block;text-align:center;padding:40px;color:var(--muted)}input[type=checkbox]{width:auto;accent-color:var(--accent)}a{color:var(--accent)}.dual{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dual>*{min-width:0}#plan,#options{font:13px monospace}#statusLine{font-size:12px;color:#a6e7c1;padding:4px}#cloudModel{margin-bottom:10px}.link{padding:0;width:auto;background:transparent;color:var(--accent);font-size:13px}#histMore{margin-top:12px}.pageTitle{margin:15px 0 20px}#historyList .row button{font-size:13px;padding:11px 6px}.chip{color:#a7e5ca;font-size:12px}#shots{margin-bottom:9px}#output .row{margin:10px 0}#output small{margin-bottom:8px}#notice{color:#ffbf96}#sync{margin:12px 0}#director{scroll-margin-top:10px}#preview{margin-bottom:10px}#local{margin-bottom:8px}input::file-selector-button{color:#fff;background:#353442;border:none;padding:7px;border-radius:6px}#gallery h2{margin-top:18px}#plan{min-height:200px}
-</style><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="personas.css">
+</style><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="personas.css"><link rel="stylesheet" href="styles.css">
 <header><div class=mark><svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="11" fill="#ffb28c"/><path d="M8 11h21l-5 6h-6l-5 10H7l5-10H5z" fill="#241a20"/><path d="M21 21l7 4-7 4z" fill="#241a20"/></svg><span>Takechain <em>Studio</em></span></div><button id=account>API key</button></header>
 <div id=statusLine></div><main>
 <section id=create>
@@ -26,13 +26,32 @@
 <div class=dual id=dimensions><div><label for=width>Width</label><input id=width type=number min=1 value=1024></div><div><label for=height>Height</label><input id=height type=number min=1 value=1024></div></div>
 <div id=timing><label for=seconds>Seconds</label><input id=seconds type=number min=1 value=5></div>
 <details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
-<div id=cloud hidden><select hidden id=tool></select><button id=templates>Load my Sogni templates</button>
-<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select><label for=brief>Instructions</label><textarea id=brief placeholder="What should this workflow create?"></textarea></div><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
 <div id=cast></div><div id=castFiles></div>
 <div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small id=refHint></small></div>
-<div id=director><div id=directFields>
+<div id=director>
+<div id=visualStyle hidden>
+<div id=styleTabs role=tablist aria-label="Prompt and visual style">
+<button id=promptTab role=tab aria-controls=promptPanel aria-selected=true>Prompt</button>
+<button id=styleTab role=tab aria-controls=styleEditor aria-selected=false>Style</button>
+</div>
+<div id=styleSummary hidden><button id=editStyle></button><button id=clearStyle aria-label="Clear style">×</button></div>
+<div id=styleEditor role=tabpanel aria-labelledby=styleTab hidden>
+<div class="spread sectionTitle"><h2>Visual style</h2><button class=link id=resetStyle>Reset</button></div>
+<div id=looks role=group aria-label="Style presets"></div>
+<label for=visualNotes>Custom direction</label>
+<textarea id=visualNotes rows=2 maxlength=600 placeholder="Soft window light, cobalt shadows, handmade textures…"></textarea>
+<h3>Style strength</h3>
+<div id=strengths role=group aria-label="Style strength"><button>Subtle</button><button>Balanced</button><button>Bold</button></div>
+<p id=stylePreview aria-live=polite></p>
+<small id=styleScope></small>
+<button id=applyStyle>Back to prompt</button>
+</div></div>
+<div id=promptPanel>
+<div id=cloud hidden><select hidden id=tool></select><button id=templates>Load my Sogni templates</button>
+<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select><label for=brief>Instructions</label><textarea id=brief placeholder="What should this workflow create?"></textarea></div><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
+<div id=directFields>
 <div class="spread sectionTitle"><h2 id=shotTitle>Prompt</h2><button class=link id=openWriter data-icon=spark>Screenwriter</button></div>
 <div id=shotTabs></div><div id=shots></div>
 <div class=spread><button id=mention class=mini>@ Mention</button><button id=fill class=link>Fill empty shots</button></div>
@@ -48,7 +67,7 @@
 <label class=spread>Match the previous closing frame<input type=checkbox id=pin checked></label>
 <label for=shape>Format</label><select id=shape><option>Landscape · 16:9</option><option>Portrait · 9:16</option><option>Square · 1:1</option></select>
 <label for=identity>Continuity notes</label><textarea id=identity rows=2 placeholder="Keep the same wardrobe and lighting"></textarea>
-</div></div>
+</div></div></div>
 <p id=note role=status></p><div class=spread><label for=copies>Batch size</label><input type=number value=1 id=copies min=1 max=100 step=1></div>
 <div class=addBar><button id=add disabled>Add to queue</button></div></div></section>
 <section id=models hidden><div class="spread pageTitle"><h1>Models</h1><button class=link id=backCreate>Back to Create</button></div>
@@ -61,13 +80,20 @@
 </section>
 <section id=personas hidden></section>
 <section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter value=0 max=2></progress><p id=summary></p><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
-<section id=history hidden><h1 class=pageTitle>History</h1><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
+<section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=historyBackup>Set up backup</button></div><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
 <button id=sync>Refresh history</button><small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>
 <small>Up to 100 renders from the last 7 days, plus previously synced project details and account workflows. Sogni media can expire after about 2 days. Local results stay until removed.</small>
 <details><summary>Find by Sogni project ID</summary><div class=row><input id=lookup placeholder="Project ID"><button id=look style="width:auto">Find</button></div></details>
 <div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
 <div id=historyList></div></section>
-<section id=gallery hidden><h1 class=pageTitle>Gallery</h1><article><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div><details><summary>Individual shots</summary><div id=clips></div></details></article>
+<section id=gallery hidden><h1 class=pageTitle>Gallery</h1>
+<article id=backupGallery>
+<div class=spread><div class="row backupHeading" data-icon=backup><h2>Saved from Sogni</h2></div><button id=manageBackup class=link>Manage</button></div>
+<p id=backupGalleryStatus></p>
+<div class=backupFilters hidden><button data-saved=all aria-pressed=true>All</button><button data-saved=image aria-pressed=false>Images</button><button data-saved=video aria-pressed=false>Videos</button></div>
+<div id=backupFiles></div><button id=moreFiles hidden>Show more</button>
+</article>
+<article><h2>Studio exports</h2><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div><details><summary>Individual shots</summary><div id=clips></div></details></article>
 <article><div class=cardtitle data-icon=film><h2>Join local clips</h2></div><p>Pick up to twelve 15-second MP4s with audio. Files are joined in filename order.</p><input id=local type=file accept=video/mp4 multiple><button id=join>Join clips</button></article></section><section id=settings hidden>
 <div class="spread pageTitle"><h1>Settings</h1><button id=closeKey class=link>Done</button></div>
 <article id=keyPanel>
@@ -89,9 +115,19 @@
 </div>
 <small>Updates after each generation. Premium credit is shown for reference and isn’t added to the balance.</small>
 </article>
+<article id=backupPanel>
+<div class=spread><div class="row backupHeading" data-icon=backup><h2>Background backup</h2></div><button id=backupToggle role=switch aria-checked=false aria-label="Back up Sogni media automatically" disabled>Off</button></div>
+<p id=backupLocation></p>
+<div class=backupCounts><div><strong id=backupTotal>0</strong><small>Saved</small></div><div><strong id=backupNew>0</strong><small>New</small></div><div><strong id=backupSkipped>0</strong><small>Skipped</small></div><div><strong id=backupFailed>0</strong><small>Failed</small></div></div>
+<p id=backupState role=status></p><small id=backupTime></small>
+<div class=keyActions><button id=backupNow disabled>Back up now</button><button id=viewBackups>View files</button></div>
+<details><summary>What gets saved?</summary>
+<small>Takechain checks recent Sogni projects and workflow results for downloadable images and videos. It skips previously saved results and matching file contents. Turning backup off keeps existing files.</small>
+<small>Files are local to this installation and stay visible across account changes. Sogni usually keeps media for about 2 days. A check can miss expired results or older items outside the recent list.</small>
+</details></article>
 <details id=sessionInfo><summary>Session and storage</summary>
 <p id=help></p>
-<p>Testing a key does not spend Spark. Unsaved keys last for this session. Forgetting a key removes it here. Other open sessions and the local project index are unchanged. Local jobs and personas remain on this device. A running batch keeps the key it started with.</p>
+<p>Testing a key does not spend Spark. Unsaved keys last for this session. Forgetting a key stops backup and removes the key here. Other open sessions and the local project index are unchanged. Local jobs and personas remain on this device. A running batch keeps the key it started with.</p>
 <button id=clear>Reset draft and key</button></details>
 </section>
 </main>

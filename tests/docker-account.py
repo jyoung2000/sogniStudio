@@ -34,7 +34,7 @@ with sync_playwright() as p:
                 parentRequest=dict(id='image-one',model=dict(id='z_image_turbo_bf16',name='Z Image Turbo')))])
         }[path]
         r.fulfill(json=dict(status='success',data=data))
-    t.route('**/status',queue)
+    t.route('http://127.0.0.1:8080/status',queue)
     t.route('**/sogni/**',api)
     t.goto('http://127.0.0.1:8080/')
     t.click('[data-tab=settings]')

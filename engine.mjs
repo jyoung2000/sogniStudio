@@ -55,6 +55,24 @@ async function hasSoundtrack(file){
  }
  return await scan(0,source.size)||!foundVideo
 }
+// Keep prompt direction out of editable shots, workflow plans and Screenwriter
+// inputs. It is applied only when building a request, including on resume.
+const visualTools=new Set(['generate_image','generate_video','edit_image','animate_photo',
+ 'apply_style','video_to_video','extend_video','replace_video_segment'])
+export const visualStep=step=>visualTools.has(step?.toolName)
+function styled(text,job){
+ const direction=job.visualStyle?.direction
+ return direction&&!text?.includes(direction)?[text,direction].filter(Boolean).join('\n'):text
+}
+function workflowInput(j){
+ const input=j.params.input
+ if(!j.visualStyle||!Array.isArray(input?.steps))return input
+ return {...input,steps:input.steps.map(step=>{
+  const args=step.arguments
+  if(!visualStep(step)||typeof args?.prompt!=='string'||!args.prompt.trim())return step
+  return {...step,arguments:{...args,prompt:styled(args.prompt,j)}}
+ })}
+}
 async function request(j,i){
  const seconds=sequencePlan(j)[i]
  if(!seconds)throw Error('Invalid shot number.')
@@ -109,7 +127,7 @@ retention_analysis:
 ${retain.join('\n')}
 
 detailed_description:
-[Shot 1] ${replace([j.personaText,j.identity].filter(Boolean).join(' '))} ${pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":''} ${action}
+[Shot 1] ${replace([j.personaText,j.identity].filter(Boolean).join(' '))} ${pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":''} ${styled(action,j)}
 
 overall_soundscape:
 ${sound.join(' ')} Keep ambient sound consistent with the described scene.
@@ -148,7 +166,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey){
  const api=client.workflows
  if(!j.remote){
  const plan=j.params
- const w=await api.start({input:plan.input,workflowId:plan.workflowId,inputs:plan.inputs,mediaReferences:plan.mediaReferences,tokenType:'spark',billingMode:'subscription',idempotencyKey:j.uid,confirmCost:true})
+ const w=await api.start({input:workflowInput(j),workflowId:plan.workflowId,inputs:plan.inputs,mediaReferences:plan.mediaReferences,tokenType:'spark',billingMode:'subscription',idempotencyKey:j.uid,confirmCost:true})
  if(!w.workflowId)throw Error('No workflow ID returned')
  j.remote=w.workflowId;await checkpoint()
  }
@@ -172,6 +190,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey){
  }
  }
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await request(j,i)
+ if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
  const project=await client.projects.create(p)
  j.projectId=project.id;await checkpoint()

@@ -1,9 +1,11 @@
+import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {render,extension,shotPlan,sequencePlan,validateReferences} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
+import {styleControls} from './styles.js'
 import './transport.js'
 import {SogniClient} from '@sogni-ai/sogni-client'
 const $=id=>document.getElementById(id), status=t=>$('msg').textContent=t
@@ -11,8 +13,9 @@ const sequence=()=>$('mode').value==='sequence'
 const plan=()=>sequence()?shotPlan(+$('length').value):[+$('seconds').value||0]
 const count=()=>plan().length
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-let current=0,customDuration=false,library,catalogUI,account
+let current=0,customDuration=false,library,catalogUI,account,backup
 const attached=[]
+const visual=styleControls()
 for(let i=0;i<12;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
 function showShot(i){
  const durations=plan()
@@ -76,11 +79,13 @@ function watch(blob){
  const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(blob);$('preview').replaceChildren(v)
 }
 let saving=false
-async function save(blob,name){
+async function save(blob,name,copy=false){
  while(saving)await new Promise(r=>setTimeout(r,100))
  if(!window.Takechain){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return}
  try{
- saving=true;Takechain.start(name)
+ saving=true
+ if(copy&&Takechain.startCopy)Takechain.startCopy(name)
+ else Takechain.start(name)
  for(let i=0;i<blob.size;i+=196608){
  const r=new FileReader();await new Promise((resolve,reject)=>{r.onload=resolve;r.onerror=reject;r.readAsDataURL(blob.slice(i,i+196608))})
  Takechain.write(r.result.split(',')[1])
@@ -126,6 +131,7 @@ let active=fields[1],busy=false,previous=null,paused=false,seq=0
 const button=(name,fn,cls='mini')=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;b.className=cls;return b}
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e}
 function insert(a){
+ if(!$('styleEditor').hidden)visual.prompt()
  if(active.parentElement.hidden)active=fields[current+1]
  const t=active,end=t.selectionEnd,pre=t.value.slice(0,t.selectionStart)
  const start=pre.search(/@[a-z0-9_-]*$/i)
@@ -178,7 +184,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey'))
+  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -414,7 +420,7 @@ function selectTool(){
  const name=$('tool').value
  $('explain').textContent=t?[t.description,JSON.stringify(t.inputs)].join(' '):'Edit the tool arguments or paste a multi-step request.'
  $('plan').value=JSON.stringify(t?{workflowId:t.id,inputs:{}}:{input:{title:'Takechain',steps:[{id:'step1',toolName:name,arguments:{prompt:$('brief').value}}]}},null,2)
- cloudFields();headline()
+ cloudFields();visual.sync();headline()
 }
 $('tool').onchange=selectTool
 $('templates').onclick=()=>lock(async()=>{
@@ -437,7 +443,7 @@ $('mode').onchange=()=>{
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
  $('refHint').textContent=m==='sequence'?'Up to 9 images, 3 videos and 3 audio clips. 12 files total including personas. Videos must total 15s or less.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
- $('shots').hidden=m==='workflow';timing();cast()
+ $('shots').hidden=m==='workflow';timing();cast();visual.sync()
 }
 let db
 async function store(){
@@ -466,7 +472,7 @@ function gallery(j){
  const tag=['mp4','webm'].includes(ext)?'video':['jpg','png','webp'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
  if(tag){const media=node(tag);media.controls=true;media.src=url;media.preload='metadata';row.append(media)}
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
- else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename)))
+ else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
  $('output').prepend(row)
 }
@@ -489,6 +495,7 @@ function draw(){
  const row=node('div','','job')
  row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
  const info=node('details');info.append(node('summary',j.model))
+ if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
  if(j.approval){
  row.append(node('p','Sogni estimate · '+JSON.stringify(j.approval)))
  if(!busy&&!serverBusy)row.append(button('Review and approve',()=>lock(async()=>{
@@ -525,6 +532,7 @@ async function enqueue(){
  const mode=$('mode').value,n=Number($('copies').value)
  if(!Number.isInteger(n)||n<1||n>100)throw Error('Choose 1–100 copies per addition.')
  if(sequence()&&!$('durationEditor').hidden)throw Error('Apply or cancel the custom duration first.')
+ const visualStyle=visual.snapshot()
  let params={},model=$('model').value,media='video',singlePrompt
  let refs=assets.map(({tag,file,seconds,kind,role})=>({tag,file,name:file.name,seconds,kind,role}))
  const {shots,identity,personas,personaText}=mode==='workflow'?{shots:[''],identity:'',personas:[],personaText:''}:prepareCast(texts(),sequence()?$('identity').value.trim():'',refs)
@@ -557,7 +565,7 @@ async function enqueue(){
  if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
  for(let i=0;i<n;i++){
- const j={mode,model,media,personas,personaText,singlePrompt,duration:sequence()?+$('length').value:undefined,
+ const j={mode,model,media,personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
@@ -633,6 +641,7 @@ async function init(){
  draw()
 }
 const icons={
+ backup:'M5 16a4 4 0 0 1-.5-7.97 7.5 7.5 0 0 1 14.3-.6A4.5 4.5 0 0 1 19 16M12 10v11M8 17l4 4 4-4',
  settings:'M10 2h4l.6 2.6 2 .9 2.4-1.2 2.4 3.6-1.9 1.9.2 2.2-.2 2.2 1.9 1.9-2.4 3.6-2.4-1.2-2 .9L14 22h-4l-.6-2.6-2-.9L5 19.7l-2.4-3.6 1.9-1.9-.2-2.2.2-2.2-1.9-1.9L5 4.3l2.4 1.2 2-.9zM8.6 12a3.4 3.4 0 1 0 6.8 0 3.4 3.4 0 1 0-6.8 0',
 
  plus:'M12 3v18M3 12h18',person:'M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2',
@@ -662,6 +671,7 @@ function tab(name){
   if(account.value())void syncHistory()
  }
  if(name==='models')catalogUI.open()
+ backup?.visible(name)
  window.scrollTo(0,0)
 }
 function openKey(){tab('settings');$('key').focus()}
@@ -707,6 +717,7 @@ function installUI(){
  $('account').onclick=()=>tab('settings')
  $('closeKey').onclick=()=>tab(previousTab)
  account=setupAccount(()=>{
+  backup?.updateControls()
   historyGeneration++
   historySync?.abort()
   historySync=null
@@ -726,7 +737,8 @@ function installUI(){
    $('historyList').replaceChildren()
    releaseHistoryUrls()
   }
- })
+ },{stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
+ backup=setupBackup({account,tab,flash})
  for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
   selectMedia(filter.dataset.media)
   historyView()
@@ -768,10 +780,12 @@ function projectRecord(x){
 }
 function workflowRecord(x){
  const plan=x.input?.steps?x.input:x.plan?.steps?x.plan:null
+ const seconds=Number(x.createTime)
+ const finished=seconds>0?(seconds<1e11?seconds*1000:seconds):Date.parse(x.createdAt)||0
  const kinds=(x.artifacts||[]).map(a=>a.mediaType||a.mimeType?.split('/')[0]||a.type)
  const lastTool=plan?.steps?.at(-1)?.toolName||''
  const media=kinds.find(m=>['image','video'].includes(m))||(/video/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
- return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished:x.createTime||Date.parse(x.createdAt)||0,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',media,artifacts:x.artifacts||[]}
+ return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',media,artifacts:x.artifacts||[]}
 }
 function mergeAccount(rows){
  const map=new Map(remote.map(j=>[j.uid,j]))
@@ -913,6 +927,7 @@ async function reuse(j){
  fields.slice(1).forEach((f,i)=>f.value=item.shots[i]||'')
  if(item.assistantModel)$('llm').value=item.assistantModel
  if(item.assistantStyle)$('style').value=item.assistantStyle
+ visual.restore(item.visualStyle)
  previous=null;$('undo').disabled=true;active=fields[1]
  if(m==='sequence'){$('kind').value='video';$('model').value=item.model}
  if(m==='single'){
@@ -957,6 +972,7 @@ function historyView(){
  if(mobile)historyUrls.set(j.uid,src)
  el.src=src;head.append(el)
  }
+ if(j.visualStyle?.name)meta.append(node('small','Style · '+j.visualStyle.name,'stamp'))
  if(j.origin==='remote')meta.append(node('small',(j.media?j.media.toUpperCase()+' · ':'')+j.id,'stamp'))
  head.append(meta);card.append(head,body,foot)
  foot.append(button('View',async()=>{

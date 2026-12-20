@@ -39,7 +39,7 @@ async function read(path,key,signal){
  return payload.data
 }
 
-export function setupAccount(onChange){
+export function setupAccount(onChange,{stopBackup,onStored}){
  const field=$('key'),test=$('testKey'),badge=$('account'),panel=$('keyPanel')
  const save=$('saveKey'),clear=$('clearKey'),notice=$('saveStatus')
  let storage
@@ -97,6 +97,7 @@ export function setupAccount(onChange){
   writing=true
   controls()
   try{
+   if(saved)await stopBackup()
    if(saved&&!await storage.forget())throw Error()
    notice.textContent=saved?'Saved key removed.':''
    saved=false
@@ -104,7 +105,7 @@ export function setupAccount(onChange){
   }catch{
    notice.textContent='Could not remove the saved key. Retry before leaving this device.'
    return false
-  }finally{writing=false;controls()}
+  }finally{writing=false;controls();onStored()}
  }
  clear.onclick=async()=>{await forget();field.focus()}
  field.onkeydown=event=>{
@@ -203,6 +204,7 @@ export function setupAccount(onChange){
   writing=true
   controls()
   try{
+   if(saved)await stopBackup()
    if(!await storage.save(key))throw Error()
    saved=true
    restored=key
@@ -210,7 +212,7 @@ export function setupAccount(onChange){
    notice.textContent='Saved. Your account will reconnect automatically.'
   }catch{
    notice.textContent='Could not save this key. It is available for this session only.'
-  }finally{writing=false;controls()}
+  }finally{writing=false;controls();onStored()}
  }
  reset()
  async function restore(){
@@ -230,5 +232,5 @@ export function setupAccount(onChange){
    notice.textContent='Could not unlock saved credentials. Forget the key or enter it again.'
   }finally{loading=false;controls()}
  }
- return {value,ready:restore(),forget,generation,controls}
+ return {value,ready:restore(),forget,generation,controls,savedKey:()=>writing?'':restored}
 }

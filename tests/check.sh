@@ -18,7 +18,10 @@ python -u tests/batch.py
 python -u tests/history.py
 python -u tests/settings.py
 python -u tests/docker-account.py
+python -u tests/backup.py
 python -u tests/studio.py
+python -u tests/styles.py
 python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
+node tests/archive-sync.cjs

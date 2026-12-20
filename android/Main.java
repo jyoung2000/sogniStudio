@@ -11,6 +11,7 @@ import android.webkit.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.security.DigestOutputStream;
 import java.util.Arrays;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -134,13 +135,18 @@ public class Main extends Activity {
     try{
      String path=u.getPath().substring(1);
      if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
-     String mime=assetMime(path);
+     boolean thumbnail=trustedDocument&&path.matches("archive-thumb/[0-9a-f]{32}");
+     String mime=thumbnail?"image/jpeg":assetMime(path);
      if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      java.util.Map<String,String> headers=new java.util.HashMap<>();
      headers.put("Content-Security-Policy",POLICY);
      headers.put("X-Content-Type-Options","nosniff");
      headers.put("Referrer-Policy","no-referrer");
      headers.put("Cache-Control","no-store");
+     if(thumbnail){
+      InputStream preview=ArchiveStore.thumbnail(getApplicationContext(),path.substring("archive-thumb/".length()));
+      return new WebResourceResponse("image/jpeg",null,200,"OK",headers,preview);
+     }
      return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",200,"OK",headers,getAssets().open(path));
     }catch(Exception e){return denied();}
    }
@@ -179,13 +185,15 @@ public class Main extends Activity {
   }
   picker.onReceiveValue(out);picker=null;
  }
- public class Export{
+ static final class Keys{
+  private final Context app;
+  Keys(Context context){app=context.getApplicationContext();}
   private static final String ALIAS="studio.takechain.sogni.v1";
   private static final String PROVIDER="AndroidKeyStore";
   private static final String TRANSFORMATION="AES/GCM/NoPadding";
   private static final int IV_SIZE=12,TAG_BITS=128;
   private AtomicFile keyFile(){
-   return new AtomicFile(new File(getNoBackupFilesDir(),"sogni-key-v1.bin"));
+   return new AtomicFile(new File(app.getNoBackupFilesDir(),"sogni-key-v1.bin"));
   }
   private KeyStore keyStore()throws Exception{
    KeyStore store=KeyStore.getInstance(PROVIDER);
@@ -202,10 +210,10 @@ public class Main extends Activity {
     .setRandomizedEncryptionRequired(true).build());
    return generator.generateKey();
   }
-  // The bridge runs off the UI thread. Serialize reads, writes and deletion
-  // across the retained WebView. Only the IV and authenticated ciphertext are stored.
-  @JavascriptInterface public synchronized boolean saveApiKey(String value){
-   if(!trustedDocument||value==null||!value.matches("[!-~]{1,4096}"))return false;
+  // Called under the Keys.class lock, shared with the headless archive job.
+  boolean save(String value){
+   if(value==null||!value.matches("[!-~]{1,4096}"))return false;
+   if(!value.equals(load()))ArchiveJob.disable(app);
    byte[] clear=value.getBytes(StandardCharsets.UTF_8);
    try{
     Cipher cipher=Cipher.getInstance(TRANSFORMATION);
@@ -225,8 +233,7 @@ public class Main extends Activity {
    }catch(Exception e){return false;}
    finally{Arrays.fill(clear,(byte)0);}
   }
-  @JavascriptInterface public synchronized String loadApiKey(){
-   if(!trustedDocument)return null;
+  String load(){
    try{
     AtomicFile file=keyFile();
     byte[] record;
@@ -243,8 +250,8 @@ public class Main extends Activity {
     finally{Arrays.fill(clear,(byte)0);}
    }catch(Exception e){return null;}
   }
-  @JavascriptInterface public synchronized boolean forgetApiKey(){
-   if(!trustedDocument)return false;
+  boolean forget(){
+   ArchiveJob.disable(app);
    boolean deleted=false;
    try{
     AtomicFile file=keyFile();
@@ -256,6 +263,20 @@ public class Main extends Activity {
     if(store.containsAlias(ALIAS))store.deleteEntry(ALIAS);
     return deleted&&!store.containsAlias(ALIAS);
    }catch(Exception e){return false;}
+  }
+ }
+ public class Export{
+  @JavascriptInterface public boolean saveApiKey(String value){
+   synchronized(Keys.class){return trustedDocument&&new Keys(Main.this).save(value);}
+  }
+  @JavascriptInterface public String loadApiKey(){
+   synchronized(Keys.class){return trustedDocument?new Keys(Main.this).load():null;}
+  }
+  @JavascriptInterface public boolean forgetApiKey(){
+   synchronized(Keys.class){return trustedDocument&&new Keys(Main.this).forget();}
+  }
+  @JavascriptInterface public String archive(String action){
+   return trustedDocument?ArchiveJob.command(getApplicationContext(),action):"{}";
   }
   @JavascriptInterface public void background(final boolean enable, final String message){
    final Context c=getApplicationContext();
@@ -279,7 +300,7 @@ public class Main extends Activity {
      java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
      h.setConnectTimeout(20000);h.setReadTimeout(u.getPath().equals("/v1/chat/completions")?240000:60000);h.setInstanceFollowRedirects(false);
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.7 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.8 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
@@ -316,21 +337,25 @@ public class Main extends Activity {
   }
   @JavascriptInterface public void send(String id,String data){sockets.get(id).send(data);}
   @JavascriptInterface public void close(String id){if(sockets.containsKey(id))sockets.get(id).close();}
-  OutputStream stream; Uri uri;
+  DigestOutputStream stream; Uri uri; boolean explicitCopy;
   void discardPending(){
    if(stream!=null)try{stream.close();}catch(IOException ignored){}
    if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(RuntimeException ignored){}
    stream=null;uri=null;
   }
-  @JavascriptInterface public void start(String name)throws IOException{
+  @JavascriptInterface public void start(String name)throws IOException{startOutput(name,false);}
+  @JavascriptInterface public void startCopy(String name)throws IOException{startOutput(name,true);}
+  private void startOutput(String name,boolean copy)throws IOException{
+   explicitCopy=copy;
    if(!name.matches("[A-Za-z0-9-]+[.](mp4|webm)"))throw new IOException();
    discardPending();
    ContentValues cv=new ContentValues();cv.put("_display_name",name);cv.put("mime_type",name.endsWith(".webm")?"video/webm":"video/mp4");cv.put("relative_path","Movies/Takechain");cv.put("is_pending",1);
    try{
     uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
     if(uri==null)throw new IOException("Gallery unavailable");
-    stream=getContentResolver().openOutputStream(uri);
-    if(stream==null)throw new IOException("Could not open video");
+    OutputStream output=getContentResolver().openOutputStream(uri);
+    if(output==null)throw new IOException("Could not open video");
+    stream=new DigestOutputStream(output,ArchiveStore.digest());
    }catch(IOException|RuntimeException e){discardPending();throw e;}
   }
   @JavascriptInterface public void write(String b)throws IOException{
@@ -339,10 +364,11 @@ public class Main extends Activity {
   }
   @JavascriptInterface public void finish()throws IOException{
    try{
-    stream.close();stream=null;
-    ContentValues cv=new ContentValues();cv.put("is_pending",0);
-    if(getContentResolver().update(uri,cv,null,null)!=1)throw new IOException("Gallery save failed");
-    uri=null;
+    stream.close();
+    String hash=ArchiveStore.hex(stream.getMessageDigest().digest());
+    stream=null;
+    if(ArchiveStore.local(Main.this,uri,hash,explicitCopy))uri=null;
+    else discardPending();
    }catch(IOException|RuntimeException e){discardPending();throw e;}
   }
  }

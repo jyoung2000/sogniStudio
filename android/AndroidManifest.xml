@@ -1,11 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.takechain.queue" android:versionCode="7" android:versionName="0.7">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.takechain.queue" android:versionCode="8" android:versionName="0.8">
 <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
 <application android:icon="@drawable/mark" android:label="Takechain Studio" android:usesCleartextTraffic="false" android:allowBackup="false" android:largeHeap="true" android:theme="@android:style/Theme.Material.NoActionBar">
+<service android:name=".ArchiveJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
 <service android:name=".Main$Runner" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
 <activity android:name=".Main" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" android:exported="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
