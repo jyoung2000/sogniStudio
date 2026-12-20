@@ -1,0 +1,16 @@
+#!/bin/bash
+# Run from the studio directory with Node dependencies, FFmpeg, Go and Python Playwright installed.
+set -eu
+tmp=$(mktemp -d)
+export TEST_DIR="$tmp"
+node_modules/.bin/esbuild client.js --bundle --alias:@sogni-ai/sogni-client=./tests/mockclient.js --outfile="$tmp/mockapp.js"
+ffmpeg -loglevel error -f lavfi -i testsrc2=s=320x180:r=24 -f lavfi -i sine=frequency=440 -t 15.083 -c:v libx264 -c:a aac "$tmp/test.mp4"
+ffmpeg -loglevel error -i "$tmp/test.mp4" -t 4 -c copy "$tmp/motion.mp4"
+ffmpeg -loglevel error -f lavfi -i color=red:s=768x768 -frames:v 1 -threads 1 "$tmp/face.png"
+export DATA_DIR="$tmp/data"
+export FFMPEG=${FFMPEG:-ffmpeg}
+node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$tmp/test.cjs" --alias:@sogni-ai/sogni-client=./tests/fixture.cjs
+node "$tmp/test.cjs" & pid=$!
+trap 'kill "$pid" || true' EXIT
+python -u tests/recovery.py
+python -u tests/batch.py

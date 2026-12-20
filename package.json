@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "@ffmpeg/core": "^0.12.10",
+    "@sogni-ai/sogni-client": "^5.110.0",
+    "esbuild": "^0.28.2",
+    "mp4-muxer": "^5.2.2",
+    "mp4box": "^2.6.0"
+  }
+}

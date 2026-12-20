@@ -1,0 +1,104 @@
+const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
+const {SogniClient}=require('@sogni-ai/sogni-client')
+const {render,extension}=require('./engine.mjs')
+const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=process.env.FFMPEG||'/ffmpeg'
+fs.mkdirSync(dir+'/gallery',{recursive:true})
+let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
+function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)}
+function persist(){write(db,JSON.stringify(jobs))}
+for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){j.state='Interrupted';message='Check Sogni before resuming interrupted work.'}
+function locationOf(j){return dir+'/'+j.uid}
+function status(){return {running,message,jobs:jobs.map(j=>({...j,params:j.params}))}}
+async function stitch(root,n){
+ let args=['-loglevel','error','-y']
+ for(let i=0;i<n;i++)args.push('-i',root+'/'+i+'.mp4')
+ const video=Array.from({length:n},(_,i)=>'['+i+':v]trim=duration=15,setpts=PTS-STARTPTS,fps=24[v'+i+'];['+i+':a]aresample=48000,apad,atrim=duration=15,asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=14.96:d=0.04[a'+i+'];').join('')
+ const links=Array.from({length:n},(_,i)=>'[v'+i+'][a'+i+']').join('')
+ await exec(ff,[...args,'-filter_complex',video+links+'concat=n='+n+':v=1:a=1[v][a]','-map','[v]','-map','[a]','-threads','2','-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',root+'/out.mp4'])
+}
+async function processQueue(apiKey){
+ running=true;paused=false;message='Connecting'
+ let current,client
+ try{
+ client=await SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'})
+ for(const j of jobs){
+ if(j.state==='Done')continue
+ if(paused)break
+ current=j
+ const root=locationOf(j)
+ const refs=j.refs.map((a,k)=>({...a,file:fs.readFileSync(root+'/asset'+k)}))
+ while(j.completed<j.shots.length&&!paused){
+ const i=j.completed
+ message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';persist()
+ const work={...j,refs}
+ const sync=()=>{j.approval=work.approval;j.remote=work.remote;j.projectId=work.projectId;persist()}
+ const blob=await render(work,i,client,async()=>{
+ await exec(ff,['-loglevel','error','-y','-ss','14.94','-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
+ return fs.readFileSync(root+'/guide.jpg')
+ },sync,apiKey)
+ const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
+ write(root+'/'+i+'.'+ext,Buffer.from(await blob.arrayBuffer()))
+ j.ext=ext;j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;persist()
+ }
+ if(j.completed<j.shots.length){j.state='Paused';break}
+ j.state='Exporting';message='Saving job '+j.id;persist()
+ if(j.mode==='sequence')await stitch(root,j.shots.length)
+ const dest='Takechain-'+j.id+'-'+j.uid.slice(0,8)+'.'+j.ext
+ const target=dir+'/gallery/'+dest
+ if(!fs.existsSync(target))fs.renameSync(root+'/'+(j.mode==='sequence'?'out.mp4':'0.'+j.ext),target)
+ j.output=dest;j.finished=Date.now();j.state='Done';persist()
+ fs.rmSync(root,{recursive:true,force:true})
+ }
+ message=paused?'Paused after shot':'Batch complete · saved in gallery'
+ }catch(e){
+ if(current&&current.state!=='Done')current.state='Stopped'
+ message='Stopped · '+String(e.message).replaceAll(apiKey,'[hidden]').slice(0,240)
+ }finally{running=false;persist();client?.dispose?.()}
+}
+async function upload(req){
+ const form=await new Request('http://localhost',{method:'POST',headers:{'content-type':req.headers['content-type']},body:req,duplex:'half'}).formData()
+ const j=JSON.parse(form.get('job'))
+ if(!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!j.shots.length)throw Error('Invalid job')
+ if(jobs.some(x=>x.uid===j.uid))return
+ const root=locationOf(j)
+ fs.mkdirSync(root,{recursive:true})
+ for(const [i,a] of j.refs.entries())write(root+'/asset'+i,Buffer.from(await form.get('asset'+i).arrayBuffer()))
+ if(running)throw Error('Queue is running')
+ jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null})
+ persist();message='Queue saved'
+}
+const types={html:'text/html',js:'application/javascript',wasm:'application/wasm',json:'application/json',mp4:'video/mp4',webm:'video/webm',png:'image/png',jpg:'image/jpeg',mp3:'audio/mpeg',wav:'audio/wav',webp:'image/webp'}
+function file(req,res,p){
+ const size=fs.statSync(p).size
+ const range=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/)
+ const start=range?+range[1]:0,end=range?.[2]?Math.min(size-1,+range[2]):size-1
+ if(start>end){res.writeHead(416);return res.end()}
+ res.writeHead(range?206:200,{'Content-Type':types[p.split('.').pop()]||'application/octet-stream','Accept-Ranges':'bytes','Content-Length':end-start+1,...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{})})
+ fs.createReadStream(p,{start,end}).on('error',()=>res.destroy()).pipe(res)
+}
+http.createServer(async(req,res)=>{
+ const p=req.url,k=req.headers['api-key']
+ res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff')
+ try{
+ if(!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host)||req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw Error('Local use only')
+ if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
+ if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
+ if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
+ if(history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.4'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
+ }
+ if(p==='/status'&&req.method==='GET'){}
+ else if(req.method!=='POST')throw Error('Invalid action')
+ else if(p==='/pause')paused=true
+ else if(running)throw Error('Batch is running')
+ else if(p==='/add')await upload(req)
+ else if(p==='/run'&&k){processQueue(k)}
+ else if(p.startsWith('/remove/')){
+ const j=jobs.find(x=>x.uid===p.slice(8));if(!j||j.state==='Done')throw Error('Job not found')
+ jobs=jobs.filter(x=>x!==j);persist();fs.rmSync(locationOf(j),{recursive:true,force:true})
+ }else throw Error('Invalid action')
+ res.setHeader('Content-Type','application/json');res.end(JSON.stringify(status()))
+ }catch(e){res.writeHead(400);res.end(JSON.stringify({error:e.message.slice(0,200)}))}
+}).listen(8080,'0.0.0.0')

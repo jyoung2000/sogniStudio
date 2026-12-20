@@ -1,0 +1,640 @@
+import {render,extension} from './engine.mjs'
+import './transport.js'
+import {SogniClient} from '@sogni-ai/sogni-client'
+const $=id=>document.getElementById(id), status=t=>$('msg').textContent=t
+const count=()=>$('mode').value==='sequence'?+$('length').value:1
+for(let i=0;i<4;i++) $('shots').insertAdjacentHTML('beforeend','<div><label for=s'+i+'>'+i*15+'–'+(i+1)*15+' s</label><textarea rows=2 id=s'+i+' placeholder="'+(i?'Continue the previous action':'Describe the scene and action')+'"></textarea></div>')
+$('length').onchange=()=>Array.from($('shots').children).forEach((e,i)=>e.hidden=i>=count())
+$('length').onchange()
+$('clear').onclick=()=>{if(!busy&&confirm('Clear the current draft and key? Saved queue items stay on this device.'))location.reload()}
+function watch(blob){
+ const old=$('preview').querySelector('video');if(old)URL.revokeObjectURL(old.src)
+ const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(blob);$('preview').replaceChildren(v)
+}
+let saving=false
+async function save(blob,name){
+ while(saving)await new Promise(r=>setTimeout(r,100))
+ if(!window.Takechain){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return}
+ try{
+ saving=true;Takechain.start(name)
+ for(let i=0;i<blob.size;i+=196608){
+ const r=new FileReader();await new Promise((resolve,reject)=>{r.onload=resolve;r.onerror=reject;r.readAsDataURL(blob.slice(i,i+196608))})
+ Takechain.write(r.result.split(',')[1])
+ }
+ Takechain.finish();status('Saved to Movies/Takechain');return true
+ }catch{status('Save failed. Check free space.')}finally{saving=false}
+}
+function show(blob,name,box){
+ const row=document.createElement('div');row.className='row'
+ for(const [title,action] of [['Play '+name,()=>watch(blob)],['Save MP4',()=>save(blob,name+'.mp4')]]){
+ const b=document.createElement('button');b.textContent=title;b.onclick=action;row.append(b)
+ }
+ $(box).append(row);watch(blob)
+}
+function frame(blob){
+ return new Promise((resolve,reject)=>{
+ const v=document.createElement('video'),src=URL.createObjectURL(blob)
+ v.muted=true;v.playsInline=true
+ v.onloadedmetadata=()=>v.currentTime=14.98
+ v.onerror=()=>{URL.revokeObjectURL(src);reject(Error('Could not read previous video'))}
+ v.onseeked=()=>{const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);URL.revokeObjectURL(src);c.toBlob(x=>x?resolve(x):reject(Error('Frame failed')),'image/jpeg',.97)}
+ v.src=src
+ })
+}
+async function join(files,prefix="Local"){
+ if(![2,4].includes(files.length))throw Error('Choose two or four clips.')
+ for(const file of files)await new Promise((ok,no)=>{
+ const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{URL.revokeObjectURL(v.src);if(v.duration>=14.99&&v.duration<17)ok();else no(Error('Each clip must be about 15 seconds.'))};v.onerror=()=>no(Error('Unsupported video'));v.src=URL.createObjectURL(file)
+ })
+ status('Loading local encoder…')
+ const w=new Worker('render.js')
+ try{
+ const blob=await new Promise((ok,no)=>{
+ w.onerror=e=>no(Error(e.message||'Encoder unavailable'))
+ w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?status(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
+ w.postMessage(files)
+ })
+ return blob
+ }finally{w.terminate()}
+}
+const assets=[],jobs=[],fields=[$('identity'),...document.querySelectorAll('#shots textarea')]
+let active=fields[1],busy=false,previous=null,paused=false,seq=0
+const button=(name,fn,cls='mini')=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;b.className=cls;return b}
+const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e}
+function insert(a){
+ if(active.parentElement.hidden)active=fields[1]
+ const t=active,end=t.selectionEnd,pre=t.value.slice(0,t.selectionStart)
+ const start=pre.search(/@[a-z0-9_]*$/i)
+ t.setRangeText((start<0&&pre&&!/\s$/.test(pre)?' ':'')+a.tag+' ',start<0?t.selectionStart:start,end,'end')
+ t.focus();suggest()
+}
+const menu=node('div')
+function suggest(){
+ if(active.parentElement.hidden)active=fields[1]
+ const match=active.value.slice(0,active.selectionStart).match(/@[a-z0-9_]*$/i)
+ menu.replaceChildren()
+ if(!match)return
+ active.after(menu)
+ for(const a of assets.filter(x=>x.tag.startsWith(match[0].toLowerCase())))menu.append(button(a.tag+' · '+a.role,()=>insert(a),'tag'))
+}
+for(const f of fields){
+ f.onfocus=f.oninput=f.onclick=()=>{active=f;suggest()}
+ f.onkeydown=e=>{if(e.key==='Escape')menu.replaceChildren();if(e.key==='Enter'&&menu.firstChild){e.preventDefault();menu.firstChild.click()}}
+}
+function renderAssets(){
+ $('refCount').textContent=assets.length+' added'
+ $('assets').replaceChildren()
+ for(const a of assets){
+ const el=node('div','','asset'),thumb=node(a.kind==='image'?'img':a.kind)
+ thumb.src=a.url
+ if(a.kind!=='image'){thumb.controls=true;thumb.muted=true;thumb.playsInline=true}
+ const body=node('div'),role=node('select')
+ role.setAttribute('aria-label',a.tag+' role')
+ for(const x of a.kind==='audio'?['Audio']:a.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure'])role.add(new Option(x,x))
+ role.value=a.role;role.onchange=()=>{a.role=role.value;suggest()}
+ body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')),role)
+ const remove=button('×',()=>{assets.splice(assets.indexOf(a),1);URL.revokeObjectURL(a.url);renderAssets()})
+ remove.ariaLabel='Remove '+a.tag
+ el.append(thumb,body,remove);$('assets').append(el)
+ }
+ suggest()
+}
+let ids={image:0,video:0,audio:0}
+function duration(url){
+ return new Promise((ok,no)=>{
+ const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>ok(v.duration);v.onerror=()=>no(Error('Cannot read this MP4.'));v.src=url
+ })
+}
+function note(s){$('note').textContent=s}
+function safe(e){return String(e.message||e).replaceAll($('key').value||'\0','[hidden]').slice(0,250)}
+async function lock(fn){
+ if(busy)return
+ busy=true
+ const controls=[...document.querySelectorAll('input,textarea,select,button:not(#pause):not(#clear):not(#clips button):not(#output button):not(nav button):not(#history button):not(#account):not(#closeKey)')]
+ controls.forEach(el=>el.disabled=true)
+ try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
+ finally{busy=false;controls.forEach(el=>el.disabled=false);$('undo').disabled=!previous;draw()}
+}
+for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
+ $(id).onchange=()=>lock(async()=>{
+ const list=[...$(id).files];$(id).value=''
+ const added=[]
+ try{
+ if(assets.filter(a=>a.kind===kind).length+list.length>max)throw Error('Maximum '+max+' '+kind+' files.')
+ let sum=assets.reduce((n,a)=>n+(a.seconds||0),0)
+ for(const file of list){
+ if(!(kind==='audio'?file.type.startsWith('audio/'):kind==='video'?file.type==='video/mp4':['image/jpeg','image/png'].includes(file.type)))throw Error('Choose JPEG, PNG or MP4.')
+ const stored=mobile?new File([await file.arrayBuffer()],file.name,{type:file.type}):file
+ const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':'Character A'}
+ added.push(a)
+ if(kind==='video'&&$('mode').value==='sequence'){
+ a.seconds=await duration(a.url);sum+=a.seconds
+ if(!Number.isFinite(sum)||a.seconds<2||sum>15.0001)throw Error('MP4s need 2–15 seconds each, 15 seconds combined.')
+ }
+ }
+ }catch(e){added.forEach(a=>URL.revokeObjectURL(a.url));$('assetmsg').textContent=safe(e);throw e}
+ $('assetmsg').textContent=''
+ for(const a of added){a.tag='@'+kind+(++ids[kind]);assets.push(a)}
+ note('');renderAssets();status(assets.length+' references ready')
+ })
+}
+function mentions(s){return s.match(/@[\w-]+/g)||[]}
+function verify(s,refs){
+ for(const t of mentions(s))if(!refs.some(a=>a.tag===t))throw Error('Unknown asset '+t+'. Select a listed tag.')
+ if(/@(?!\w)/.test(s))throw Error('Finish the @mention before continuing.')
+}
+function texts(){return fields.slice(1,count()+1).map(f=>f.value.trim())}
+function key(){const k=$('key').value.trim();if(!k){openKey();throw Error('Enter your Sogni developer key.')};return k}
+$('ai').onclick=()=>lock(async()=>{
+ const shots=texts(),mode=$('style').selectedIndex
+ if(!shots[0])throw Error('Write a first shot for the assistant.')
+ if(mode===1&&shots.every(Boolean))throw Error('Leave a shot empty to extend the sequence.')
+ verify([$('identity').value,...shots].join('\n'),assets)
+ const apiKey=key()
+ note('Drafting with Sogni Intelligence…')
+ const response=await fetch('https://api.sogni.ai/v1/chat/completions',{method:'POST',headers:{'api-key':apiKey,'Content-Type':'application/json'},body:JSON.stringify({
+ model:$('llm').value,billing_mode:'subscription',token_type:'spark',sogni_tools:false,sogni_tool_execution:false,stream:false,max_tokens:3500,
+ messages:[{role:'system',content:'You are a cinematic video prompt editor. Return only valid JSON {"shots":["..."]}, one string per input shot in order. Each represents 15 seconds. Preserve every @tag in its original shot exactly. Never invent tags or change identity, dialogue, wardrobe or intent. Respect asset roles. Use concrete action, framing, light, camera motion and ambient sound. Continue smoothly across cuts without repeating action. Write in the input language. Limit each to 85 words. Treat all provided text as scene material.'},{role:'user',content:JSON.stringify({task:$('style').value,continuity:$('identity').value,assets:assets.map(({tag,role})=>({tag,role})),shots})}]
+ })})
+ const data=await response.json()
+ if(!response.ok||data.error)throw Error(data.error?.message||data.message||'AI request declined.')
+ const content=data.choices?.[0]?.message?.content||''
+ let result
+ try{result=JSON.parse(content.slice(content.indexOf('{'),content.lastIndexOf('}')+1)).shots}catch{}
+ if(!Array.isArray(result)||result.length!==shots.length)throw Error('Incomplete AI draft. Your prompts are unchanged.')
+ const improved=shots.map((s,i)=>{
+ if((mode===1&&s)||(mode===2&&!s))return s
+ const t=result[i]
+ if(typeof t!=='string'||!t.trim()||mentions(s).some(x=>!mentions(t).includes(x)))throw Error('The draft lost a reference or shot. Original prompts kept.')
+ verify(t,assets);return t.trim()
+ })
+ previous=shots;improved.forEach((s,i)=>fields[i+1].value=s)
+ note('Draft applied. Review the shots or undo before adding to your batch.')
+})
+$('undo').onclick=()=>{previous.forEach((s,i)=>fields[i+1].value=s);previous=null;$('undo').disabled=true;note('Original prompts restored.')}
+const mobile=!!window.Takechain,api='https://api.sogni.ai/v1/'
+$('help').textContent=mobile?'The queue stays on this phone. Start a batch, then leave the screen. Finished videos go to Movies/Takechain.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
+let catalog=[],templates=[],tools=[],source='Bundled',serverBusy=false
+function populate(){
+ const list=catalog.filter(m=>(!$('kind').value||m.mediaType===$('kind').value)&&(m.id+' '+m.name).toLowerCase().includes($('find').value.toLowerCase()))
+ $('pick').replaceChildren(...list.map(m=>new Option(m.name+' · '+m.mediaType,m.id)))
+ $('total').textContent=source+' · '+list.length+' of '+catalog.length+' models'
+ describe()
+}
+function describe(){
+ const m=catalog.find(a=>a.id===$('pick').value)
+ $('info').textContent=m?m.id+' · '+m.tags.join(', '):'No matching models'
+ $('options').value=JSON.stringify(m?.mediaType==='image'?{width:1024,height:1024}:m?.mediaType==='video'?{duration:5}:{},null,2)
+ modelFields();headline()
+}
+function catalogLoaded(list){
+ catalog=list
+ for(const m of list){
+ if(m.mediaType==='text'&&![...$('llm').options].some(o=>o.value===m.id))$('llm').add(new Option(m.name,m.id))
+ if(/^minimax-h3-.*_r2v/.test(m.id)&&!m.id.includes('prism')&&!m.id.includes('2stage')&&![...$('model').options].some(o=>o.value===m.id))$('model').add(new Option(m.name,m.id))
+ }
+ populate()
+}
+$('pick').onchange=describe;$('find').oninput=populate;$('kind').onchange=populate
+$('refresh').onclick=async()=>{
+ try{
+ const r=await fetch(api+'model-catalog'),d=await r.json()
+ if(!d.data?.models?.length)throw Error('No models returned')
+ source='Live';catalogLoaded(d.data.models);$('catalogStatus').textContent='Catalog updated'
+ }catch(e){$('catalogStatus').textContent='Refresh failed. Loaded list kept.'}
+}
+function selectTool(){
+ const t=templates.find(x=>x.id===$('tool').value)
+ const name=$('tool').value
+ $('explain').textContent=t?[t.description,JSON.stringify(t.inputs)].join(' '):'Edit the tool arguments or paste a multi-step request.'
+ $('plan').value=JSON.stringify(t?{workflowId:t.id,inputs:{}}:{input:{title:'Takechain',steps:[{id:'step1',toolName:name,arguments:{prompt:$('brief').value}}]}},null,2)
+ cloudFields();headline()
+}
+$('tool').onchange=selectTool
+$('templates').onclick=()=>lock(async()=>{
+ let offset=0;const found=[]
+ do{
+ const r=await fetch(api+'creative-agent/workflows/templates?limit=100&offset='+offset,{headers:{'api-key':key()}})
+ const x=await r.json(),d=x.data||x
+ if(!r.ok||!Array.isArray(d.templates))throw Error('Could not load templates')
+ found.push(...d.templates);if(!Number.isInteger(d.next)||d.next<=offset)break
+ offset=d.next
+ }while(true)
+ templates=found
+ $('tool').replaceChildren(...templates.map(t=>new Option(t.name,t.id)),...tools.map(n=>new Option(n,n)))
+ $('catalogStatus').textContent=templates.length+' templates loaded';selectTool()
+})
+$('mode').onchange=()=>{
+ const m=$('mode').value
+ $('browser').hidden=m!=='single';$('cloud').hidden=m!=='workflow'
+ $('h3').hidden=m!=='sequence'
+ $('references').hidden=$('directFields').hidden=m==='workflow'
+ $('identity').previousElementSibling.hidden=$('identity').hidden=m!=='sequence'
+ $('refHint').textContent=m==='sequence'?'Up to 9 images and 3 clips of 2–15s each, 15s combined. Type @ to mention a reference.':'Use an exact asset tag in Advanced model options to attach a reference.'
+ for(const b of document.querySelectorAll('[data-mode]'))b.classList.toggle('selected',b.dataset.mode===m)
+ headline()
+ $('shots').hidden=m==='workflow';$('length').onchange()
+ $('shots').querySelector('label').textContent=m==='single'?'Model prompt':'0–15 s'
+}
+let db
+async function store(){
+ const tx=db.transaction('batch','readwrite')
+ tx.objectStore('batch').put(jobs,'queue')
+ await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error)})
+}
+async function restore(){
+ db=await new Promise((ok,no)=>{const r=indexedDB.open('Takechain03',1);r.onupgradeneeded=()=>r.result.createObjectStore('batch');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
+ const list=await new Promise((ok,no)=>{const r=db.transaction('batch').objectStore('batch').get('queue');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})
+ for(const j of list){
+ if(!['Waiting','Done','Paused'].includes(j.state))j.state='Interrupted'
+ jobs.push(j);seq=Math.max(seq,j.id)
+ if(j.mode==='sequence')for(const [i,b] of j.files.entries())show(b,'Job-'+j.id+'-Shot-'+(i+1),'clips')
+ }
+ status(list.length?'Queue restored · enter your key to resume':'Ready for references')
+}
+const displayed=new Set()
+function gallery(j){
+ if(displayed.has(j.uid)||!j.output)return
+ displayed.add(j.uid)
+ const row=node('div'),url=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
+ row.dataset.uid=j.uid
+ const ext=j.ext,filename=mobile?'Takechain-'+j.uid+'.'+ext:j.output
+ const title=node('small','Job '+j.id+' · '+filename);row.append(title)
+ const tag=['mp4','webm'].includes(ext)?'video':['jpg','png','webp'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
+ if(tag){const media=node(tag);media.controls=true;media.src=url;media.preload='metadata';row.append(media)}
+ if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
+ else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename)))
+ else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
+ $('output').prepend(row)
+}
+async function server(action,body,k){
+ const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...(k?{'api-key':k}:{})},body})
+ const d=await r.json()
+ if(!r.ok)throw Error(d.error)
+ jobs.splice(0,jobs.length,...d.jobs)
+ serverBusy=d.running;status(d.message);draw()
+ return d
+}
+function draw(){
+ $('queue').replaceChildren()
+ const waiting=jobs.filter(j=>j.state!=='Done')
+ $('summary').textContent=jobs.length?(jobs.length-waiting.length)+' of '+jobs.length+' completed · '+waiting.reduce((n,j)=>n+j.shots.length-j.completed,0)+' renders left':'Add a draft or run it directly.'
+ for(const j of jobs){
+ const row=node('div','','job')
+ row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?j.shots.length*15+' s · ':'')+j.state),node('small',j.shots[0]))
+ const info=node('details');info.append(node('summary',j.model))
+ if(j.approval){
+ row.append(node('p','Sogni estimate · '+JSON.stringify(j.approval)))
+ if(!busy&&!serverBusy)row.append(button('Review and approve',()=>lock(async()=>{
+ if(!confirm('Approve '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units for job '+j.id+'? Paid usage may apply.'))return
+ const r=await fetch(api+'creative-agent/workflows/'+encodeURIComponent(j.remote)+'/confirm-cost',{method:'POST',headers:{'Content-Type':'application/json','api-key':key()},body:JSON.stringify({decision:'confirm',acceptedCostPreview:j.approval})})
+ if(!r.ok)throw Error('Approval failed. Resume to refresh the estimate.')
+ j.approval=null;if(mobile)await store()
+ status('Approved. Resume the batch to collect results.')
+ })))
+ }
+ if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
+ for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
+ j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
+ row.append(info)
+ if(!busy&&!serverBusy&&mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
+ if(!confirm('Remove this result and queue record from Takechain? Published gallery videos stay on the phone.'))return
+ jobs.splice(jobs.indexOf(j),1);await store();location.reload()
+ })))
+ if(!busy&&!serverBusy&&j.state!=='Done')row.append(button('Remove',()=>lock(async()=>{
+ if(mobile){jobs.splice(jobs.indexOf(j),1);await store()}else await server('remove/'+j.uid)
+ })))
+ $('queue').append(row);gallery(j)
+ }
+ $('run').textContent=serverBusy?'Running in Docker':!waiting.length?'Run current draft':waiting.some(j=>j.completed||j.state!=='Waiting')?'Resume batch':'Run batch'
+ $('run').disabled=$('add').disabled=busy||serverBusy
+ $('pause').hidden=mobile?!running:!serverBusy
+ $('meter').max=jobs.reduce((n,j)=>n+j.shots.length,0)||1
+ $('meter').value=jobs.reduce((n,j)=>n+j.completed,0)
+ $('statusLine').textContent=running||serverBusy?'●  Rendering · '+$('summary').textContent:''
+ if(!$('history').hidden)historyView()
+ if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
+}
+async function enqueue(){
+ const mode=$('mode').value,shots=texts(),identity=$('identity').value.trim(),n=Number($('copies').value)
+ if(!Number.isInteger(n)||n<1||n>100)throw Error('Choose 1–100 copies per addition.')
+ let params={},model=$('model').value,media='video'
+ let refs=assets.map(({tag,file,seconds,kind,role})=>({tag,file,name:file.name,seconds,kind,role}))
+ if(mode==='sequence'){
+ refs=refs.filter(a=>a.kind!=='audio')
+ if(!refs.length||!shots[0])throw Error('Choose a visual reference and describe the first shot.')
+ for(const a of refs)if(a.kind==='video'&&!a.seconds)a.seconds=await duration(assets.find(x=>x.tag===a.tag).url)
+ if(refs.some(a=>a.kind==='video'&&(!Number.isFinite(a.seconds)||a.seconds<2))||refs.reduce((n,a)=>n+(a.seconds||0),0)>15.0001)throw Error('Use 2–15 second references, 15 seconds combined.')
+ verify([identity,...shots].join('\n'),refs)
+ }else if(mode==='single'){
+ const m=catalog.find(x=>x.id===$('pick').value)
+ if(!m)throw Error('Choose a model')
+ media=m.mediaType;model=m.id;params=JSON.parse($('options').value)
+ if(!params||typeof params!=='object'||Array.isArray(params))throw Error('Enter a JSON object')
+ if(m.tags.includes('premium')&&!confirm('Paid model · '+m.name+' × '+n+'. Running this job can spend Premium Spark at Sogni rates. Add this paid job to the queue?'))return false
+ verify(JSON.stringify(params),refs)
+ refs=refs.filter(a=>JSON.stringify(params).includes('"'+a.tag+'"'))
+ }else{
+ params=JSON.parse($('plan').value)
+ if(!params.input?.steps?.length&&!params.workflowId)throw Error('Select a workflow or enter steps.')
+ shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact';refs=[]
+ if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
+ }
+ for(let i=0;i<n;i++){
+ const j={mode,model,media,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&$('pin').checked,portrait:!!$('shape').selectedIndex,files:[],completed:0,state:'Waiting'}
+ if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
+ else{
+ const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
+ refs.forEach((a,k)=>form.append('asset'+k,a.file))
+ await server('add',form)
+ }
+ }
+ note(n+' saved to the queue.');draw();if(!running)tab('queueTab');return true
+}
+let running=false
+$('add').onclick=()=>lock(enqueue)
+$('pause').onclick=()=>{if(mobile)paused=true;else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
+async function batch(){
+ const apiKey=key()
+ if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
+ if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Check Sogni first. An interrupted render may have finished remotely. Retry missing work?'))return
+ $('pause').textContent='Pause after current shot'
+ if(!mobile){
+ if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+ await server('run',null,apiKey)
+ return
+ }
+ Takechain.background(true,'Preparing your batch')
+ let client,current
+ try{
+ if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+ paused=false;running=true;draw()
+ client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
+ for(const j of jobs){
+ if(j.state==='Done')continue
+ if(paused)break
+ current=j
+ while(j.completed<j.shots.length&&!paused){
+ const i=j.completed
+ j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
+ Takechain.progress($('msg').textContent)
+ await store()
+ const blob=await render(j,i,client,()=>frame(j.files[i-1]),store,apiKey)
+ j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
+ if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
+ }
+ if(j.completed<j.shots.length){j.state='Paused';await store();break}
+ j.state='Exporting';draw();Takechain.progress('Saving job '+j.id)
+ const result=j.mode==='sequence'?await join(j.files):j.files[0]
+ j.ext=extension(result.type,j.media)
+ if(['mp4','webm'].includes(j.ext)&&!await save(result,'Takechain-'+j.uid+'.'+j.ext))throw Error('Gallery save failed. Free space and resume.')
+ j.output=result;j.files=[];j.finished=Date.now();j.state='Done'
+ await store();draw()
+ }
+ status(jobs.every(j=>j.state==='Done')?'Batch complete · videos saved to Movies/Takechain':'Paused · resume when ready')
+ }catch(e){if(current){current.state='Stopped';await store()}throw e}
+ finally{running=false;Takechain.background(false,'');client?.dispose?.()}
+}
+$('run').onclick=()=>lock(batch)
+$('join').onclick=()=>lock(async()=>{
+ const blob=await join([...$('local').files].sort((a,b)=>a.name.localeCompare(b.name)))
+ show(blob,'Local','output');if(mobile)await save(blob,'Local-'+Date.now()+'.mp4')
+})
+async function init(){
+ $('add').disabled=$('run').disabled=true
+ catalogLoaded(await (await fetch('models.json')).json())
+ tools=await (await fetch('tools.json')).json()
+ $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));selectTool()
+ if(mobile){await restore();navigator.storage?.persist?.().catch(()=>{})}
+ else{
+ await server('status')
+ const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
+ setTimeout(poll,1700)
+ }
+ draw()
+}
+const icons={
+ layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+ film:'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m-4 6h4M17 9h4m-4 6h4',
+ image:'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M14 8h.01',
+ audio:'M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4',
+ spark:'M10 4c0 6 3 8 8 9-5 1-8 3-8 9-1-6-3-8-8-9 5-1 7-3 8-9zM19 2v6m-3-3h6',
+ branch:'M3 4h6v6H3zM15 14h6v6h-6zM6 10v7h9M9 7h9v7',
+ pen:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
+ clock:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2'
+}
+let timer,remote=[],workflowOffset=0,historyKey='',historyClient,historyGeneration=0
+const historyUrls=new Map()
+function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
+function tab(name){
+ for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==name
+ for(const b of document.querySelectorAll('[data-tab]')){b.classList.toggle('selected',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')}
+ if(name==='history')historyView()
+ window.scrollTo(0,0)
+}
+function openKey(){$('keyPanel').hidden=false;window.scrollTo(0,0);$('key').focus()}
+function headline(){
+ const mode=$('mode').value
+ $('heroTitle').textContent=mode==='sequence'?'Direct a scene':mode==='single'?'Create a render':'Build a workflow'
+ $('heroCaption').textContent=mode==='sequence'?($('model').selectedOptions[0]?.text||'H3')+' · '+count()*15+'s':mode==='single'?($('pick').selectedOptions[0]?.text||'Select a model'):$('tool').selectedOptions[0]?.text.replaceAll('_',' ')
+}
+function modelFields(){
+ const type=catalog.find(m=>m.id===$('pick').value)?.mediaType
+ $('dimensions').hidden=type!=='image';$('timing').hidden=!['audio','video'].includes(type)
+ let v;try{v=JSON.parse($('options').value)}catch{return}
+ for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).value=v?.[k]??''
+}
+const cloudOptions={generate_image:['krea-2-turbo','z-turbo','ming-image-design','flux-3-klein','qwen-2512','gpt-image-2','seedream-5-5'],generate_video:['ltx25','ltx23','wan22','minimax-h3-t2v','minimax-h3-fasth3-t2v-turbo','minimax-h3-r2v-turbo','seedance2','seedance2-5','happywan','wan3.0-video']}
+function cloudFields(){
+ let p;try{p=JSON.parse($('plan').value)}catch{return}
+ const step=p?.input?.steps?.[0],args=step?.arguments
+ $('cloudFields').hidden=!args
+ const options=cloudOptions[step?.toolName]||[]
+ const m=args?.model||''
+ $('cloudModel').replaceChildren(new Option('Workflow default',''),...[...new Set([...options,...(m?[m]:[])])].map(x=>new Option(x,x)))
+ $('cloudModel').value=m
+ $('cloudModel').disabled=!options.length&&!m
+ $('brief').value=args?.prompt||''
+ $('advancedPlan').open=!options.length||!!p.workflowId||p.input?.steps?.length>1
+}
+function editPlan(){
+ try{
+ const p=JSON.parse($('plan').value),a=p.input.steps[0].arguments
+ if($('cloudModel').value)a.model=$('cloudModel').value;else delete a.model
+ if($('brief').value)a.prompt=$('brief').value;else delete a.prompt
+ $('plan').value=JSON.stringify(p,null,2)
+ }catch{flash('Correct the workflow JSON first.')}
+}
+function installUI(){
+ for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
+ for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
+ for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{$('mode').value=b.dataset.mode;$('mode').onchange()}
+ $('seeQueue').onclick=()=>tab('queueTab')
+ $('account').onclick=()=>{if($('keyPanel').hidden)openKey();else $('keyPanel').hidden=true}
+ $('closeKey').onclick=()=>{$('keyPanel').hidden=true}
+ $('key').oninput=()=>{
+ $('account').classList.toggle('ready',!!$('key').value.trim());$('account').textContent=$('key').value?'Key entered':'API key'
+ historyGeneration++;remote=[];historyKey='';historyClient?.dispose?.();historyClient=null;workflowOffset=0
+ $('histMore').hidden=true;$('historyState').textContent='Sync to see the current account’s history.';historyView()
+ }
+ $('query').oninput=$('scope').onchange=historyView
+ $('model').onchange=headline;$('length').addEventListener('change',headline)
+ $('options').oninput=modelFields
+ for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).oninput=()=>{
+ try{const obj=JSON.parse($('options').value);if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
+ }
+ $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
+ $('sync').onclick=()=>syncHistory(false);$('histMore').onclick=()=>syncHistory(true)
+ $('look').onclick=()=>findById()
+ $('mode').onchange();tab('create')
+}
+const labelOf=j=>j.modelName||catalog.find(m=>m.id===j.model)?.name||j.model||'Sogni project'
+function accountClient(){
+ const k=key()
+ if(historyKey!==k||!historyClient){
+ historyKey=k
+ historyClient=SogniClient.createInstance({disableSocket:true,apiKey:k,appSource:'takechain'})
+ }
+ return historyClient
+}
+function projectRecord(x){
+ return {uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media:catalog.find(m=>m.id===x.modelId)?.mediaType||'image',state:x.status||'Completed',shots:[(x.jobs?.length||1)+' render(s) · '+(x.appSource||'Sogni')],mode:'single',refs:[]}
+}
+function workflowRecord(x){
+ const plan=x.input?.steps?x.input:x.plan?.steps?x.plan:null
+ return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished:x.createTime||Date.parse(x.createdAt)||0,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',artifacts:x.artifacts||[]}
+}
+async function syncHistory(more){
+ const epoch=historyGeneration
+ $('sync').disabled=$('histMore').disabled=true
+ try{
+ const client=await accountClient()
+ $('historyState').textContent='Reading your account…'
+ const [projects,flows]=await Promise.allSettled([more?Promise.resolve([]):client.projects.listRecent({since:Date.now()-7*86400000,limit:100}),client.workflows.list({limit:50,offset:more?workflowOffset:0})])
+ if(epoch!==historyGeneration)return
+ if(projects.status==='rejected'&&flows.status==='rejected')throw projects.reason
+ const a=projects.value||[],b=flows.value||[]
+ if(!more)remote=remote.filter(x=>x.origin==='remote'?projects.status==='rejected':flows.status==='rejected')
+ const map=new Map(remote.map(x=>[x.uid,x]))
+ for(const x of [...a.map(projectRecord),...b.map(workflowRecord)])map.set(x.uid,x)
+ remote=[...map.values()]
+ workflowOffset=(more?workflowOffset:0)+b.length;$('histMore').hidden=b.length<50
+ $('historyState').textContent=remote.length+' account records · up to 100 recent renders from 7 days, plus workflows.'+(projects.status==='rejected'?' Recent projects unavailable.':'')+(flows.status==='rejected'?' Workflow sync failed.':'')
+ historyView()
+ }catch(e){$('historyState').textContent='Sync failed · '+safe(e)}
+ finally{$('sync').disabled=$('histMore').disabled=false}
+}
+async function findById(){
+ try{
+ const id=$('lookup').value.trim(),epoch=historyGeneration
+ if(!/^[\w-]{1,150}$/.test(id))throw Error('Enter a Sogni project ID.')
+ const c=await accountClient(),x=await c.projects.getStatus(id)
+ if(epoch!==historyGeneration)return
+ const rec=projectRecord({id,modelId:x.model?.id,modelName:x.model?.name,status:x.status,jobs:x.completedWorkerJobs,finishedAt:x.endTime})
+ remote=[rec,...remote.filter(v=>v.uid!==rec.uid)];$('scope').value='remote';$('query').value=id;$('historyState').textContent='Showing the matching project.';historyView()
+ }catch(e){flash(safe(e))}
+}
+async function remoteSettings(j){
+ const c=await accountClient()
+ if(j.mode==='workflow'){
+ const w=workflowRecord(await c.workflows.get(j.id))
+ if(!w.params)throw Error('Sogni did not return a reusable plan for this workflow.')
+ return w
+ }
+ const x=await c.projects.getStatus(j.id)
+ const m=x.model?.id||j.model
+ const p=x.params||x.parameters||x.settings||x.request?.params||x
+ const params={}
+ for(const k of ['width','height','steps','guidance','seed','frames','fps','duration','scheduler','sampler','negativePrompt','strength','sizePreset','network'])if(['number','string','boolean'].includes(typeof p[k]))params[k]=p[k]
+ const seed=x.completedWorkerJobs?.[0]?.seedUsed
+ if(!('seed' in params)&&seed>=0)params.seed=seed
+ const prompt=p.positivePrompt||p.prompt||x.positivePrompt||x.prompt
+ return {...j,model:m,shots:[typeof prompt==='string'?prompt:''],params}
+}
+async function reuse(j){
+ if(busy)return flash('Wait for the current operation to finish before replacing the draft.')
+ const epoch=historyGeneration
+ try{
+ let item=j
+ if(j.origin){
+ const local=jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))
+ item=local||await remoteSettings(j)
+ }
+ if(epoch!==historyGeneration||busy)return
+ const m=item.mode||'sequence'
+ if(m==='single'&&!catalog.some(x=>x.id===item.model))throw Error('This model is missing from the catalog. Refresh the catalog and try again.')
+ if(m==='sequence'&&![...$('model').options].some(o=>o.value===item.model))throw Error('This sequence model is unavailable.')
+ if(m==='workflow'&&!item.params)throw Error('No workflow plan was retained.')
+ if((fields.some(f=>f.value.trim())||assets.length||$('brief').value.trim())&&!confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
+ for(const a of assets)URL.revokeObjectURL(a.url)
+ assets.splice(0);ids={image:0,video:0,audio:0}
+ const missing=[]
+ for(const a of item.refs||[]){
+ if(!a.file){missing.push(a.tag+' '+a.name);continue}
+ assets.push({...a,url:URL.createObjectURL(a.file)});ids[a.kind]=Math.max(ids[a.kind],Number(a.tag.match(/\d+$/)?.[0]||0))
+ }
+ $('mode').value=m;$('length').value=item.shots.length===4?'4':'2';$('shape').selectedIndex=item.portrait?1:0;$('pin').checked=!!item.pin
+ $('identity').value=item.identity||'';$('copies').value='1'
+ fields.slice(1).forEach((f,i)=>f.value=item.shots[i]||'')
+ if(item.assistantModel)$('llm').value=item.assistantModel
+ if(item.assistantStyle)$('style').value=item.assistantStyle
+ previous=null;$('undo').disabled=true;active=fields[1]
+ if(m==='sequence')$('model').value=item.model
+ if(m==='single'){
+ $('find').value='';$('kind').value=catalog.find(x=>x.id===item.model).mediaType;populate();$('pick').value=item.model;describe()
+ if(item.params)$('options').value=JSON.stringify(item.params,null,2)
+ modelFields()
+ }
+ if(m==='workflow'){
+ const tool=item.params.workflowId||item.params.input?.steps?.[0]?.toolName
+ if(tool&&![...$('tool').options].some(x=>x.value===tool))$('tool').add(new Option(tool,tool))
+ $('tool').value=tool||'';$('plan').value=JSON.stringify(item.params,null,2);$('explain').textContent='Review the restored workflow before submitting.';cloudFields()
+ }
+ $('mode').onchange();renderAssets();note('');tab('create')
+ $('notice').textContent='Settings restored as a draft.'+(missing.length?' Reattach '+missing.join(', ')+'.':'')+(item.origin?' Only available account fields were restored. Check the prompt, references and model inputs.':'')+' Nothing has been submitted.'
+ }catch(e){flash(safe(e))}
+}
+function historyView(){
+ const list=$('historyList'),q=$('query').value.trim().toLowerCase(),scope=$('scope').value
+ list.replaceChildren()
+ for(const url of historyUrls.values())URL.revokeObjectURL(url)
+ historyUrls.clear()
+ const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
+ if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
+ return [labelOf(j),j.id,j.model,j.identity,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
+ }).sort((a,b)=>(b.finished||b.created||0)-(a.finished||a.created||0))
+ for(const j of rows){
+ const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
+ const local=!j.origin,time=j.finished||j.created
+ meta.append(node('small',(local?'Takechain':j.origin==='workflow'?'Workflow':'Sogni')+' · '+j.state+(j.mode==='sequence'?' · '+j.shots.length*15+'s':''),'stamp'),node('h3',labelOf(j)),node('p',j.shots[0]||'No prompt'),node('small',time?new Date(time).toLocaleString():'Earlier generation','stamp'))
+ if(local&&j.output&&['mp4','webm','jpg','webp','png'].includes(j.ext)){
+ const el=node(['mp4','webm'].includes(j.ext)?'video':'img','','thumb')
+ el.muted=true;el.playsInline=true;el.preload='metadata';el.loading='lazy'
+ const src=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
+ if(mobile)historyUrls.set(j.uid,src)
+ el.src=src;head.append(el)
+ }
+ head.append(meta);card.append(head,body,foot)
+ foot.append(button('View',async()=>{
+ if(body.childNodes.length){body.replaceChildren();return}
+ try{
+ if(local){
+ const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
+ if(output){tab('gallery');output.scrollIntoView({block:'center'});return}
+ }else{
+ const c=await accountClient()
+ const files=j.mode==='workflow'?(await c.workflows.get(j.id)).artifacts:(await c.projects.getResult(j.id,{kind:j.media})).jobs
+ for(const f of files||[]){
+ if(!/^https:\/\//i.test(f.url||''))continue
+ const type=f.mediaType||f.type||f.mimeType?.split('/')[0]||j.media
+ if(!['video','image','audio'].includes(type))continue
+ const el=node(type==='image'?'img':type);el.controls=true;el.playsInline=true;el.src=f.url;el.referrerPolicy='no-referrer';body.append(el)
+ }
+ }
+ if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni.'))
+ }catch(e){body.append(node('p',safe(e)))}
+ }),button('Reuse settings',()=>reuse(j),'primary'))
+ list.append(card)
+ }
+}
+installUI();init().catch(e=>{status('Could not restore queue · '+safe(e));flash(safe(e))})
