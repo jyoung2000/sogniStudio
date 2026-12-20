@@ -70,8 +70,32 @@ final class ArchiveStore extends SQLiteOpenHelper {
             out.put("items",items).put("next",rows.getCount()>consumed?offset+consumed:JSONObject.NULL);
         }
     }
-    // Called on the WebView resource loading thread. The web app can request
-    // small previews of its own imports, never a path or an arbitrary URI.
+    // Only account-scoped source hashes can resolve to a backed-up render.
+    // Read our own published MediaStore items, including deduplicated files.
+    static final class Result {
+        final String mime;
+        final long size;
+        final InputStream stream;
+        Result(String mime,long size,InputStream stream){this.mime=mime;this.size=size;this.stream=stream;}
+    }
+    static Result result(Context c,String source)throws IOException{
+        String target=lookup(db(c),"SELECT uri FROM outputs JOIN sources USING(hash) WHERE source=?",source);
+        if(target==null)throw new FileNotFoundException();
+        Uri uri=Uri.parse(target);
+        if(!"content".equals(uri.getScheme())||!"media".equals(uri.getAuthority()))throw new IOException();
+        ContentResolver resolver=c.getContentResolver();
+        try(Cursor row=resolver.query(uri,new String[]{"_size","mime_type","owner_package_name"},"is_pending=0",null,null)){
+            if(row==null||!row.moveToFirst()||!c.getPackageName().equals(row.getString(2)))throw new FileNotFoundException();
+            long size=row.getLong(0);
+            String mime=row.getString(1);
+            if(size<=0||size>96L*1024*1024||mime==null||!mime.matches("image/(jpeg|png|webp|gif|avif)|video/(mp4|webm|quicktime)"))
+                throw new IOException();
+            InputStream in=resolver.openInputStream(uri);
+            if(in==null)throw new FileNotFoundException();
+            return new Result(mime,size,in);
+        }
+    }
+    // Called on the WebView resource loading thread. No path or URI input.
     static InputStream thumbnail(Context c,String token)throws IOException{
         String target=lookup(db(c),"SELECT uri FROM outputs WHERE token=?",token);
         if(target==null)throw new FileNotFoundException();

@@ -1,3 +1,7 @@
+import {originalFiles,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
+import {getArchivedResult} from './archived-result.js'
+import {importProject,importFile} from './history-import.js'
+import {createSheet} from './character-sheet.mjs'
 import {inspectButton,personaImages,previewPersona} from './persona-preview.js'
 import {setupPairing} from './pairing.js'
 import {savedLibrary} from './saved.js'
@@ -67,6 +71,7 @@ function editTime(){
 function setTime(t,custom){
  if(!t)return
  previous=null;$('undo').disabled=true
+ if($('shotSeeds').value.trim())$('shotSeeds').value=$('shotSeeds').value.split(',').slice(0,shotPlan(t).length).join(',')
  customDuration=custom;$('length').value=t;timing()
 }
 $('clock').onclick=$('custom').onclick=()=>{
@@ -209,7 +214,40 @@ function referenceDraft(){
  return assets.map(a=>({...a,timeline:a===source,start:a===source?(a.start??0):undefined}))
 }
 
+function missingNotice(){
+ return missingInputs.length?' Reattach '+missingInputs.map(x=>x.tag+' '+(x.name||x.kind)).join(', ')+' below.':''
+}
+function showMissingInputs(){
+ const box=$('missingInputs')
+ box.replaceChildren()
+ for(const ref of missingInputs){
+  const label=node('label','Reattach '+ref.tag+' · '+(ref.name||ref.kind))
+  const pick=node('input')
+  pick.type='file'
+  pick.accept=ref.kind==='video'?'video/mp4':ref.kind==='audio'?'audio/*':'image/png,image/jpeg,image/webp'
+  pick.onchange=()=>lock(async()=>{
+   const file=pick.files[0]
+   if(!file)return
+   if(!file.type.startsWith(ref.kind+'/'))throw Error('Choose the matching '+ref.kind+' file.')
+   const stored=await keepFile(file),url=URL.createObjectURL(stored)
+   try{
+    const a={...ref,file:stored,name:stored.name,url,role:ref.role||({image:'Character A',video:'Motion',audio:'Audio'})[ref.kind]}
+    if(ref.kind==='video')a.seconds=await duration(url)
+    const n=Number(ref.tag.match(/\d+$/)[0])
+    const at=assets.findIndex(x=>x.kind===a.kind&&Number(x.tag.match(/\d+$/)[0])>n)
+    assets.splice(at<0?assets.length:at,0,a)
+    missingInputs=missingInputs.filter(x=>x!==ref)
+    if($('reattachNotice'))$('reattachNotice').textContent=missingNotice()
+    flash('Restored '+ref.tag+'.')
+    renderAssets()
+   }catch(e){URL.revokeObjectURL(url);throw e}
+  })
+  label.append(pick)
+  box.append(label)
+ }
+}
 function renderAssets(){
+ showMissingInputs()
  sourceDisplay()
  $('refCount').textContent=assets.length+' added'
  $('assets').replaceChildren()
@@ -386,10 +424,52 @@ async function openPersonas(id){
  try{await library.open(id);tab('personas')}catch(e){flash(safe(e))}
 }
 $('showPersonas').onclick=()=>openPersonas()
+let makingSheet=false
+async function generateSheet({photos,...profile}){
+ if(makingSheet||busy)throw Error('Wait for the current operation to finish.')
+ const apiKey=account.value(),epoch=historyGeneration
+ if(!apiKey)throw Error('Enter your Sogni key in Settings and return to this editor.')
+ if(photos.reduce((sum,f)=>sum+f.size,0)>63*1024**2)throw Error('Choose smaller reference photos, up to 63 MB combined.')
+ const currentAccount=()=>historyGeneration===epoch&&account.value()===apiKey
+ makingSheet=true
+ try{
+  let blob
+  if(mobile){
+   Takechain.background?.(true,'Generating a character sheet')
+   blob=await createSheet(SogniClient,apiKey,profile,photos,currentAccount)
+  }else{
+   const data=new FormData()
+   data.append('profile',JSON.stringify(profile))
+   for(const photo of photos)data.append('photo',photo)
+   const response=await fetch('/sheet',{method:'POST',headers:{'x-takechain':'1','api-key':apiKey},body:data,redirect:'error',cache:'no-store'})
+   if(!response.ok)throw Error()
+   blob=await response.blob()
+  }
+  if(!currentAccount())return null
+  account.generation(apiKey)
+  // Decode and re-encode a still image before exposing it to preview or sync.
+  const image=await createImageBitmap(blob)
+  try{
+   if(!image.width||!image.height||image.width>3072||image.height>3072)throw Error()
+   const canvas=document.createElement('canvas')
+   canvas.width=image.width;canvas.height=image.height
+   canvas.getContext('2d').drawImage(image,0,0)
+   const data=await new Promise(ok=>canvas.toBlob(ok,'image/png'))
+   if(!data?.size||data.size>40*1024**2)throw Error()
+   return currentAccount()?new File([data],'character-sheet.png',{type:'image/png'}):null
+  }finally{image.close()}
+ }catch{
+  if(!currentAccount())return null
+  throw Error('Could not open a new sheet. Check your Sogni key, plan and History before retrying.')
+ }finally{
+  makingSheet=false
+  if(mobile)Takechain.background?.(false,'')
+ }
+}
 async function startLibrary(){
  try{
  library=await initPersonas({
-  flash,onClose:()=>tab('create'),
+  flash,generateSheet,onClose:()=>tab('create'),
   onUse:p=>{
    if(busy||!attach(p))return
    tab('create')
@@ -402,7 +482,11 @@ async function startLibrary(){
 }
 // Use copies for a queued job, so later library edits cannot alter it.
 function prepareCast(raw,continuity,files){
- const all=profiles(),shots=raw.map(s=>canonical(s,all)),identity=canonical(continuity,all)
+ // Other Sogni clients can use literal handles. Do not silently substitute a
+ // local persona with the same name when the user requeues an imported job.
+ const literal=sequence()?[]:literalTags
+ const all=profiles().filter(p=>attached.includes(p)||!literal.includes(personaTag(p)))
+ const shots=raw.map(s=>canonical(s,all)),identity=canonical(continuity,all)
  const used=mentions([identity,...shots].join('\n'))
  const selected=all.filter(p=>attached.includes(p)||used.includes(personaTag(p)))
  const implicit=selected.filter(p=>!attached.includes(p))
@@ -424,7 +508,7 @@ function prepareCast(raw,continuity,files){
   for(const file of pictures)files.push({kind:'image',file,name:file.name,tag:'@image'+(++im),persona:tag,role:'Character '+tag,sheet:file===p.sheet})
   if(sequence()&&p.voice&&!p.mute)files.push({kind:'audio',file:p.voice,name:p.voice.name,tag:'@audio'+(++au),seconds:p.voiceSeconds,persona:tag,role:'Voice for '+tag})
  }
- verify([identity,...shots].join('\n'),[...files,...selected.map(p=>({tag:personaTag(p)}))])
+ verify([identity,...shots].join('\n'),[...files,...selected.map(p=>({tag:personaTag(p)})),...literal.map(tag=>({tag}))])
  return {shots,identity,personas,personaText:lines.join('\n')}
 }
 function writerOpen(){
@@ -476,6 +560,7 @@ function describe(){
 function choose(m){
  if(!m)return
  previous=null;$('undo').disabled=true;$('writerStatus').textContent=''
+ $('options').closest('details').open=false
  $('mode').value=isSequence(m.id)?'sequence':'single'
  $('kind').value=m.mediaType
  if(sequence())$('model').value=m.id
@@ -534,6 +619,7 @@ $('mode').onchange=()=>{
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
  $('refHint').textContent=control()?'Add your MP4 with Videos. Select one image at most. Separate audio and keyframes are unavailable.':m==='sequence'?'Use one long MP4 for a timeline up to 10 minutes, or up to 3 clips totaling 15s. Up to 9 images, 3 audio clips and 12 files total.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
+ if(m==='single'&&isSequence($('pick').value))$('refHint').textContent='Single H3 render from History. Review frame count and tagged inputs in Advanced model options. Uploaded media fills empty input types.'
  $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
 let db
@@ -605,6 +691,12 @@ function draw(){
  if(!confirm('Remove this result and queue record from Takechain? Published gallery videos stay on the phone.'))return
  jobs.splice(jobs.indexOf(j),1);await store();location.reload()
  })))
+ if(!busy&&!serverBusy&&!mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
+  if(!confirm('Remove this job and its saved references from Docker? The finished export stays in the gallery folder.'))return
+  await server('remove/'+j.uid)
+  for(const e of $('output').children)if(e.dataset.uid===j.uid)e.remove()
+  displayed.delete(j.uid)
+ })))
  if(!busy&&!serverBusy&&j.state!=='Done')row.append(button('Remove',()=>lock(async()=>{
  if(mobile){jobs.splice(jobs.indexOf(j),1);await store()}else await server('remove/'+j.uid)
  })))
@@ -618,6 +710,13 @@ function draw(){
  $('statusLine').textContent=running||serverBusy?'●  Rendering · '+$('summary').textContent:''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
+}
+function draftSeeds(){
+ const text=$('shotSeeds').value.trim()
+ if(!text)return
+ const values=text.split(',').map(v=>v.trim()?Number(v):null)
+ if(values.length>count()||values.some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0)))throw Error('Use one whole seed per shot, separated by commas. Leave a slot blank for a fresh seed.')
+ return values
 }
 async function enqueue(){
  const mode=$('mode').value,n=Number($('copies').value)
@@ -639,6 +738,21 @@ async function enqueue(){
  media=m.mediaType;model=m.id;params=JSON.parse($('options').value)
  if(!params||typeof params!=='object'||Array.isArray(params))throw Error('Enter a JSON object')
  if(m.tags?.includes('premium')&&!confirm('Paid model · '+m.name+' × '+n+'. Running this job can spend Premium Spark at Sogni rates. Add this paid job to the queue?'))return false
+ if(isSequence(model)){
+  // An imported H3 job is one SDK request. Preserve its full prompt, frame
+  // count and explicit bindings, including any positions awaiting repair.
+  for(const kind of ['image','video','audio']){
+   const key=kind==='image'?'referenceImage':kind==='video'?'referenceVideo':'referenceAudio'
+   const extra=kind==='image'?'contextImages':key+'s'
+   const files=refs.filter(r=>r.kind===kind)
+   if(files.length&&!params[key]&&!params[extra]){
+    params[key]=files[0].tag
+    if(files.length>1)params[extra]=files.slice(1).map(a=>a.tag)
+   }
+  }
+  if(!isControl(model)&&!params.referenceImage&&!params.contextImages?.length&&!params.referenceVideo)
+   throw Error('Reattach the original photos or video for this H3 render.')
+ }
  if(isEdit(model)){
  const pictures=refs.filter(r=>r.kind==='image')
  if(pictures.length>3)throw Error('Qwen Image Edit supports up to three photos. Tap a character portrait to select fewer views.')
@@ -657,7 +771,7 @@ async function enqueue(){
  if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
  for(let i=0;i<n;i++){
- const j={mode,model,media,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={mode,model,media,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
@@ -677,6 +791,7 @@ let running=false
 $('add').onclick=()=>lock(enqueue)
 $('pause').onclick=()=>{if(mobile)paused=true;else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
 async function batch(){
+ if(makingSheet)return flash('Finish generating the character sheet first.')
  const apiKey=key()
  if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
  if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Check Sogni first. An interrupted render may have finished remotely. Retry missing work?'))return
@@ -755,11 +870,13 @@ const icons={
  pen:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
  clock:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2'
 }
+let restoring,missingInputs=[],literalTags=[]
 let timer,remote=[],historyKey='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
 const historyUrls=new Map()
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
 function tab(name){
+ if(name!=='history')restoring?.abort()
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
   if(from&&from!=='settings')previousTab=from
@@ -793,21 +910,21 @@ function modelFields(){
 const cloudOptions={generate_image:['krea-2-turbo','z-turbo','ming-image-design','flux-3-klein','qwen-2512','gpt-image-2','seedream-5-5'],generate_video:['ltx25','ltx23','wan22','minimax-h3-t2v','minimax-h3-fasth3-t2v-turbo','minimax-h3-r2v-turbo','seedance2','seedance2-5','happywan','wan3.0-video']}
 function cloudFields(){
  let p;try{p=JSON.parse($('plan').value)}catch{return}
- const step=p?.input?.steps?.[0],args=step?.arguments
+ const {step,args,key}=workflowTarget(p)
  $('cloudFields').hidden=!args
  const options=cloudOptions[step?.toolName]||[]
  const m=args?.model||''
  $('cloudModel').replaceChildren(new Option('Workflow default',''),...[...new Set([...options,...(m?[m]:[])])].map(x=>new Option(x,x)))
  $('cloudModel').value=m
  $('cloudModel').disabled=!options.length&&!m
- $('brief').value=args?.prompt||''
+ $('brief').value=args?.[key]||''
  $('advancedPlan').open=!options.length||!!p.workflowId||p.input?.steps?.length>1
 }
 function editPlan(){
  try{
- const p=JSON.parse($('plan').value),a=p.input.steps[0].arguments
+ const p=JSON.parse($('plan').value),{args:a,key}=workflowTarget(p)
  if($('cloudModel').value)a.model=$('cloudModel').value;else delete a.model
- if($('brief').value)a.prompt=$('brief').value;else delete a.prompt
+ a[key]=$('brief').value
  $('plan').value=JSON.stringify(p,null,2)
  }catch{flash('Correct the workflow JSON first.')}
 }
@@ -843,6 +960,7 @@ function applySavedPrompt(p,append){
   if((!sequence()||changeLook||fields.some(f=>f.value.trim()))&&
    !confirm((sequence()?'Replace the current sequence':'Switch to H3 Reference and replace the current draft')+' with the saved shots, timing and continuity notes'+(withStyle?' and style':'')+'? Attached references stay in place.'))return false
   if(!sequence())choose(model)
+  $('shotSeeds').value=''
   fields.slice(1).forEach((field,i)=>field.value=p.shots[i]||'')
   $('identity').value=p.identity||''
   current=0
@@ -851,7 +969,7 @@ function applySavedPrompt(p,append){
   if(workflow){
    let plan
    try{plan=JSON.parse($('plan').value)}catch{}
-   if(!plan?.input?.steps?.[0]?.arguments)throw Error('Select a workflow with editable instructions first.')
+   if(!workflowTarget(plan).args)throw Error('Select a workflow with editable instructions first.')
   }
   if(!append&&(target.value.trim()||changeLook)&&
    !confirm('Replace the current prompt'+(withStyle?' and style':'')+'? Other shots and references will stay in place.'))return false
@@ -871,10 +989,10 @@ async function saveHistoryPrompt(j){
  if(busy)return flash('Wait for the current operation to finish.')
  const epoch=historyGeneration
  try{
-  const job=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))||await remoteSettings(j):j
+  const job=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))||await remoteSettings(j,undefined,false):j
   if(epoch!==historyGeneration||busy)return
   const cloud=job.mode==='workflow'
-  const shots=cloud?[job.params?.input?.steps?.[0]?.arguments?.prompt]:job.shots
+  const shots=cloud?[workflowText(job.params)]:job.shots
   if(!shots?.some(s=>typeof s==='string'&&s.trim()))return flash('No prompt text is available for this generation.')
   const p={media:cloud?'workflow':job.media||catalog.find(m=>m.id===job.model)?.mediaType||'text',
    shots:[...shots],style:job.visualStyle}
@@ -895,6 +1013,7 @@ function installUI(){
  account=setupAccount(()=>{
   backup?.updateControls()
   historyGeneration++
+  restoring?.abort()
   historySync?.abort()
   historySync=null
   remote=[]
@@ -951,19 +1070,19 @@ function accountClient(){
  return historyClient
 }
 function projectRecord(x){
- const media=catalog.find(m=>m.id===x.modelId)?.mediaType
+ const media=catalog.find(m=>m.id===x.modelId)?.mediaType||x.model?.mediaType||x.mediaType
  const count=x.renderCount||x.jobs?.length||1
  const desc=count+(count===1?' render':' renders')+' · '+(x.appSource||'Sogni')+(x.renderCount?' · Saved record':'')
- return {uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media,state:x.status||'Completed',shots:[desc],mode:'single',refs:[]}
+ return {record:x,uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media,state:x.status||'Completed',shots:[desc],mode:'single',refs:[]}
 }
 function workflowRecord(x){
- const plan=x.input?.steps?x.input:x.plan?.steps?x.plan:null
+ const params=workflowPlan(x),plan=params?.input
  const seconds=Number(x.createTime)
  const finished=seconds>0?(seconds<1e11?seconds*1000:seconds):Date.parse(x.createdAt)||0
  const kinds=(x.artifacts||[]).map(a=>a.mediaType||a.mimeType?.split('/')[0]||a.type)
  const lastTool=plan?.steps?.at(-1)?.toolName||''
  const media=kinds.find(m=>['image','video'].includes(m))||(/video/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
- return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',media,artifacts:x.artifacts||[]}
+ return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[workflowText(params)||x.workflowId],finished,refs:[],params,mode:'workflow',media,artifacts:x.artifacts||[]}
 }
 function mergeAccount(rows){
  const map=new Map(remote.map(j=>[j.uid,j]))
@@ -974,11 +1093,11 @@ function mergeAccount(rows){
 async function loadProjects(epoch){
  const client=await accountClient()
  if(epoch!==historyGeneration)return
- const recent=await client.projects.listRecent({since:Date.now()-7*86400000,limit:100})
+ const {recent,address}=await recentRecords(client,api,account.value(),historySync?.signal)
  if(epoch!==historyGeneration)return
  let saved=[],warning=''
  try{
-  const index=await projectIndex(client.account.currentAccount.walletAddress)
+  const index=await projectIndex(address)
   saved=await index.list()
   if(epoch!==historyGeneration)return
   if(recent.length)await index.remember(recent)
@@ -1040,63 +1159,91 @@ async function findById(){
  const c=await accountClient(),x=await c.projects.getStatus(id)
  if(epoch!==historyGeneration)return
  const item={id,modelId:x.model?.id,modelName:x.model?.name,status:x.status,jobs:x.completedWorkerJobs,finishedAt:x.endTime}
- const rec=projectRecord(item)
+ const rec={...projectRecord(item),statusRecord:x}
  if(item.jobs?.length)projectIndex(c.account?.currentAccount?.walletAddress).then(index=>index.remember([item])).catch(()=>{})
  selectMedia('all')
  remote=[rec,...remote.filter(v=>v.uid!==rec.uid)];$('scope').value='remote';$('query').value=id;$('historyState').textContent='Showing the matching project.';historyView()
  }catch(e){flash(safe(e))}
 }
-async function remoteSettings(j){
+async function remoteSettings(j,signal,withReferences=true){
  const c=await accountClient()
  if(j.mode==='workflow'){
- const w=workflowRecord(await c.workflows.get(j.id))
- if(!w.params)throw Error('Sogni did not return a reusable plan for this workflow.')
- return w
+  let live
+  try{live=workflowRecord(await c.workflows.get(j.id))}catch{}
+  if(live?.params){
+   live.params.mediaReferences??=j.params?.mediaReferences
+   return live
+  }
+  if(j.params)return j
+  throw Error('Sogni did not return a reusable plan for this workflow.')
  }
- const x=await c.projects.getStatus(j.id)
- const m=x.model?.id||j.model
- const p=x.params||x.parameters||x.settings||x.request?.params||x
- const params={}
- for(const k of ['width','height','steps','guidance','seed','frames','fps','duration','scheduler','sampler','negativePrompt','strength','sizePreset','network'])if(['number','string','boolean'].includes(typeof p[k]))params[k]=p[k]
- const seed=x.completedWorkerJobs?.[0]?.seedUsed
- if(!('seed' in params)&&seed>=0)params.seed=seed
- const prompt=p.positivePrompt||p.prompt||x.positivePrompt||x.prompt
- return {...j,model:m,shots:[typeof prompt==='string'?prompt:''],params}
+ return importProject({client:c,j,signal,withReferences,
+  getArchivedResult:jobId=>getArchivedResult(j.id,jobId,signal,c.account?.currentAccount?.walletAddress)})
 }
-async function reuse(j){
+async function restoredJob(j,signal){
+ const local=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id)):j
+ if(!local)return remoteSettings(j,signal)
+ const item=await originalFiles(local,mobile,signal)
+ // An older Docker export may have dropped all the originals. Try the
+ // exact project before falling back to a current copy of the persona.
+ const id=item.projectIds?.[0]
+ if(id&&account.value()&&item.refs.some(a=>!a.file&&!a.timeline)){
+  const summary=remote.find(x=>x.origin==='remote'&&x.id===id)||{id,model:item.model,media:item.media}
+  try{
+   const recovered=await remoteSettings(summary,signal)
+   for(const kind of ['image','video','audio']){
+    const expected=item.refs.filter(a=>a.kind===kind)
+    const returned=recovered.refs.filter(a=>a.kind===kind)
+    if(expected.length!==returned.length||recovered.missing?.some(a=>a.kind===kind))continue
+    expected.forEach((a,i)=>{
+     if(!a.file&&!a.timeline&&returned[i].file)a.file=new File([returned[i].file],a.name||a.tag,{type:returned[i].file.type})
+    })
+   }
+  }catch{signal.throwIfAborted()}
+ }
+ return item
+}
+async function reuse(j,trigger){
  if(busy)return flash('Wait for the current operation to finish before replacing the draft.')
- const epoch=historyGeneration
+ restoring?.abort()
+ const request=restoring=new AbortController(),epoch=historyGeneration
+ if(trigger){trigger.disabled=true;trigger.textContent='Restoring…'}
  try{
- let item=j
- if(j.origin){
- const local=jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))
- item=local||await remoteSettings(j)
- }
- if(epoch!==historyGeneration||busy)return
+ const item=await restoredJob(j,request.signal)
+ if(epoch!==historyGeneration||busy||request.signal.aborted)return
  const m=item.mode||'sequence'
- if(m==='single'&&!catalog.some(x=>x.id===item.model))throw Error('This model is missing from the catalog. Refresh the catalog and try again.')
- if(m==='sequence'&&![...$('model').options].some(o=>o.value===item.model))throw Error('This sequence model is unavailable.')
+ const {people,assets:files,warnings,missing}=splitReferences(item,library?.list()||[])
+ let model=catalog.find(x=>x.id===item.model)
+ if(m==='single'&&!model){
+  model=catalog.find(x=>x.name===item.modelName||x.name===item.model)
+  if(!model){
+   const type=item.media==='video'?'video':'image'
+   model=catalog.find(x=>x.id===(type==='image'?files.length?'qwen_image_edit_2511_fp8':'z_image_turbo_bf16':'minimax-h3-fastvideo-omni-int8_t2v_turbo'))||
+         catalog.find(x=>x.mediaType===type&&!isSequence(x.id))
+   if(!model)throw Error('Refresh the model catalog and try again.')
+   warnings.push('Original model '+(item.model||'ID')+' unavailable. Review the selected '+model.name+' before running.')
+  }
+ }
+ if(m==='sequence'){
+  if(![...$('model').options].some(o=>o.value===item.model))throw Error('This sequence model is unavailable.')
+  sequencePlan(item)
+ }
  if(m==='workflow'&&!item.params)throw Error('No workflow plan was retained.')
- if((fields.some(f=>f.value.trim())||assets.length||$('brief').value.trim())&&!confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
+ if(m==='single'&&!item.shots[0]&&!files.length&&!item.personas?.length&&!Object.keys(item.params||{}).length){
+  throw Error('No reusable settings returned. Try the original file under Recover settings from a saved file.')
+ }
+ if((fields.some(f=>f.value.trim())||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
+ !confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
  for(const a of assets)URL.revokeObjectURL(a.url)
- attached.splice(0);assets.splice(0);ids={image:0,video:0,audio:0}
- const missing=[]
- for(const p of item.personas||[]){
- const refs=(item.refs||[]).filter(a=>a.persona===personaTag(p))
- const voice=refs.find(a=>a.kind==='audio')
- if(refs.some(a=>a.kind==='image'&&a.file)){
- attached.push({...p,skip:[],photos:refs.filter(a=>a.kind==='image'&&!a.sheet).map(a=>a.file),sheet:refs.find(a=>a.sheet)?.file,voice:voice?.file,voiceSeconds:voice?.seconds})
- }else{
- const found=library?.list().find(a=>a.id===p.id&&a.handle===p.handle)
- if(found)attached.push({...found,skip:p.skip,mute:p.mute})
- else missing.push(personaTag(p))
+ attached.splice(0,attached.length,...people);assets.splice(0);ids={image:0,video:0,audio:0}
+ missingInputs=missing
+ literalTags=item.literalTags||((item.origin==='remote'||item.fromFile)?mentions(item.shots[0]||'').filter(t=>!/^@(image|video|audio)\d+$/i.test(t)):[])
+ for(const a of [...files,...missing]){
+  if(a.file)assets.push({...a,url:URL.createObjectURL(a.file)})
+  ids[a.kind]=Math.max(ids[a.kind],Number(a.tag.match(/\d+$/)?.[0]||0))
  }
- }
- for(const a of item.refs||[]){
- if(a.persona)continue
- if(!a.file){missing.push(a.tag+' '+a.name);continue}
- assets.push({...a,url:URL.createObjectURL(a.file)});ids[a.kind]=Math.max(ids[a.kind],Number(a.tag.match(/\d+$/)?.[0]||0))
- }
+ $('assetmsg').textContent='';$('brief').value=''
+ $('shotSeeds').value=m==='sequence'?(item.seeds||[]).join(', '):''
  $('mode').value=m;current=0;$('length').value=m==='sequence'?(item.duration??item.shots.length*15):30;customDuration=![15,30,60,120].includes(+$('length').value)
  $('shape').selectedIndex=item.square?2:item.portrait?1:0;
  $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('vision').checked=false;$('videoVision').checked=false;$('writerStatus').textContent=''
@@ -1112,8 +1259,11 @@ async function reuse(j){
  previous=null;$('undo').disabled=true;active=fields[1]
  if(m==='sequence'){$('kind').value='video';$('model').value=item.model}
  if(m==='single'){
- $('find').value='';$('kind').value=catalog.find(x=>x.id===item.model).mediaType;populate();$('pick').value=item.model;describe()
- if(item.params)$('options').value=JSON.stringify(item.params,null,2)
+ $('find').value='';$('kind').value=model.mediaType;populate();$('pick').value=model.id;describe()
+ const params={...item.params}
+ if(Number.isSafeInteger(item.seeds?.[0]))params.seed=item.seeds[0]
+ $('options').closest('details').open=!!(item.origin||item.fromFile)&&Object.keys(params).length>0
+ $('options').value=JSON.stringify(params,null,2)
  modelFields()
  }
  if(m==='workflow'){
@@ -1122,7 +1272,28 @@ async function reuse(j){
  loadBrowser();$('tool').value=tool||'';$('plan').value=JSON.stringify(item.params,null,2);$('explain').textContent='Review the restored workflow before submitting.';cloudFields()
  }
  $('mode').onchange();renderAssets();note('');tab('create')
- $('notice').textContent='Settings restored as a draft.'+(missing.length?' Reattach '+missing.join(', ')+'.':'')+(item.origin?' Only available account fields were restored. Check the prompt, references and model inputs.':'')+' Nothing has been submitted.'
+
+ if(m==='workflow'&&item.params?.mediaReferences)warnings.push('Check hosted reference links before running.')
+ const pending=node('span',missingNotice())
+ pending.id='reattachNotice'
+ $('notice').replaceChildren(['Settings restored as a draft.',...new Set(warnings)].join(' '),pending,' Nothing has been submitted.')
+ }catch(e){if(!request.signal.aborted)flash(safe(e))}
+ finally{
+  if(trigger){trigger.disabled=false;trigger.textContent='Reuse settings'}
+  if(restoring===request)restoring=null
+ }
+}
+$('importResult').onchange=async event=>{
+ const file=event.target.files[0]
+ event.target.value=''
+ if(!file)return
+ const epoch=historyGeneration
+ try{
+  const item=await importFile(file)
+  if(epoch!==historyGeneration)return
+  item.fromFile=true
+  item.warnings.unshift('Read locally from the original file.')
+  await reuse(item)
  }catch(e){flash(safe(e))}
 }
 function completedSnapshot(){return jobs.filter(j=>j.state==='Done').map(j=>j.uid).join(',')}
@@ -1178,7 +1349,7 @@ function historyView(){
  }
  if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni. The file may have expired.'))
  }catch(e){body.append(node('p',safe(e)))}
- }),button('Reuse settings',()=>reuse(j),'primary'))
+ }),button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
  const saveActions=node('div','','savedHistory')
  saveActions.append(button('Save prompt',()=>saveHistoryPrompt(j),'link'))
  if(j.visualStyle?.direction)saveActions.append(button('Save style',()=>saved.saveStyle(j.visualStyle),'link'))

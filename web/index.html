@@ -28,7 +28,7 @@
 <details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
-<div id=cast></div><div id=castFiles></div>
+<div id=missingInputs></div><div id=cast></div><div id=castFiles></div>
 <div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small id=refHint></small></div>
 <section id=controlGuide hidden>
 <h3>Follow the source video</h3>
@@ -88,6 +88,7 @@
 <p>Sogni Intelligence receives your prompts, style direction, reference roles and character details. Photos and sampled frames are optional. Review the draft before queuing.</p><div class=row><button id=ai>Improve with AI</button><button id=undo disabled>Undo</button></div><p id=writerStatus role=status></p>
 </details>
 <div id=sequenceOptions>
+<details><summary>Shot seeds</summary><label for=shotSeeds>Seeds in shot order</label><input id=shotSeeds autocomplete=off placeholder="Random by default"><small>Separate seeds with commas. Clear them for a fresh take.</small></details>
 <label class=spread>Match the previous closing frame<input type=checkbox id=pin checked></label>
 <label for=shape>Format</label><select id=shape><option>Landscape · 16:9</option><option>Portrait · 9:16</option><option>Square · 1:1</option></select>
 <label for=identity>Continuity notes</label><textarea id=identity rows=2 placeholder="Keep the same wardrobe and lighting"></textarea>
@@ -108,6 +109,7 @@
 <button id=sync>Refresh history</button><small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>
 <small>Up to 100 renders from the last 7 days, plus previously synced project details and account workflows. Sogni media can expire after about 2 days. Local results stay until removed.</small>
 <details><summary>Find by Sogni project ID</summary><div class=row><input id=lookup placeholder="Project ID"><button id=look style="width:auto">Find</button></div></details>
+<details><summary>Recover settings from a saved file</summary><p>Choose the original Sogni image or video. Takechain reads its embedded settings locally. A re-exported file may have lost this information.</p><input id=importResult type=file accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime"></details>
 <div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
 <div id=historyList></div></section>
 <section id=gallery hidden><h1 class=pageTitle>Gallery</h1>

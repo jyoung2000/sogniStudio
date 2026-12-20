@@ -144,13 +144,23 @@ public class Main extends Activity {
      String path=u.getPath().substring(1);
      if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
      boolean thumbnail=trustedDocument&&path.matches("archive-thumb/[0-9a-f]{32}");
-     String mime=thumbnail?"image/jpeg":assetMime(path);
+     boolean result=trustedDocument&&path.matches("archive-result/[0-9a-f]{64}");
+     String mime=thumbnail?"image/jpeg":result?"application/octet-stream":assetMime(path);
      if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      java.util.Map<String,String> headers=new java.util.HashMap<>();
      headers.put("Content-Security-Policy",POLICY);
      headers.put("X-Content-Type-Options","nosniff");
      headers.put("Referrer-Policy","no-referrer");
      headers.put("Cache-Control","no-store");
+     if(result){
+      boolean local=false;
+      for(java.util.Map.Entry<String,String> e:r.getRequestHeaders().entrySet())
+       if("X-Takechain".equalsIgnoreCase(e.getKey())&&"1".equals(e.getValue()))local=true;
+      if(!local)return denied();
+      ArchiveStore.Result saved=ArchiveStore.result(getApplicationContext(),path.substring("archive-result/".length()));
+      headers.put("Content-Length",Long.toString(saved.size));
+      return new WebResourceResponse(saved.mime,null,200,"OK",headers,saved.stream);
+     }
      if(thumbnail){
       InputStream preview=ArchiveStore.thumbnail(getApplicationContext(),path.substring("archive-thumb/".length()));
       return new WebResourceResponse("image/jpeg",null,200,"OK",headers,preview);
@@ -337,7 +347,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.11 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.12 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

@@ -243,11 +243,14 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut){
  }
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
  if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
+ if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
  const project=await client.projects.create(p)
  j.projectId=project.id;await checkpoint()
  await project.waitForCompletion()
- const blob=await project.jobs[0].getResultData()
+ const job=project.jobs[0]
+ const blob=await job.getResultData()
+ if(Number.isSafeInteger(job.seed)&&job.seed>=0)(j.seeds??=[])[i]=job.seed
  if(!blob?.size)throw Error('Empty result')
  return blob
 }

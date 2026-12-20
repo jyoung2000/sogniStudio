@@ -124,7 +124,7 @@ async function download(url, target, expected, cancel, request) {
 async function readAPI(endpoint, key, signal) {
   const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.11'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.12'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -448,7 +448,21 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
     start(key)
     return status()
   }
-  return {action, status, exportLocal}
+  // Each render has its own index entry, even when deduplication linked it
+  // to a different render's bytes. Never guess from the project ID alone.
+  function result(source) {
+    if (unusable || !/^[0-9a-f]{64}$/.test(source)) return
+    const name=index.ids[source]
+    if (typeof name!=='string' || !allowedFile.test(name)) return
+    const record=index.files[name]
+    if (!record || record.size<=0 || record.size>96*1024**2) return
+    try {
+      if (!fs.lstatSync(folder).isDirectory()) return
+      const stat=fs.lstatSync(disk(name))
+      if (stat.isFile() && stat.size===record.size && stat.mtimeMs===record.mtimeMs) return name
+    } catch {} // A gallery file can be removed outside the app.
+  }
+  return {action, status, exportLocal, result}
 }
 
 module.exports={createArchive, publicIP, mimeTypes}

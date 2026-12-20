@@ -16,11 +16,15 @@ trap 'kill "$pid" || true' EXIT
 python -u tests/recovery.py
 python -u tests/batch.py
 python -u tests/history.py
+python -u tests/restore-external.py
 python -u tests/settings.py
 python -u tests/docker-account.py
 python -u tests/backup.py
 python -u tests/studio.py
 python -u tests/persona-preview.py
+python -u tests/character-sheet.py
+python -u tests/sheet-request.py
+python -u tests/reuse.py
 python -u tests/styles.py
 python -u tests/styles-named.py
 python -u tests/saved-store.py
@@ -29,7 +33,7 @@ python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
-node --test tests/sync-server.cjs tests/library-codec.mjs
+node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/archived-result.mjs tests/docker-inputs.cjs
 python -u tests/sync-cross.py
 python -u tests/sourcecuts.py
 python -u tests/pair-ui.py

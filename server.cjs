@@ -14,6 +14,14 @@ function persist(){write(db,JSON.stringify(jobs))}
 for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){j.state='Interrupted';message='Check Sogni before resuming interrupted work.'}
 function locationOf(j){return dir+'/'+j.uid}
 function status(){return {running,message,jobs:jobs.map(j=>({...j,params:j.params}))}}
+// Keep the original input files in place for History. The gallery contains
+// exported results only. Never copy a large source timeline on completion.
+function finishFiles(j){
+ const root=locationOf(j)
+ if(!j.refs.length)return fs.rmSync(root,{recursive:true,force:true})
+ const keep=new Set(j.refs.map((_,i)=>'asset'+i))
+ for(const name of fs.readdirSync(root))if(!keep.has(name))fs.rmSync(path.join(root,name),{force:true})
+}
 // A long video streams directly to disk, separate from the small FormData
 // fields. It is only moved into a job after the job passes validation.
 const {pipeline}=require('node:stream/promises')
@@ -88,7 +96,9 @@ async function processQueue(apiKey){
  },sync,apiKey,cutVideo)
  const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
  write(root+'/'+i+'.'+ext,Buffer.from(await blob.arrayBuffer()))
- j.ext=ext;j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;persist()
+ if(work.projectId)(j.projectIds??=[]).push(work.projectId)
+ if(work.seeds)j.seeds=work.seeds
+ j.ext=ext;j.completed++;j.projectId=null;persist()
  }
  if(j.completed<j.shots.length){j.state='Paused';break}
  j.state='Exporting';message='Saving job '+j.id;persist()
@@ -102,7 +112,7 @@ async function processQueue(apiKey){
   else if(!fs.existsSync(target))fs.renameSync(source,target)
  }
  j.output=dest;j.finished=Date.now();j.state='Done';persist()
- fs.rmSync(root,{recursive:true,force:true})
+ finishFiles(j)
  }
  message=paused?'Paused after shot':'Batch complete · saved in gallery'
  }catch(e){
@@ -113,7 +123,7 @@ async function processQueue(apiKey){
 async function upload(req){
  const form=await new Request('http://localhost',{method:'POST',headers:{'content-type':req.headers['content-type']},body:req,duplex:'half'}).formData()
  const j=JSON.parse(form.get('job'))
- if(!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!Array.isArray(j.shots)||!j.shots.length||!Array.isArray(j.refs))throw Error('Invalid job')
+ if(typeof j.uid!=='string'||!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!Array.isArray(j.shots)||!j.shots.length||!Array.isArray(j.refs))throw Error('Invalid job')
  if(j.mode==='sequence')sourceWindow(j,0)
  if(j.refs.some(a=>a.timeline&&(a.kind!=='video'||j.mode!=='sequence')))throw Error('Invalid source timeline.')
  if(jobs.some(x=>x.uid===j.uid))return
@@ -121,21 +131,46 @@ async function upload(req){
  fs.mkdirSync(root)
  try{
   for(const [i,a] of j.refs.entries()){
-   if(a.timeline)fs.renameSync(staging+'/'+j.uid,root+'/asset'+i)
-   else write(root+'/asset'+i,Buffer.from(await form.get('asset'+i).arrayBuffer()))
+   if(a.timeline){
+    fs.renameSync(staging+'/'+j.uid,root+'/asset'+i)
+    a.mimeType='video/mp4'
+   }else{
+    const input=form.get('asset'+i)
+    if(!(input instanceof Blob)||!input.size)throw Error('Missing input '+(i+1))
+    write(root+'/asset'+i,Buffer.from(await input.arrayBuffer()))
+    a.mimeType=input.type
+   }
   }
   if(running)throw Error('Queue is running')
  }catch(e){fs.rmSync(root,{recursive:true,force:true});throw e}
- jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null})
+ jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null,projectIds:[]})
  persist();message='Queue saved'
 }
 const types={...mimeTypes,css:'text/css',mjs:'application/javascript',html:'text/html',js:'application/javascript',wasm:'application/wasm',json:'application/json',mp3:'audio/mpeg',wav:'audio/wav'}
-function file(req,res,p){
+function inputFile(req,res,p){
+ const match=p.match(/^\/input\/([a-f0-9-]{36})\/(0|[1-9]\d{0,8})$/)
+ const job=match&&jobs.find(j=>j.uid===match[1])
+ const ref=job?.refs?.[match[2]]
+ if(ref){
+  const root=locationOf(job),input=root+'/asset'+match[2]
+  // No caller-supplied path or filename is used. Reject symlinks in the volume.
+  if(fs.lstatSync(root,{throwIfNoEntry:false})?.isDirectory()&&fs.lstatSync(input,{throwIfNoEntry:false})?.isFile()){
+   const allowed=/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|quicktime)|audio\/[a-z0-9.+-]+)$/
+   const inferred=types[path.extname(String(ref.name||'')).slice(1).toLowerCase()]
+   const type=[ref.mimeType,inferred].find(t=>typeof t==='string'&&allowed.test(t))||'application/octet-stream'
+   res.setHeader('Content-Disposition','attachment')
+   return file(req,res,input,type)
+  }
+ }
+ res.writeHead(404,{'Content-Type':'application/json'})
+ res.end('{"error":"Reference unavailable."}')
+}
+function file(req,res,p,type=types[p.split('.').pop()]||'application/octet-stream'){
  const size=fs.statSync(p).size
  const range=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/)
  const start=range?+range[1]:0,end=range?.[2]?Math.min(size-1,+range[2]):size-1
  if(start>end){res.writeHead(416);return res.end()}
- res.writeHead(range?206:200,{'Content-Type':types[p.split('.').pop()]||'application/octet-stream','Accept-Ranges':'bytes','Content-Length':end-start+1,...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{})})
+ res.writeHead(range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1,...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{})})
  fs.createReadStream(p,{start,end}).on('error',()=>res.destroy()).pipe(res)
 }
 http.createServer(async(req,res)=>{
@@ -148,6 +183,14 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|mjs|css|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
+ if(p==='/sheet'&&req.method==='POST')return await require('./sheet-server.cjs').serveSheet(req,res,k,SogniClient)
+ const output=req.method==='GET'&&p.match(/^\/archive-result\/([0-9a-f]{64})$/)
+ if(output){
+  const name=archive.result(output[1])
+  if(!name){res.writeHead(404);return res.end()}
+  return file(req,res,dir+'/gallery/'+name)
+ }
  if(p.startsWith('/library/'))return syncHub.handle(req,res)
  const backup=p.match(/^\/archive\/(enable|resume|disable|sync|status)$/)
  if(backup){
@@ -166,7 +209,7 @@ http.createServer(async(req,res)=>{
  const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
  if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.11'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.12'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }
  if(p==='/status'&&req.method==='GET'){}
@@ -177,7 +220,7 @@ http.createServer(async(req,res)=>{
  else if(p==='/add')await upload(req)
  else if(p==='/run'&&k){processQueue(k)}
  else if(p.startsWith('/remove/')){
- const j=jobs.find(x=>x.uid===p.slice(8));if(!j||j.state==='Done')throw Error('Job not found')
+ const j=jobs.find(x=>x.uid===p.slice(8));if(!j)throw Error('Job not found')
  jobs=jobs.filter(x=>x!==j);persist();fs.rmSync(locationOf(j),{recursive:true,force:true})
  }else throw Error('Invalid action')
  res.setHeader('Content-Type','application/json');res.end(JSON.stringify(status()))

@@ -56,4 +56,23 @@
 #personas .pp-review:not(:empty){margin-top:15px}
 #personas .pp-review .pp-line{margin:8px 0 0}
 #personas #personaSaveUse{flex:0 0 58%}
+#personas #personaSheetBuilder summary{color:#ffd1b6}
+#personas .pp-sheet-builder{border-bottom:1px solid var(--edge);padding:7px 0 14px;margin-bottom:10px}
+#personas .pp-sheet-builder>h3{color:#d9caff}
+#personas #sheetSources{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:9px;padding:3px}
+#personas #sheetSources:empty,#personas #sheetStatus:empty,#personas #sheetCandidate:empty{display:none}
+#personas #sheetSources label{position:relative;margin:0;cursor:pointer}
+#personas #sheetSources img{object-fit:cover;aspect-ratio:1;border-radius:11px}
+#personas #sheetSources label:has(:checked){outline:2px solid var(--accent);border-radius:11px}
+#personas #sheetSources label:has(:disabled:not(:checked)){opacity:.65}
+#personas #sheetSources input{position:absolute;accent-color:var(--accent);right:4px;bottom:4px;margin:0;filter:drop-shadow(0 1px 3px #0008)}
+#personas #sheetGenerate{display:block;margin-top:13px;width:100%;background:#393149;color:#e5d9ff;min-height:44px}
+#personas #sheetStatus{color:#ffc49e}
+#personas #sheetCandidate{margin:14px 0 0;background:#121319;border:1px solid #514466;border-radius:14px;padding:10px;scroll-margin-bottom:110px}
+#personas #sheetCandidate h3{margin:0 0 10px}
+#personas #sheetCandidate .pp-line{margin:10px 0 0}
+#personas #sheetCandidate button{font-size:13px;padding:12px 4px}
+#personas #sheetCandidate .inspectPhoto{padding:0}
+#personas #sheetCandidate #sheetUse{flex:0 0 55%}
+#personas #sheetCandidate small+small{color:var(--accent)}
 @media(max-width:355px){#personas .pp-pick{padding:10px;font-size:12px}#personas .pp-hero h2{font-size:18px}}

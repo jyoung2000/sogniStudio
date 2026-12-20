@@ -1,6 +1,6 @@
 import {inspectButton,previewPersona} from './persona-preview.js'
 // Profiles belong to the current browser/WebView. They never touch the queue
-// database or Sogni until the user attaches a profile or asks for a rewrite.
+// database or Sogni until the user attaches a profile or requests AI assistance.
 const DB = 'TakechainPersonas'
 const byId = id => document.getElementById(id)
 const localMessage = 'Saved on this device in this app or browser. Shared across keys. Pair Android and Docker in Settings to sync profiles and media.'
@@ -116,9 +116,9 @@ async function prepareVoice(file) {
   return {voice:new File([buf],'voice.wav',{type:'audio/wav'}),voiceSeconds:frames/sound.sampleRate}
 }
 
-export async function initPersonas({onUse,onClose,enhance,flash}) {
+export async function initPersonas({onUse,onClose,enhance,generateSheet,flash}) {
   const root=byId('personas'),db=await openLibrary()
-  let records=await readAll(db),draft=null,dirty=false,working=false
+  let records=await readAll(db),draft=null,dirty=false,working=false,pendingSheet=null
   const urls=new Set()
   const error=e=>flash(e.message||'Could not update persona.')
   function release(container){
@@ -152,8 +152,8 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
   }
   function leave(){
     if(working)return flash('Wait for the current edit to finish.')
-    if(dirty&&!confirm('Discard unsaved persona changes?'))return
-    draft=null;dirty=false
+    if((dirty||pendingSheet)&&!confirm('Discard unsaved persona changes?'))return
+    draft=null;dirty=false;pendingSheet=null
     if(records.length)library()
     else{release(root);onClose()}
   }
@@ -227,7 +227,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     }),'pp-delete','personaDelete')),el('small',localMessage))
   }
   function editor(p){
-    draft=p;dirty=false
+    draft=p;dirty=false;pendingSheet=null
     const editing=!!p.revision
     reset(editing?'Edit persona':'New persona',leave)
     const form=el('fieldset'),refs=el('div'),sheet=el('div'),voice=el('div')
@@ -238,6 +238,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     function changed(){
       dirty=true
       if(review.children.length)review.replaceChildren()
+      if(pendingSheet)compareInputs()
     }
     function field(group,k,label,placeholder,max=240,rows=0){
       const id='persona'+k[0].toUpperCase()+k.slice(1)
@@ -245,8 +246,8 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
       input.id=id;input.value=p[k];input.maxLength=max;input.placeholder=placeholder;caption.htmlFor=id
       if(rows)input.rows=rows
       input.oninput=()=>{
-        changed()
         p[k]=input.value
+        changed()
         if(k==='handle')auto=!input.value
         if(k==='name'){
           if(auto)byId('personaHandle').value=p.handle=slug(input.value)
@@ -280,6 +281,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     form.append(base,el('small','Mention the handle in a scene. Use letters, numbers and underscores.'))
     const add=picker('personaPhotos','＋ Add photos',imageTypes,true,async files=>{
       if(files.length+imageCount(p)>9)throw Error('Choose up to nine images, including the sheet.')
+      if(pendingSheet&&files.length+p.photos.length>8)throw Error('Discard the sheet preview first or leave room for a sheet.')
       const added=[]
       for(const f of files)added.push(await prepareImage(f,false))
       p.photos.push(...added)
@@ -287,13 +289,14 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     form.append(line(el('h2','Character photos'),add),refs)
     const extra=el('details'),audio=el('details')
     const sheetTitle=el('summary'),voiceTitle=el('summary')
-    extra.append(sheetTitle,el('small','Use one image with several angles or expressions.'),sheet)
+    extra.id='personaSheetBuilder'
+    extra.append(sheetTitle)
     const sheetPick=picker('personaSheet','Choose sheet',imageTypes,false,async files=>{
+      if(pendingSheet)throw Error('Use or discard the preview before uploading a sheet.')
       if(!p.sheet&&imageCount(p)>=9)throw Error('Remove one photo to make room for a sheet.')
       p.sheet=await prepareImage(files[0],true)
+      status.textContent=''
     })
-    extra.append(sheetPick)
-    form.append(extra)
     const description=field(form,'description','Description','Face, hair, distinctive features and details that should stay the same.',4000,4)
     optIn.type='checkbox';optIn.id='personaIncludePhotos'
     const optLabel=el('label','','pp-opt')
@@ -301,6 +304,116 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     writer.append(el('h2','Screenwriter'),el('small','Enhancing sends these profile details to Sogni. Voice audio stays here. Review the draft before applying.'),optLabel,run,review)
     form.append(writer)
     field(form,'wardrobe','Default wardrobe','Amber flight suit, copper visor, white shoulder stripe.',700,2)
+    const builder=el('div','','pp-sheet-builder'),sources=el('div'),selection=el('small')
+    const direction=el('textarea'),directionLabel=el('label','Sheet direction (optional)')
+    const generate=btn('',requestSheet,'pp-highlight','sheetGenerate'),status=el('small'),candidate=el('div')
+    const stale=el('small','Inputs changed. Regenerate to include those edits.')
+    const selected=new Set()
+    let knownPhotos=[]
+    sources.id='sheetSources'
+    sources.setAttribute('role','group')
+    sources.setAttribute('aria-label','Photos for the character sheet')
+    direction.id='sheetDirection';direction.rows=2;direction.maxLength=600
+    direction.placeholder='Show the jacket from behind and include a close-up of the visor.'
+    directionLabel.htmlFor=direction.id
+    direction.oninput=compareInputs
+    status.id='sheetStatus';status.setAttribute('role','status')
+    candidate.id='sheetCandidate'
+    builder.append(el('h3','Qwen Image Edit 2511'),el('p','Use your description and up to three photos for front, side, back and portrait views. The first selected photo guides the face.'),
+      sources,selection,directionLabel,direction,
+      el('small','Each attempt sends the selected photos, name, description, wardrobe, role, personality, backstory and direction to Sogni and may use plan capacity or Spark.'),
+      generate,status,candidate)
+    if(generateSheet)extra.append(builder)
+    extra.append(sheet,sheetPick)
+    form.append(extra)
+    function sheetInputs(){
+      const {name,description,wardrobe,relationship,personality,backstory}=p
+      return {photos:p.photos.filter(f=>selected.has(f)),name,description,wardrobe,relationship,personality,backstory,direction:direction.value.trim()}
+    }
+    function compareInputs(){
+      if(!pendingSheet)return
+      const before=pendingSheet.inputs,now=sheetInputs()
+      stale.hidden=now.photos.length===before.photos.length&&now.photos.every((f,i)=>f===before.photos[i])&&
+        Object.keys(now).every(k=>k==='photos'||now[k]===before[k])
+    }
+    function updateSheetControls(){
+      const full=p.photos.length>=9
+      selection.textContent=full?'Remove one photo to make room for the sheet.':
+        !p.photos.length?'Add a character photo above to get started.':
+        !selected.size?'Select at least one photo.':
+        selected.size+(selected.size===1?' photo':' photos')+' selected'+(selected.size===3&&p.photos.length>3?' · Uncheck one to swap photos.':'')
+      for(const input of sources.querySelectorAll('input'))input.disabled=!input.checked&&selected.size>=3
+      generate.disabled=full||!selected.size
+      generate.textContent=pendingSheet?'Regenerate sheet':'Generate sheet'
+      sheetTitle.textContent='Character sheet · '+(pendingSheet?'Preview ready':p.sheet?'Added':generateSheet?'Generate or upload':'Upload')
+      sheetPick.hidden=!!pendingSheet
+      compareInputs()
+    }
+    function drawSources(){
+      release(sources)
+      for(const f of selected)if(!p.photos.includes(f))selected.delete(f)
+      for(const [i,file] of p.photos.entries()){
+        if(!knownPhotos.includes(file)&&selected.size<3)selected.add(file)
+        const label=el('label'),check=el('input')
+        check.type='checkbox';check.checked=selected.has(file)
+        check.setAttribute('aria-label','Use photo '+(i+1)+' for the sheet')
+        check.onchange=()=>{
+          if(check.checked&&selected.size<3)selected.add(file)
+          else{selected.delete(file);check.checked=false}
+          updateSheetControls()
+        }
+        label.append(media(file,''),check)
+        sources.append(label)
+      }
+      knownPhotos=p.photos.slice()
+      updateSheetControls()
+    }
+    function reviewSheet(result,inputs){
+      // Keep the candidate outside the persona until Use sheet. Swipe between
+      // the exact sources for this attempt and the proposed sheet in the viewer.
+      const preview={name:inputs.name||'Sheet preview',photos:inputs.photos,sheet:result}
+      pendingSheet={inputs,result}
+      release(candidate)
+      candidate.append(el('h3','Sheet preview'),inspect(preview,inputs.photos.length),
+        el('small','Tap to zoom and compare with the source photos. Use this sheet, then save the persona to keep it.'),
+        stale,line(btn('Discard',()=>finishPreview(false),'','sheetDiscard'),btn('Use sheet',()=>finishPreview(true),'primary','sheetUse')))
+      updateSheetControls()
+      candidate.scrollIntoView({block:'nearest'})
+    }
+    function finishPreview(useSheet){
+      if(!pendingSheet)return
+      if(useSheet){
+        if(p.photos.length>=9)return flash('Remove one photo to make room for a sheet.')
+        p.sheet=pendingSheet.result
+      }
+      pendingSheet=null
+      release(candidate)
+      if(useSheet){changed();draw()}else updateSheetControls()
+      status.textContent=useSheet?'Sheet added to this draft. Save the persona to keep it.':'Preview discarded.'
+    }
+    function requestSheet(){
+      guard(async()=>{
+        const inputs=sheetInputs()
+        if(!inputs.photos.length||inputs.photos.length>3||p.photos.length>=9)return
+        builder.setAttribute('aria-busy','true')
+        generate.textContent='Generating…'
+        status.textContent='Waiting for Sogni. Keep this editor open.'
+        try{
+          const result=await generateSheet(inputs)
+          if(draft!==p||!form.isConnected)return
+          if(!result){status.textContent='No new preview. Check Sogni History before retrying.';return}
+          if(!(result instanceof File)||!result.size||result.type!=='image/png')throw Error('No usable sheet returned.')
+          if(result.size>40*1024*1024)throw Error('This sheet exceeds the 40 MB limit.')
+          status.textContent=''
+          reviewSheet(result,inputs)
+        }catch(e){
+          status.textContent=(e.message||'Could not generate a sheet.')+(pendingSheet?' Your last preview is still available.':'')
+        }finally{
+          builder.removeAttribute('aria-busy')
+          updateSheetControls()
+        }
+      })
+    }
     const lore=el('details')
     lore.append(el('summary','Aliases, role and backstory'))
     field(lore,'aliases','Aliases','Nova Lee, Captain, N',240)
@@ -343,9 +456,10 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
       })
       if(p.photos.length)refs.append(strip)
       refs.append(el('small',imageCount(p)+' of 9 images · Add a clear face and alternate angles. The first photo is the cover. Tap a photo to inspect it.'))
-      sheetTitle.textContent=p.sheet?'Character sheet · Added':'Character sheet'
-      sheetPick.firstChild.textContent=p.sheet?'Replace sheet':'Choose sheet'
-      if(p.sheet)sheet.append(inspect(p,p.photos.length),btn('Remove sheet',()=>{p.sheet=null;changed();draw()},'pp-delete'))
+      if(generateSheet)drawSources()
+      else updateSheetControls()
+      sheetPick.firstChild.textContent=p.sheet?'Upload replacement':'Upload a sheet'
+      if(p.sheet)sheet.append(el('h3','Current sheet'),inspect(p,p.photos.length),btn('Remove sheet',()=>{p.sheet=null;status.textContent='';changed();draw()},'pp-delete'))
       voiceTitle.textContent=p.voice?'Voice · '+p.voiceSeconds.toFixed(1)+' s':'Voice sample and direction'
       voicePick.firstChild.textContent=p.voice?'Replace voice sample':'Choose voice sample'
       if(p.voice)voice.append(media(p.voice,'Voice sample',true),btn('Remove sample',()=>{p.voice=null;p.voiceSeconds=0;changed();draw()},'pp-delete'))
@@ -372,8 +486,10 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
             if(!proposed.value.trim()||proposed.value.length>description.maxLength)return flash('Use 1–4000 characters.')
             p.description=description.value=proposed.value.trim()
             dirty=true
+            compareInputs()
             review.replaceChildren(btn('Undo rewrite',()=>{
               p.description=description.value=before
+              compareInputs()
               review.replaceChildren()
             }))
             description.scrollIntoView({block:'center'})
@@ -383,6 +499,11 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
       })
     }
     function save(attach){
+      if(pendingSheet){
+        extra.open=true
+        candidate.scrollIntoView({block:'center'})
+        return flash('Use or discard the sheet preview before saving.')
+      }
       guard(async()=>{
         const copy={...p}
         for(const k in copy)if(typeof copy[k]==='string')copy[k]=copy[k].trim()
@@ -412,8 +533,9 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     async open(id){
       if(working)return
       if(draft&&(!id||id===draft.id))return
-      if(dirty&&!confirm('Discard unsaved persona changes?'))return
+      if((dirty||pendingSheet)&&!confirm('Discard unsaved persona changes?'))return
       try{records=await readAll(db)}catch(e){error(e)}
+      pendingSheet=null
       const match=id&&records.find(p=>p.id===id)
       if(match)show(match)
       else if(records.length)library()
