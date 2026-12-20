@@ -1,3 +1,4 @@
+import {inspectButton,personaImages,previewPersona} from './persona-preview.js'
 import {setupPairing} from './pairing.js'
 import {savedLibrary} from './saved.js'
 import {setupBackup} from './media-backup.js'
@@ -303,50 +304,70 @@ function canonical(text,people){
 }
 let covers=[]
 // Per-draft selection never changes the library record.
+let tuneUrls=[],tuning=null
+function clearTuning(){
+ tuning=null
+ $('castFiles').replaceChildren()
+ tuneUrls.forEach(url=>URL.revokeObjectURL(url))
+ tuneUrls=[]
+}
 function tune(p){
  const panel=$('castFiles')
- panel.replaceChildren()
- const files=[...p.photos,...(p.sheet?[p.sheet]:[])]
+ clearTuning()
+ const files=personaImages(p)
+ const skip=()=>choices.flatMap(({check},i)=>check.checked?[]:[i])
+ function apply(indices){
+  if(indices.length===files.length)return flash('Choose at least one image.')
+  p.skip=indices
+  if(sequence()&&p.voice)p.mute=!voice.checked
+  cast()
+ }
  const choices=files.map((file,i)=>{
-  const option=node('label'),check=node('input'),photo=node('img')
-  photo.src=URL.createObjectURL(file);covers.push(photo.src);photo.alt=p.name
+  const option=node('div'),check=node('input'),photo=node('img')
+  const label=file===p.sheet?'Sheet':'View '+(i+1)
+  photo.src=URL.createObjectURL(file);tuneUrls.push(photo.src);photo.alt=label
   check.type='checkbox';check.checked=!p.skip?.includes(i)
-  option.append(photo,check,node('small',file===p.sheet?'Sheet':'View '+(i+1)))
+  const caption=node('label')
+  caption.append(check,node('small',label))
+  option.append(inspectButton(photo,label,()=>previewPersona(p,i,{skip:skip(),apply})),caption)
   return {option,check}
  })
  const row=node('div','','castGrid')
  row.append(...choices.map(c=>c.option))
- panel.append(node('h2','Files for '+personaTag(p)),node('p','Choose which references to use in this draft.'),row)
+ panel.append(node('h2','Files for '+personaTag(p)),node('p','Tap a photo to inspect it. Check the references to use in this draft.'),row)
  const voice=node('input')
  if(sequence()&&p.voice){
   const label=node('label','Use saved voice','spread')
   voice.type='checkbox';voice.checked=!p.mute;label.append(voice);panel.append(label)
  }
  const actions=node('div','','row')
- actions.append(button('Edit persona',()=>openPersonas(p.id)),button('Apply',()=>{
-  const skip=choices.flatMap(({check},i)=>check.checked?[]:[i])
-  if(skip.length===files.length)return flash('Choose at least one image.')
-  p.skip=skip
-  if(sequence()&&p.voice)p.mute=!voice.checked
-  cast()
- },'primary'))
+ actions.append(button('Edit persona',()=>openPersonas(p.id)),button('Apply',()=>apply(skip()),'primary'))
  panel.append(actions)
+ tuning={p,skip,apply}
  panel.scrollIntoView({block:'center'})
 }
 function cast(){
- $('castFiles').replaceChildren()
+ clearTuning()
  covers.forEach(u=>URL.revokeObjectURL(u));covers=[]
  const root=$('cast');root.replaceChildren()
  for(const p of attached){
-  const card=node('div'),img=node('img','','photo'),edit=button('',()=>tune(p),'edit')
-  img.src=URL.createObjectURL(p.photos[0]||p.sheet);covers.push(img.src);img.alt=p.name
-  edit.append(img)
+  const card=node('div'),img=node('img','','photo')
+  const files=personaImages(p)
+  const first=skip=>Math.max(0,files.findIndex((_,i)=>!skip?.includes(i)))
+  if(!files.length){card.append(node('small','No photos available'),button('Edit persona',()=>openPersonas(p.id)));root.append(card);continue}
+  img.src=URL.createObjectURL(files[first(p.skip)]);covers.push(img.src);img.alt=p.name
+  const edit=inspectButton(img,p.name,()=>{
+   const state=tuning?.p===p?{skip:tuning.skip(),apply:tuning.apply}:{skip:p.skip,apply:skip=>{p.skip=skip;cast()}}
+   previewPersona(p,first(state.skip),state)
+  })
+  edit.classList.add('edit')
   const remove=button('×',()=>{
    for(const f of fields)f.value=f.value.replace(/@[\w-]+/g,t=>canonical(t,[p])===personaTag(p)?p.name:t)
    attached.splice(attached.indexOf(p),1);cast();suggest()
   },'remove')
   remove.ariaLabel='Detach '+p.name
-  card.append(edit,button(personaTag(p),()=>insert({tag:personaTag(p)}),'tag'),button((p.photos.length+Number(!!p.sheet)-(p.skip?.length||0))+' views'+(p.voice&&!p.mute&&sequence()?' + voice':'')+' ›',()=>tune(p),'fileChoice'),remove)
+  const selected=files.filter((_,i)=>!p.skip?.includes(i)).length
+  card.append(edit,button(personaTag(p),()=>insert({tag:personaTag(p)}),'tag'),button(selected+(selected===1?' view':' views')+(p.voice&&!p.mute&&sequence()?' + voice':'')+' ›',()=>tune(p),'fileChoice'),remove)
   root.append(card)
  }
 }
@@ -398,7 +419,7 @@ function prepareCast(raw,continuity,files){
   const {id,handle,name,aliases,relationship,description,wardrobe,personality,backstory,voiceNotes}=p
   personas.push({id,skip:p.skip,mute:p.mute,handle,name,aliases,relationship,description,wardrobe,personality,backstory,voiceNotes})
   lines.push(tag+' is '+[name,description,wardrobe&&'Wardrobe: '+wardrobe,personality,sequence()&&voiceNotes&&'Voice: '+voiceNotes].filter(Boolean).join('. '))
-  const pictures=[...p.photos,...(p.sheet?[p.sheet]:[])].filter((_,i)=>!p.skip?.includes(i))
+  const pictures=personaImages(p).filter((_,i)=>!p.skip?.includes(i))
   if(!pictures.length)throw Error('Reattach '+tag+' from your library.')
   for(const file of pictures)files.push({kind:'image',file,name:file.name,tag:'@image'+(++im),persona:tag,role:'Character '+tag,sheet:file===p.sheet})
   if(sequence()&&p.voice&&!p.mute)files.push({kind:'audio',file:p.voice,name:p.voice.name,tag:'@audio'+(++au),seconds:p.voiceSeconds,persona:tag,role:'Voice for '+tag})

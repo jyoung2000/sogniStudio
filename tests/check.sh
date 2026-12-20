@@ -20,6 +20,7 @@ python -u tests/settings.py
 python -u tests/docker-account.py
 python -u tests/backup.py
 python -u tests/studio.py
+python -u tests/persona-preview.py
 python -u tests/styles.py
 python -u tests/styles-named.py
 python -u tests/saved-store.py

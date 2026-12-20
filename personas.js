@@ -1,3 +1,4 @@
+import {inspectButton,previewPersona} from './persona-preview.js'
 // Profiles belong to the current browser/WebView. They never touch the queue
 // database or Sogni until the user attaches a profile or asks for a rewrite.
 const DB = 'TakechainPersonas'
@@ -135,6 +136,11 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     else{item.alt=alt;item.loading='lazy'}
     return item
   }
+  function inspect(p,index=0){
+    const file=p.photos[index]||p.sheet
+    const label=file===p.sheet?'character sheet':'photo '+(index+1)
+    return inspectButton(media(file,label),label,()=>previewPersona(p,index))
+  }
   function reset(title,back,extra){
     release(root)
     const goBack=btn('‹',back,'pp-back')
@@ -175,7 +181,9 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
         const count=imageCount(p)
         card.append(media(cover(p),p.name),el('b',p.name),el('span','@'+p.handle),
           el('small',count+' image'+(count===1?'':'s')+(p.voice?' · Voice':'')))
-        grid.append(card)
+        const entry=el('div','','pp-entry')
+        entry.append(card,inspectButton(null,p.name,()=>previewPersona(p)))
+        grid.append(entry)
       }
       if(!grid.children.length)grid.append(el('p','No matching personas.'))
     }
@@ -196,7 +204,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     reset('Persona',library,btn('Edit',()=>editor({...p,photos:[...p.photos]}),'pp-highlight','personaEdit'))
     const hero=el('div','','pp-hero'),caption=el('div')
     caption.append(el('h2',p.name),el('b','@'+p.handle))
-    hero.append(media(cover(p),p.name),caption)
+    hero.append(inspect(p),caption)
     root.append(hero,btn('Use @'+p.handle,()=>use(p),'primary','personaUse'))
     const info=el('div','','pp-group')
     for(const [label,value] of [
@@ -205,9 +213,9 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     ])if(value)info.append(el('h3',label),el('p',value))
     if(info.children.length)root.append(info)
     const strip=el('div','','pp-strip')
-    p.photos.forEach((f,i)=>strip.append(media(f,'Photo '+(i+1))))
+    p.photos.forEach((f,i)=>strip.append(inspect(p,i)))
     root.append(el('h2','Reference files'),strip)
-    if(p.sheet)root.append(el('h3','Character sheet'),media(p.sheet,'Character sheet'))
+    if(p.sheet)root.append(el('h3','Character sheet'),inspect(p,p.photos.length))
     if(p.voice)root.append(el('h3','Voice sample'),media(p.voice,'Voice sample',true))
     root.append(line(btn('Duplicate',()=>duplicate(p),'','personaDuplicate'),btn('Delete',()=>guard(async()=>{
       if(!confirm('Delete @'+p.handle+' and its files here and on synced devices? Drafts and jobs that already use it keep their own copies.'))return
@@ -315,7 +323,7 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
     }
     function draw(){
       for(const box of [avatar,refs,sheet,voice])release(box)
-      if(cover(p))avatar.append(media(cover(p),p.name||'Cover'))
+      if(cover(p))avatar.append(inspect(p))
       else avatar.append(el('span',Array.from(p.name.trim())[0]?.toUpperCase()||'@'))
       const strip=el('div','','pp-strip')
       p.photos.forEach((f,i)=>{
@@ -330,14 +338,14 @@ export async function initPersonas({onUse,onClose,enhance,flash}) {
         backward.disabled=i===0;forward.disabled=i===p.photos.length-1
         const make=btn(i?'Set cover':'Cover',()=>move(i,0),'pp-cover')
         controls.append(backward,make,forward)
-        row.append(media(f,'Photo '+(i+1)),remove,controls)
+        row.append(inspect(p,i),remove,controls)
         strip.append(row)
       })
       if(p.photos.length)refs.append(strip)
-      refs.append(el('small',imageCount(p)+' of 9 images · Add a clear face and alternate angles. The first photo is the cover.'))
+      refs.append(el('small',imageCount(p)+' of 9 images · Add a clear face and alternate angles. The first photo is the cover. Tap a photo to inspect it.'))
       sheetTitle.textContent=p.sheet?'Character sheet · Added':'Character sheet'
       sheetPick.firstChild.textContent=p.sheet?'Replace sheet':'Choose sheet'
-      if(p.sheet)sheet.append(media(p.sheet,'Character sheet'),btn('Remove sheet',()=>{p.sheet=null;changed();draw()},'pp-delete'))
+      if(p.sheet)sheet.append(inspect(p,p.photos.length),btn('Remove sheet',()=>{p.sheet=null;changed();draw()},'pp-delete'))
       voiceTitle.textContent=p.voice?'Voice · '+p.voiceSeconds.toFixed(1)+' s':'Voice sample and direction'
       voicePick.firstChild.textContent=p.voice?'Replace voice sample':'Choose voice sample'
       if(p.voice)voice.append(media(p.voice,'Voice sample',true),btn('Remove sample',()=>{p.voice=null;p.voiceSeconds=0;changed();draw()},'pp-delete'))

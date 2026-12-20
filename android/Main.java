@@ -63,7 +63,15 @@ public class Main extends Activity {
   }
   super.onDestroy();
  }
- public void onBackPressed(){moveTaskToBack(true);}
+ public void onBackPressed(){
+  if(web==null||!trustedDocument){moveTaskToBack(true);return;}
+  web.evaluateJavascript("(function(){var d=document.getElementById('personaPreview');if(d&&d.open){d.close();return true;}return false;})()",
+   new ValueCallback<String>(){
+    public void onReceiveValue(String result){
+     if(screen==Main.this&&!"true".equals(result))moveTaskToBack(true);
+    }
+   });
+ }
  WebView web;
  ValueCallback<Uri[]> picker;
  static final int PICK_MEDIA=5;
@@ -329,7 +337,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.10 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.11 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
