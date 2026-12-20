@@ -4,14 +4,40 @@ import android.content.*;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.AtomicFile;
 import android.webkit.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 public class Main extends Activity {
  static WebView kept;
  static android.content.MutableContextWrapper wrapper;
  static Main screen;
  static volatile boolean working;
  static final String CHANNEL="queue";
+ static final String APP_HOST="appassets.androidplatform.net";
+ static final String APP_URL="https://"+APP_HOST+"/index.html";
+ // The bridge is visible to all frames. There must only be one document, and
+ // only APK scripts may execute. The FFmpeg worker needs WASM compilation.
+ static final String POLICY="default-src 'none'; base-uri 'none'; form-action 'none'; "+
+  "frame-src 'none'; frame-ancestors 'none'; object-src 'none'; "+
+  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "+
+  "style-src 'self' 'unsafe-inline'; font-src 'self'; "+
+  "img-src 'self' https: blob: data:; media-src 'self' https: blob: data:; "+
+  "connect-src 'self' https: blob: data: wss://socket.sogni.ai";
+ static volatile boolean trustedDocument;
+ static WebResourceResponse denied(){
+  return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",
+   java.util.Collections.singletonMap("Content-Security-Policy","default-src 'none'"),
+   new ByteArrayInputStream(new byte[0]));
+ }
  public static class Runner extends android.app.Service {
   android.os.PowerManager.WakeLock wake;
   public android.os.IBinder onBind(Intent i){return null;}
@@ -82,16 +108,41 @@ public class Main extends Activity {
   if(w.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)w.getParent()).removeView(w);
   setContentView(w);w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
   WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
+  w.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+  w.setSaveEnabled(false);
   w.setWebViewClient(new WebViewClient(){
-   public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+   public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+    return !r.isForMainFrame()||!APP_URL.equals(r.getUrl().toString());
+   }
+   public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){
+    trustedDocument=APP_URL.equals(url);
+    if(!trustedDocument){v.stopLoading();v.removeJavascriptInterface("Takechain");}
+   }
    public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
-    Uri u=r.getUrl();if(!"appassets.androidplatform.net".equals(u.getHost()))return null;
+    Uri u=r.getUrl();
+    if(r.isForMainFrame()&&!APP_URL.equals(u.toString()))return denied();
+    if(!"https".equals(u.getScheme()))return denied();
+    if(!APP_HOST.equals(u.getEncodedAuthority())){
+     // Signed HTTPS media and API fetches use the network. CSP also covers
+     // WebViews which omit Fetch Metadata request headers and URL redirects.
+     for(java.util.Map.Entry<String,String> e:r.getRequestHeaders().entrySet())
+      if("Sec-Fetch-Dest".equalsIgnoreCase(e.getKey())&&!e.getValue().matches("empty|image|video|audio|track"))return denied();
+     return null;
+    }
     try{
      String path=u.getPath().substring(1);
-     if(!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))throw new IOException();
+     if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
      String mime=assetMime(path);
-     return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",getAssets().open(path));
-    }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",null);}
+     if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
+     java.util.Map<String,String> headers=new java.util.HashMap<>();
+     headers.put("Content-Security-Policy",POLICY);
+     headers.put("X-Content-Type-Options","nosniff");
+     headers.put("Referrer-Policy","no-referrer");
+     headers.put("Cache-Control","no-store");
+     return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",200,"OK",headers,getAssets().open(path));
+    }catch(Exception e){return denied();}
    }
   });
   w.setWebChromeClient(new WebChromeClient(){
@@ -114,7 +165,7 @@ public class Main extends Activity {
   });
   if(!fresh)return;
   w.addJavascriptInterface(new Export(),"Takechain");
-  w.loadUrl("https://appassets.androidplatform.net/index.html");
+  w.loadUrl(APP_URL);
  }
  protected void onActivityResult(int request,int result,Intent d){
   super.onActivityResult(request,result,d);
@@ -129,6 +180,83 @@ public class Main extends Activity {
   picker.onReceiveValue(out);picker=null;
  }
  public class Export{
+  private static final String ALIAS="studio.takechain.sogni.v1";
+  private static final String PROVIDER="AndroidKeyStore";
+  private static final String TRANSFORMATION="AES/GCM/NoPadding";
+  private static final int IV_SIZE=12,TAG_BITS=128;
+  private AtomicFile keyFile(){
+   return new AtomicFile(new File(getNoBackupFilesDir(),"sogni-key-v1.bin"));
+  }
+  private KeyStore keyStore()throws Exception{
+   KeyStore store=KeyStore.getInstance(PROVIDER);
+   store.load(null);
+   return store;
+  }
+  private SecretKey encryptionKey()throws Exception{
+   KeyStore store=keyStore();
+   if(store.containsAlias(ALIAS))return (SecretKey)store.getKey(ALIAS,null);
+   KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
+   generator.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+    .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+    .setRandomizedEncryptionRequired(true).build());
+   return generator.generateKey();
+  }
+  // The bridge runs off the UI thread. Serialize reads, writes and deletion
+  // across the retained WebView. Only the IV and authenticated ciphertext are stored.
+  @JavascriptInterface public synchronized boolean saveApiKey(String value){
+   if(!trustedDocument||value==null||!value.matches("[!-~]{1,4096}"))return false;
+   byte[] clear=value.getBytes(StandardCharsets.UTF_8);
+   try{
+    Cipher cipher=Cipher.getInstance(TRANSFORMATION);
+    cipher.init(Cipher.ENCRYPT_MODE,encryptionKey());
+    byte[] iv=cipher.getIV();
+    if(iv.length!=IV_SIZE)return false;
+    byte[] encrypted=cipher.doFinal(clear);
+    byte[] record=Arrays.copyOf(iv,iv.length+encrypted.length);
+    System.arraycopy(encrypted,0,record,iv.length,encrypted.length);
+    AtomicFile file=keyFile();
+    FileOutputStream out=file.startWrite();
+    try{
+     out.write(record);
+     file.finishWrite(out);
+    }catch(Exception e){file.failWrite(out);throw e;}
+    return Arrays.equals(file.readFully(),record);
+   }catch(Exception e){return false;}
+   finally{Arrays.fill(clear,(byte)0);}
+  }
+  @JavascriptInterface public synchronized String loadApiKey(){
+   if(!trustedDocument)return null;
+   try{
+    AtomicFile file=keyFile();
+    byte[] record;
+    try{record=file.readFully();}
+    catch(FileNotFoundException e){return file.getBaseFile().exists()?null:"";}
+    int length=record.length-IV_SIZE-TAG_BITS/8;
+    if(length<1||length>4096)return null;
+    SecretKey key=(SecretKey)keyStore().getKey(ALIAS,null);
+    if(key==null)return null;
+    Cipher cipher=Cipher.getInstance(TRANSFORMATION);
+    cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(TAG_BITS,record,0,IV_SIZE));
+    byte[] clear=cipher.doFinal(record,IV_SIZE,record.length-IV_SIZE);
+    try{return new String(clear,StandardCharsets.UTF_8);}
+    finally{Arrays.fill(clear,(byte)0);}
+   }catch(Exception e){return null;}
+  }
+  @JavascriptInterface public synchronized boolean forgetApiKey(){
+   if(!trustedDocument)return false;
+   boolean deleted=false;
+   try{
+    AtomicFile file=keyFile();
+    file.delete();
+    deleted=!file.getBaseFile().exists();
+   }catch(Exception ignored){}
+   try{
+    KeyStore store=keyStore();
+    if(store.containsAlias(ALIAS))store.deleteEntry(ALIAS);
+    return deleted&&!store.containsAlias(ALIAS);
+   }catch(Exception e){return false;}
+  }
   @JavascriptInterface public void background(final boolean enable, final String message){
    final Context c=getApplicationContext();
    working=enable;
@@ -151,7 +279,7 @@ public class Main extends Activity {
      java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
      h.setConnectTimeout(20000);h.setReadTimeout(u.getPath().equals("/v1/chat/completions")?240000:60000);h.setInstanceFollowRedirects(false);
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.6 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.7 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
@@ -166,13 +294,13 @@ public class Main extends Activity {
      }finally{h.disconnect();}
     }catch(Exception e){code=0;}
     final String script="window.tcResponse("+org.json.JSONObject.quote(id)+","+code+",'"+payload+"')";
-    runOnUiThread(new Runnable(){public void run(){web.evaluateJavascript(script,null);}});
+    runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(script,null);}});
    }}).start();
   }
   java.util.Map<String,org.java_websocket.client.WebSocketClient> sockets=new java.util.concurrent.ConcurrentHashMap<>();
   void emit(String id,String event,String data){
    String js="window.tcEvent("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(event)+","+org.json.JSONObject.quote(data)+")";
-   runOnUiThread(new Runnable(){public void run(){web.evaluateJavascript(js,null);}});
+   runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(js,null);}});
   }
   @JavascriptInterface public void connect(final String id,String url,String key){
    java.net.URI u=java.net.URI.create(url);

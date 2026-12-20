@@ -1,3 +1,4 @@
+import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {render,extension,shotPlan,sequencePlan,validateReferences} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit} from './catalog.js'
@@ -10,7 +11,7 @@ const sequence=()=>$('mode').value==='sequence'
 const plan=()=>sequence()?shotPlan(+$('length').value):[+$('seconds').value||0]
 const count=()=>plan().length
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
-let current=0,customDuration=false,library,catalogUI
+let current=0,customDuration=false,library,catalogUI,account
 const attached=[]
 for(let i=0;i<12;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
 function showShot(i){
@@ -67,7 +68,9 @@ $('applyTime').onclick=()=>setTime(editTime(),true)
 $('cancelTime').onclick=()=>$('durationEditor').hidden=true
 for(const b of document.querySelectorAll('[data-secs]'))b.onclick=()=>setTime(+b.dataset.secs,false)
 $('copies').oninput=headline
-$('clear').onclick=()=>{if(!busy&&confirm('Clear the current draft and key? Saved queue items stay on this device.'))location.reload()}
+$('clear').onclick=async()=>{
+ if(!busy&&confirm('Clear the current draft and forget the key? Queue items, personas and history stay on this device.')&&await account.forget())location.reload()
+}
 function watch(blob){
  const old=$('preview').querySelector('video');if(old)URL.revokeObjectURL(old.src)
  const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(blob);$('preview').replaceChildren(v)
@@ -170,7 +173,7 @@ function duration(url){
  })
 }
 function note(s){$('note').textContent=s}
-function safe(e){return String(e.message||e).replaceAll($('key').value||'\0','[hidden]').slice(0,250)}
+function safe(e){return String(e.message||e).replaceAll(account?.value()||'\0','[hidden]').slice(0,250)}
 async function lock(fn){
  if(busy)return
  busy=true
@@ -178,7 +181,7 @@ async function lock(fn){
   !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
- finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;draw()}
+ finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
 }
 for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
  $(id).onchange=()=>lock(async()=>{
@@ -209,7 +212,7 @@ function verify(s,refs){
  if(/@(?!\w)/.test(s))throw Error('Finish the @mention before continuing.')
 }
 function texts(){return fields.slice(1,count()+1).map(f=>f.value.trim())}
-function key(){const k=$('key').value.trim();if(!k){openKey();throw Error('Enter your Sogni developer key.')};return k}
+function key(){const k=account.value();if(!k){openKey();throw Error('Enter your Sogni developer key.')};return k}
 function profiles(){
  const list=[...attached]
  for(const p of library?.list()||[])if(!list.some(a=>a.id===p.id||a.handle.toLowerCase()===p.handle.toLowerCase()))list.push(p)
@@ -450,7 +453,7 @@ async function restore(){
  jobs.push(j);seq=Math.max(seq,j.id)
  if(j.mode==='sequence')for(const [i,b] of j.files.entries())show(b,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
- status(list.length?'Queue restored · enter your key to resume':'Ready for references')
+ status(list.length?'Queue restored · review before resuming':'Ready for references')
 }
 const displayed=new Set()
 function gallery(j){
@@ -471,7 +474,10 @@ async function server(action,body,k){
  const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...(k?{'api-key':k}:{})},body})
  const d=await r.json()
  if(!r.ok)throw Error(d.error)
+ const prior=new Map(jobs.map(j=>[j.uid,j.completed]))
+ const advanced=d.jobs.some(j=>prior.has(j.uid)&&j.completed>prior.get(j.uid))
  jobs.splice(0,jobs.length,...d.jobs)
+ if(advanced)account.generation(account.value())
  serverBusy=d.running;status(d.message);draw()
  return d
 }
@@ -512,7 +518,7 @@ function draw(){
  $('meter').max=jobs.reduce((n,j)=>n+j.shots.length,0)||1
  $('meter').value=jobs.reduce((n,j)=>n+j.completed,0)
  $('statusLine').textContent=running||serverBusy?'●  Rendering · '+$('summary').textContent:''
- if(!$('history').hidden)historyView()
+ if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
 }
 async function enqueue(){
@@ -591,6 +597,7 @@ async function batch(){
  Takechain.progress($('msg').textContent)
  await store()
  const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey)
+ account.generation(apiKey)
  j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
  if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
@@ -613,6 +620,7 @@ $('join').onclick=()=>lock(async()=>{
 })
 async function init(){
  $('add').disabled=$('run').disabled=true
+ await account.ready
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
@@ -638,7 +646,7 @@ const icons={
  pen:'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
  clock:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2'
 }
-let timer,remote=[],workflowOffset=0,historyKey='',historyClient,historyGeneration=0
+let timer,remote=[],historyKey='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
 const historyUrls=new Map()
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
@@ -649,7 +657,10 @@ function tab(name){
  }
  for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==name
  for(const b of document.querySelectorAll('[data-tab]')){b.classList.toggle('selected',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')}
- if(name==='history')historyView()
+ if(name==='history'){
+  historyView()
+  if(account.value())void syncHistory()
+ }
  if(name==='models')catalogUI.open()
  window.scrollTo(0,0)
 }
@@ -695,10 +706,31 @@ function installUI(){
  $('browseModel').onclick=()=>tab('models')
  $('account').onclick=()=>tab('settings')
  $('closeKey').onclick=()=>tab(previousTab)
- setupAccount(()=>{
-  historyGeneration++;remote=[];historyKey='';historyClient?.then(c=>c.dispose?.()).catch(()=>{});historyClient=null;workflowOffset=0
-  $('histMore').hidden=true;$('historyState').textContent='Sync to see the current account’s history.';historyView()
+ account=setupAccount(()=>{
+  historyGeneration++
+  historySync?.abort()
+  historySync=null
+  remote=[]
+  historyKey=''
+  historyClient?.then(c=>c.dispose?.()).catch(()=>{})
+  historyClient=null
+  $('sync').disabled=false
+  $('historyState').textContent='Enter your key in Settings to load Sogni history automatically.'
+  $('query').value=$('lookup').value=''
+  $('scope').value='all'
+  selectMedia('all')
+  if(!$('history').hidden){
+   historyView()
+   if(account.value())void syncHistory()
+  }else{
+   $('historyList').replaceChildren()
+   releaseHistoryUrls()
+  }
  })
+ for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
+  selectMedia(filter.dataset.media)
+  historyView()
+ }
  $('query').oninput=$('scope').onchange=historyView
  $('model').onchange=headline;$('length').addEventListener('change',headline)
  $('options').oninput=modelFields
@@ -706,45 +738,108 @@ function installUI(){
  try{const obj=JSON.parse($('options').value);if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
  }
  $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
- $('sync').onclick=()=>syncHistory(false);$('histMore').onclick=()=>syncHistory(true)
+ $('sync').onclick=()=>account.value()?syncHistory():openKey()
  $('look').onclick=()=>findById()
  $('mode').onchange();tab('create')
 }
 const labelOf=j=>j.modelName||catalog.find(m=>m.id===j.model)?.name||j.model||'Sogni project'
+function selectMedia(media){
+ mediaFilter=media
+ for(const b of document.querySelectorAll('.historyKinds button')){
+  b.classList.toggle('selected',b.dataset.media===media)
+  b.setAttribute('aria-pressed',String(b.dataset.media===media))
+ }
+}
 function accountClient(){
  const k=key()
  if(historyKey!==k||!historyClient){
- historyKey=k
- historyClient=SogniClient.createInstance({disableSocket:true,apiKey:k,appSource:'takechain'})
+  historyKey=k
+  const pending=SogniClient.createInstance({disableSocket:true,apiKey:k,appSource:'takechain'})
+  historyClient=pending
+  pending.catch(()=>{if(historyClient===pending)historyClient=null})
  }
  return historyClient
 }
 function projectRecord(x){
- return {uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media:catalog.find(m=>m.id===x.modelId)?.mediaType||'image',state:x.status||'Completed',shots:[(x.jobs?.length||1)+' render(s) · '+(x.appSource||'Sogni')],mode:'single',refs:[]}
+ const media=catalog.find(m=>m.id===x.modelId)?.mediaType
+ const count=x.renderCount||x.jobs?.length||1
+ const desc=count+(count===1?' render':' renders')+' · '+(x.appSource||'Sogni')+(x.renderCount?' · Saved record':'')
+ return {uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media,state:x.status||'Completed',shots:[desc],mode:'single',refs:[]}
 }
 function workflowRecord(x){
  const plan=x.input?.steps?x.input:x.plan?.steps?x.plan:null
- return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished:x.createTime||Date.parse(x.createdAt)||0,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',artifacts:x.artifacts||[]}
+ const kinds=(x.artifacts||[]).map(a=>a.mediaType||a.mimeType?.split('/')[0]||a.type)
+ const lastTool=plan?.steps?.at(-1)?.toolName||''
+ const media=kinds.find(m=>['image','video'].includes(m))||(/video/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
+ return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[plan?.steps?.[0]?.arguments?.prompt||x.workflowId],finished:x.createTime||Date.parse(x.createdAt)||0,refs:[],params:plan?{input:plan,mediaReferences:x.mediaReferences}:null,mode:'workflow',media,artifacts:x.artifacts||[]}
 }
-async function syncHistory(more){
- const epoch=historyGeneration
- $('sync').disabled=$('histMore').disabled=true
- try{
+function mergeAccount(rows){
+ const map=new Map(remote.map(j=>[j.uid,j]))
+ for(const row of rows)map.set(row.uid,row)
+ remote=Array.from(map.values())
+ if(!$('history').hidden)historyView()
+}
+async function loadProjects(epoch){
  const client=await accountClient()
- $('historyState').textContent='Reading your account…'
- const [projects,flows]=await Promise.allSettled([more?Promise.resolve([]):client.projects.listRecent({since:Date.now()-7*86400000,limit:100}),client.workflows.list({limit:50,offset:more?workflowOffset:0})])
  if(epoch!==historyGeneration)return
- if(projects.status==='rejected'&&flows.status==='rejected')throw projects.reason
- const a=projects.value||[],b=flows.value||[]
- if(!more)remote=remote.filter(x=>x.origin==='remote'?projects.status==='rejected':flows.status==='rejected')
- const map=new Map(remote.map(x=>[x.uid,x]))
- for(const x of [...a.map(projectRecord),...b.map(workflowRecord)])map.set(x.uid,x)
- remote=[...map.values()]
- workflowOffset=(more?workflowOffset:0)+b.length;$('histMore').hidden=b.length<50
- $('historyState').textContent=remote.length+' account records · up to 100 recent renders from 7 days, plus workflows.'+(projects.status==='rejected'?' Recent projects unavailable.':'')+(flows.status==='rejected'?' Workflow sync failed.':'')
- historyView()
- }catch(e){$('historyState').textContent='Sync failed · '+safe(e)}
- finally{$('sync').disabled=$('histMore').disabled=false}
+ const recent=await client.projects.listRecent({since:Date.now()-7*86400000,limit:100})
+ if(epoch!==historyGeneration)return
+ let saved=[],warning=''
+ try{
+  const index=await projectIndex(client.account.currentAccount.walletAddress)
+  saved=await index.list()
+  if(epoch!==historyGeneration)return
+  if(recent.length)await index.remember(recent)
+ }catch{warning='Device index unavailable.'}
+ if(epoch===historyGeneration)mergeAccount([...saved,...recent].map(projectRecord))
+ return warning
+}
+async function loadWorkflows(k,signal){
+ // The SDK array omits the server's next offset, so use the paged REST response.
+ let offset=0
+ const seen=new Set()
+ for(;;){
+  if(signal.aborted)return
+  const response=await fetch(api+'creative-agent/workflows?limit=100&offset='+offset,{
+   headers:{'api-key':k},signal,redirect:'error',cache:'no-store'
+  })
+  if(!response.ok)throw Error()
+  const {data,status}=await response.json()
+  if(signal.aborted)return
+  if(status!=='success'||!Array.isArray(data?.workflows))throw Error()
+  const rows=data.workflows.filter(x=>x?.workflowId&&!seen.has(x.workflowId)).map(workflowRecord)
+  for(const row of rows)seen.add(row.id)
+  if(data.next==null)remote=remote.filter(j=>j.origin!=='workflow'||seen.has(j.id))
+  mergeAccount(rows)
+  if(data.next==null)return
+  if(!Number.isSafeInteger(data.next)||data.next<=offset||!rows.length)throw Error()
+  offset=data.next
+  $('historyState').textContent='Loading older workflows… '+seen.size+' found.'
+ }
+}
+async function syncHistory(){
+ if(historySync||!account.value())return
+ const epoch=historyGeneration,request=new AbortController()
+ historySync=request
+ $('sync').disabled=true
+ $('historyState').textContent='Checking recent projects and workflows…'
+ try{
+  const [projects,flows]=await Promise.allSettled([loadProjects(epoch),loadWorkflows(account.value(),request.signal)])
+  if(epoch!==historyGeneration)return
+  const warnings=[]
+  if(projects.status==='rejected')warnings.push('Recent projects unavailable.')
+  else if(projects.value)warnings.push(projects.value)
+  if(flows.status==='rejected')warnings.push('Workflow sync incomplete.')
+  const count=remote.filter(x=>x.origin==='remote').length
+  const describe=(n,noun)=>n+' '+noun+(n===1?'':'s')
+  $('historyState').textContent=[describe(count,'project')+' · '+describe(remote.length-count,'workflow'),...warnings,
+   warnings.length?'Check Settings or refresh to retry.':''].join(' ').trim()
+ }finally{
+  if(historySync===request){
+   historySync=null
+   $('sync').disabled=false
+  }
+ }
 }
 async function findById(){
  try{
@@ -752,7 +847,10 @@ async function findById(){
  if(!/^[\w-]{1,150}$/.test(id))throw Error('Enter a Sogni project ID.')
  const c=await accountClient(),x=await c.projects.getStatus(id)
  if(epoch!==historyGeneration)return
- const rec=projectRecord({id,modelId:x.model?.id,modelName:x.model?.name,status:x.status,jobs:x.completedWorkerJobs,finishedAt:x.endTime})
+ const item={id,modelId:x.model?.id,modelName:x.model?.name,status:x.status,jobs:x.completedWorkerJobs,finishedAt:x.endTime}
+ const rec=projectRecord(item)
+ if(item.jobs?.length)projectIndex(c.account?.currentAccount?.walletAddress).then(index=>index.remember([item])).catch(()=>{})
+ selectMedia('all')
  remote=[rec,...remote.filter(v=>v.uid!==rec.uid)];$('scope').value='remote';$('query').value=id;$('historyState').textContent='Showing the matching project.';historyView()
  }catch(e){flash(safe(e))}
 }
@@ -831,15 +929,23 @@ async function reuse(j){
  $('notice').textContent='Settings restored as a draft.'+(missing.length?' Reattach '+missing.join(', ')+'.':'')+(item.origin?' Only available account fields were restored. Check the prompt, references and model inputs.':'')+' Nothing has been submitted.'
  }catch(e){flash(safe(e))}
 }
+function completedSnapshot(){return jobs.filter(j=>j.state==='Done').map(j=>j.uid).join(',')}
+function releaseHistoryUrls(){
+ for(const url of historyUrls.values())URL.revokeObjectURL(url)
+ historyUrls.clear()
+}
 function historyView(){
  const list=$('historyList'),q=$('query').value.trim().toLowerCase(),scope=$('scope').value
  list.replaceChildren()
- for(const url of historyUrls.values())URL.revokeObjectURL(url)
- historyUrls.clear()
+ releaseHistoryUrls()
+ localSnapshot=completedSnapshot()
  const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
+ if(mediaFilter!=='all'&&(j.mode==='sequence'?'video':j.media)!==mediaFilter&&
+    !j.artifacts?.some(a=>[a.mediaType,a.type,a.mimeType?.split('/')[0]].includes(mediaFilter)))return false
  if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
  return [labelOf(j),j.id,j.model,j.identity,j.personaText,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
  }).sort((a,b)=>(b.finished||b.created||0)-(a.finished||a.created||0))
+ if(!rows.length)list.append(node('p',q||scope!=='all'||mediaFilter!=='all'?'No matching generations.':'No generations to show yet.'))
  for(const j of rows){
  const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
  const local=!j.origin,time=j.finished||j.created
@@ -851,6 +957,7 @@ function historyView(){
  if(mobile)historyUrls.set(j.uid,src)
  el.src=src;head.append(el)
  }
+ if(j.origin==='remote')meta.append(node('small',(j.media?j.media.toUpperCase()+' · ':'')+j.id,'stamp'))
  head.append(meta);card.append(head,body,foot)
  foot.append(button('View',async()=>{
  if(body.childNodes.length){body.replaceChildren();return}
@@ -859,16 +966,20 @@ function historyView(){
  const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
  if(output){tab('gallery');output.scrollIntoView({block:'center'});return}
  }else{
- const c=await accountClient()
+ const epoch=historyGeneration,c=await accountClient()
  const files=j.mode==='workflow'?(await c.workflows.get(j.id)).artifacts:(await c.projects.getResult(j.id,{kind:j.media})).jobs
+ if(epoch!==historyGeneration||!card.isConnected)return
  for(const f of files||[]){
+ if(f.sensitiveContentWithheld||f.urlUnavailable==='sensitiveContent')continue
  if(!/^https:\/\//i.test(f.url||''))continue
- const type=f.mediaType||f.type||f.mimeType?.split('/')[0]||j.media
+ const type=f.kind||f.mediaType||f.mimeType?.split('/')[0]||f.type||j.media
  if(!['video','image','audio'].includes(type))continue
- const el=node(type==='image'?'img':type);el.controls=true;el.playsInline=true;el.src=f.url;el.referrerPolicy='no-referrer';body.append(el)
+ const el=node(type==='image'?'img':type);el.controls=true;el.playsInline=true;el.referrerPolicy='no-referrer'
+ el.onerror=()=>el.replaceWith(node('p','This media is no longer available.'))
+ el.src=f.url;body.append(el)
  }
  }
- if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni.'))
+ if(!body.childNodes.length)body.append(node('p','No playable result available from Sogni. The file may have expired.'))
  }catch(e){body.append(node('p',safe(e)))}
  }),button('Reuse settings',()=>reuse(j),'primary'))
  list.append(card)

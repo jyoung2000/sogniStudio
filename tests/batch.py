@@ -9,9 +9,47 @@ with sync_playwright() as p:
  t.route_web_socket('**/connect',lambda ws:ws.on_message(lambda data:print('Socket frame',data[:95])))
  t.route("**/app.js",lambda r:r.fulfill(path=root+"/mockapp.js"))
  t.route("**/fixture",lambda r:r.fulfill(path=root+"/test.mp4",content_type="video/mp4"))
- t.add_init_script("""window.saves=[];window.Takechain={background(){},progress(){},start(n){saves.push(n)},write(){},finish(){},rest(id,url,method,key,mime,body){const d=JSON.parse(body);if(d.billing_mode!=="subscription"||d.sogni_tools!==false)throw Error("billing");setTimeout(()=>tcResponse(id,200,btoa(JSON.stringify({choices:[{message:{content:JSON.stringify({shots:["@image1 dances like @video1 in moonlight","@image1 bows"]})}}]}))),40)}}""")
+ t.add_init_script("""
+  window.saves=[]
+  window.completedRenders=0
+  window.balanceReads=[]
+  // Only a successful mock SDK result changes the simulated account balance.
+  const network=window.fetch.bind(window)
+  window.fetch=async(input,init)=>{
+   const response=await network(input,init)
+   if(response.ok&&new URL(response.url).pathname==='/fixture')completedRenders++
+   return response
+  }
+  window.Takechain={
+   background(){},progress(){},start(n){saves.push(n)},write(){},finish(){},
+   rest(id,url,method,key,mime,body){
+    const path=new URL(url).pathname
+    const reply=(payload,delay=40)=>setTimeout(()=>tcResponse(id,200,btoa(JSON.stringify(payload))),delay)
+    if(method==='GET'){
+     if(key!=='not-a-real-key')throw Error('Wrong account key')
+     const data={
+      '/v2/account/me':{username:'Nova'},
+      '/v1/subscriptions/status':{subscription:{active:true,status:'active',tier:'unlimited_pro'}},
+      '/v4/account/balance':{spark:{net:String(1000-completedRenders*10),premiumCredit:'4.50'}}
+     }[path]
+     if(!data)throw Error('Unexpected account request: '+path)
+     if(data.spark)balanceReads.push(completedRenders)
+     // A balance response may still be pending when another shot finishes.
+     reply({status:'success',data},data.spark&&completedRenders?450:20)
+     return
+    }
+    const d=JSON.parse(body)
+    if(d.billing_mode!=="subscription"||d.sogni_tools!==false)throw Error("billing")
+    reply({choices:[{message:{content:JSON.stringify({shots:["@image1 dances like @video1 in moonlight","@image1 bows"]})}}]})
+   }
+  }
+ """)
  t.goto('http://127.0.0.1:8080/')
- t.click('#account');t.fill('#key','not-a-real-key');t.click('#closeKey')
+ t.click('#account');t.fill('#key','not-a-real-key');t.click('#testKey')
+ t.wait_for_selector('#keyPanel[data-state=verified]')
+ assert t.inner_text('#sparkBalance')=='1,000'
+ assert t.inner_text('#planName')=='Unlimited Pro'
+ t.click('#closeKey')
  t.set_input_files('#refs',root+'/face.png')
  t.wait_for_selector('#assets img')
  t.set_viewport_size({'width':380,'height':820})
@@ -38,7 +76,7 @@ with sync_playwright() as p:
  t.click('#run');t.click('#pause')
  t.wait_for_selector('#pause',state='hidden');print(t.inner_text('#msg'))
  t.click('#run')
- t.wait_for_function("document.querySelector('#msg').textContent.match(/Stopped|Batch complete/)",timeout=180000)
+ t.wait_for_selector('#msg:text-matches("Stopped|Batch complete")',state="attached",timeout=180000)
  print(t.inner_text('#msg'))
  calls=t.evaluate('window.calls')
  assert [c['n'] for c in calls]==[0,1,0,1,1,1]
@@ -46,6 +84,16 @@ with sync_playwright() as p:
  assert [c['photo'] for c in calls]==[True,True,False,False,False,False]
  assert t.locator('#output > div').count()==2
  assert t.evaluate('saves.length')==2
+ # Check the automatic refresh before navigation can trigger a new lookup.
+ # Coalesced requests need only reflect the last successful render.
+ assert t.evaluate('completedRenders')==6
+ t.wait_for_selector('#sparkBalance:has-text("940")',state='attached',timeout=15000)
+ assert t.evaluate('balanceReads.includes(6)')
+ t.click('[data-tab=settings]')
+ assert t.inner_text('#sparkBalance')=='940'
+ assert t.inner_text('#premiumSpark')=='4.5'
+ assert t.inner_text('#accountName')=='Nova'
+ print('PASS · Android automatic Spark refresh after six renders',t.evaluate('balanceReads'))
  t.reload();t.click('[data-tab=history]');t.wait_for_selector('.record:nth-child(2)')
  t.locator('.record .primary').first.click()
  t.wait_for_selector('#create')

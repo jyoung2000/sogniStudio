@@ -26,7 +26,7 @@ input[type=checkbox]{width:19px;height:19px;flex:none}
 .lengths,#ruler,#shotTabs,#cast{display:flex;gap:6px}
 .lengths button,#shotTabs button,#mention{font-size:13px;background:#1c1d24;border:1px solid #33343d;padding:11px 3px;border-radius:10px}
 .lengths button:last-child{width:145%}
-.lengths .selected,#shotTabs .selected{color:var(--accent);background:#352722;border-color:#b37d62}
+.historyKinds .selected,.lengths .selected,#shotTabs .selected{color:var(--accent);background:#352722;border-color:#b37d62}
 #clock{font-size:16px;font-variant-numeric:tabular-nums}
 #durationEditor{margin:8px 0;padding:0 13px 13px;background:#1b1c24;border-radius:14px}
 #durationEditor input{margin-top:5px;background:#101115}
@@ -93,7 +93,13 @@ nav .selected{background:transparent}
 #settings article{border-radius:17px}
 #settings h2{font-size:16px}
 #settings #key{margin:14px 0 8px;background:#111217;font-size:16px}
-#settings #testKey{margin-top:15px}
+.keyActions,.historyKinds{display:flex;gap:9px;margin-top:15px}
+.keyActions button,.historyKinds button{flex:1;min-width:0;padding:11px 5px}
+#saveStatus:not(:empty){color:var(--accent)}
+#saveStatus:empty{display:none}
+#historyState{margin:10px 0 4px;color:#efc3a9}
+#historyList article{content-visibility:auto;contain-intrinsic-size:auto 180px}
+#historyList .stamp{overflow-wrap:anywhere}
 #keyStatus{font-size:13px;margin:12px 0 0}
 #keyPanel[data-state=verified] #keyStatus{color:#9debc9}
 #keyPanel:is([data-state=error],[data-state=invalid]) #keyStatus{color:#ffb8a2}

@@ -16,10 +16,11 @@ with sync_playwright() as p:
         t.add_init_script("""
          const actual=window.fetch.bind(window)
          window.probes=[]
+         window.sentinel='dummy-for-settings-test'
          function respond(path,method,key){
           window.probes.push([path,method])
           const data={
-           '/v2/account/me':{username:key==='slow'?'Old user':'Nova'},
+           '/v2/account/me':{username:key===sentinel?'Saved user':key==='slow'?'Old user':'Nova'},
            '/v4/account/balance':{spark:{net:key==='none'?'0.000000':'12345.123456789012345678',premiumCredit:'125.8000'}},
            '/v1/subscriptions/status':{subscription:key==='none'?{active:false,status:'none'}:
             {active:key!=='paused',status:key==='paused'?'grace_period':'cancel_at_period_end',tier:'unlimited_pro',term:'monthly'}}
@@ -28,11 +29,38 @@ with sync_playwright() as p:
           return [status,JSON.stringify(status===200?{status:'success',data}:{error:'never display '+key})]
          }
          if(MOBILE){
-          window.Takechain={rest(id,url,method,key){
+          // A synchronous Android bridge, persisting only a mock marker across reloads.
+          window.Takechain={
+           saveApiKey(key){
+            sessionStorage.setItem('mockKeystore',key===sentinel?'verified':'unexpected')
+            return true
+           },
+           loadApiKey(){
+            const marker=sessionStorage.getItem('mockKeystore')
+            return marker==='verified'?sentinel:marker?'bad':''
+           },
+           forgetApiKey(){sessionStorage.removeItem('mockKeystore');return true},
+           rest(id,url,method,key){
             const [code,text]=respond(new URL(url).pathname,method,key)
             setTimeout(()=>tcResponse(id,code,btoa(text)),key==='slow'?550:12)
           }}
          }else{
+          window.savedRecord=async()=>{
+           // Poll for the first save without creating an empty database ahead of the app.
+           if(!(await indexedDB.databases()).some(db=>db.name==='TakechainPrivate'))return
+           const db=await new Promise((ok,no)=>{
+            const r=indexedDB.open('TakechainPrivate')
+            r.onsuccess=()=>ok(r.result)
+            r.onerror=()=>no(r.error)
+           })
+           try{
+            const r=db.transaction('keys').objectStore('keys').get('sogni')
+            return await new Promise((ok,no)=>{
+             r.onsuccess=()=>ok(r.result)
+             r.onerror=()=>no(r.error)
+            })
+           }finally{db.close()}
+          }
           window.fetch=async(url,opts)=>{
            if(!String(url).startsWith('/sogni/'))return actual(url,opts)
            if(opts.headers['x-takechain']!=='1')throw Error('Missing client header')
@@ -87,5 +115,62 @@ with sync_playwright() as p:
         assert t.input_value('#s0')=='Retain this scene'
         assert not errors,errors
         print('PASS · account settings, stale responses, precision, errors, refresh and reset', 'Android' if mobile else 'Docker')
+
+        def check_saved():
+            if mobile:
+                assert t.evaluate("sessionStorage.getItem('mockKeystore')==='verified'")
+            else:
+                assert t.evaluate("""async()=>{
+                    const record=await savedRecord()
+                    if(!record)return false
+                    const {key,iv,ciphertext}=record
+                    return key instanceof CryptoKey && key.type==='secret' && !key.extractable &&
+                        iv.byteLength>0 && ciphertext.byteLength>sentinel.length &&
+                        !JSON.stringify(record).includes(sentinel) &&
+                        !new TextDecoder().decode(ciphertext).includes(sentinel)
+                }""")
+            assert t.evaluate("""![JSON.stringify(localStorage),JSON.stringify(sessionStorage),
+                                   document.body.innerText].some(s=>s.includes(sentinel))""")
+
+        def reload_saved():
+            t.reload()
+            t.wait_for_selector('#keyPanel[data-state=verified]',state='attached')
+            assert t.evaluate('probes.length')==3
+            t.click('[data-tab=settings]')
+            assert t.input_value('#key')==''
+            assert t.inner_text('#accountName')=='Saved user'
+            assert t.inner_text('#planName')=='Unlimited Pro'
+            check_saved()
+
+        # Saving an untested key verifies it first, without clicking Test.
+        t.click('[data-tab=settings]')
+        before=t.evaluate('probes.length')
+        t.fill('#key','dummy-for-settings-test')
+        t.click('#saveKey')
+        t.wait_for_selector('#keyPanel[data-state=verified]')
+        assert t.evaluate('probes.length')==before+3
+        t.wait_for_selector('#saveStatus:has-text("Saved.")')
+        assert t.input_value('#key')==''
+        check_saved()
+        reload_saved()
+
+        # A failed replacement must leave the working credential available.
+        t.fill('#key','bad')
+        t.click('#saveKey')
+        t.wait_for_selector('#keyPanel[data-state=invalid]')
+        check_saved()
+        reload_saved()
+
+        t.click('#clearKey')
+        t.wait_for_selector('#saveStatus:has-text("removed")')
+        assert t.evaluate("sessionStorage.getItem('mockKeystore')===null" if mobile else
+                          "async()=>!(await savedRecord())")
+        t.reload()
+        t.wait_for_selector('#add:enabled')
+        t.click('[data-tab=settings]')
+        assert t.input_value('#key')=='' and t.inner_text('#accountName')=='—'
+        assert t.evaluate('probes.length')==0
+        assert not errors,errors
+        print('PASS · save, automatic reload, failed replacement and forget', 'Android' if mobile else 'Docker')
         t.close()
     browser.close()

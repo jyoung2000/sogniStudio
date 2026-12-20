@@ -62,17 +62,20 @@
 <section id=personas hidden></section>
 <section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter value=0 max=2></progress><p id=summary></p><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
 <section id=history hidden><h1 class=pageTitle>History</h1><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
-<button id=sync>Sync Sogni history</button><small id=historyState>Sync recent renders and account workflows. Local results stay available until removed.</small>
+<button id=sync>Refresh history</button><small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>
+<small>Up to 100 renders from the last 7 days, plus previously synced project details and account workflows. Sogni media can expire after about 2 days. Local results stay until removed.</small>
 <details><summary>Find by Sogni project ID</summary><div class=row><input id=lookup placeholder="Project ID"><button id=look style="width:auto">Find</button></div></details>
-<div id=historyList></div><button id=histMore hidden>Load older workflows</button></section>
+<div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
+<div id=historyList></div></section>
 <section id=gallery hidden><h1 class=pageTitle>Gallery</h1><article><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div><details><summary>Individual shots</summary><div id=clips></div></details></article>
 <article><div class=cardtitle data-icon=film><h2>Join local clips</h2></div><p>Pick up to twelve 15-second MP4s with audio. Files are joined in filename order.</p><input id=local type=file accept=video/mp4 multiple><button id=join>Join clips</button></article></section><section id=settings hidden>
 <div class="spread pageTitle"><h1>Settings</h1><button id=closeKey class=link>Done</button></div>
 <article id=keyPanel>
 <div class=spread><h2>Sogni API key</h2><button class=link id=clearKey>Clear key</button></div>
 <input id=key type=password autocomplete=off autocorrect=off autocapitalize=none spellcheck=false placeholder="Enter your developer key" aria-label="Sogni developer API key" aria-describedby=keyPrivacy>
-<small id=keyPrivacy>Used for this session only. Testing your key won’t start a generation or spend Spark.</small>
-<button id=testKey class=primary disabled>Test API key</button>
+<small id=keyPrivacy></small>
+<div class=keyActions><button id=testKey class=primary disabled>Test API key</button><button id=saveKey disabled>Save key</button></div>
+<small id=saveStatus role=status></small>
 <p id=keyStatus role=status aria-live=polite></p>
 </article>
 <article id=accountCard>
@@ -84,11 +87,11 @@
 <strong id=sparkBalance>—</strong>
 <div class=spread><span>Premium Spark credit</span><b id=premiumSpark>—</b></div>
 </div>
-<small>Account-wide balances. Premium credit is shown for reference and isn’t added to the balance.</small>
+<small>Updates after each generation. Premium credit is shown for reference and isn’t added to the balance.</small>
 </article>
 <details id=sessionInfo><summary>Session and storage</summary>
 <p id=help></p>
-<p>Changing or clearing the key removes the displayed account details. Local jobs and personas remain on this device. A running batch keeps the key it started with.</p>
+<p>Testing a key does not spend Spark. Unsaved keys last for this session. Forgetting a key removes it here. Other open sessions and the local project index are unchanged. Local jobs and personas remain on this device. A running batch keeps the key it started with.</p>
 <button id=clear>Reset draft and key</button></details>
 </section>
 </main>

@@ -25,7 +25,7 @@ with sync_playwright() as p:
  time.sleep(8)
  t=openapp()
  print(t.inner_text('#msg'),t.inner_text('#summary'))
- t.wait_for_function("document.querySelector('#msg').textContent.match(/Stopped|Batch complete/)",timeout=60000)
+ t.wait_for_selector('#msg:text-matches("Stopped|Batch complete")',state="attached",timeout=60000)
  print(t.inner_text('#msg'))
  assert t.locator('#output a').count()==2
  assert 'dummy-never-stored' not in open(os.environ['DATA_DIR']+'/queue.json').read()
