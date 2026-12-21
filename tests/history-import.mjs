@@ -241,3 +241,125 @@ test('legacy worker control fields, frame indices and missing audio preserve SDK
  assert.deepEqual(result.missing.map(x=>x.tag),['@audio1'])
  assert.deepEqual(calls,[link('front'),link('keyframe')])
 })
+
+test('typed inputs resolve exact old owners, expire independently and retain explicit context order',async t=>{
+ const calls=storage(t,{[link('fresh')]:image,[link('last')]:image})
+ const signed=[]
+ const status={projectSettings:{input_assets:[
+  {slot:'context_image_3',download_url:link('last')},
+  {role:'contextImage2',jobId:'missing',imageId:'missing-source'},
+  {type:'contextImage1',job_id:'source-job',image_id:'front',signed_url:link('expired'),content_type:'image/png'}
+ ]}}
+ const cli=client(status,{downloadUrl:async p=>{
+  signed.push(p)
+  if(p.jobId==='missing')throw Object.assign(Error('That input is unavailable.'),{status:403})
+  return link('fresh')
+ }})
+ const result=await importProject({j:{...j,model:'flux3_image_klein_sd_int8_convrot'},client:cli})
+ assert.deepEqual(result.params.contextImages,['@image1','@image2','@image3'])
+ assert.deepEqual(result.refs.map(x=>x.tag),['@image1','@image3'])
+ assert.deepEqual(result.missing,[{kind:'image',tag:'@image2',name:'contextImage2'}])
+ assert.deepEqual(calls,[link('expired'),link('fresh'),link('last')])
+ assert.deepEqual(signed,[{jobId:'source-job',type:'contextImage1',imageId:'front',contentType:'image/png'},
+  {jobId:'missing',type:'contextImage2',imageId:'missing-source'}])
+ assert.doesNotMatch(JSON.stringify(result),/signature|source-job|missing-source/)
+})
+
+test('mixed typed images, video and audio preserve per-kind order even when links change',async t=>{
+ const calls=storage(t,{[link('im1')]:image,[link('im2')]:image,[link('music')]:audio,[link('fresh')]:video})
+ const status={request:{inputs:{mediaReferences:[
+  {kind:'image',url:link('im1')},{kind:'audio',url:link('music')},
+  {kind:'video',jobId:'exact',id:'referenceVideo2',downloadUrl:link('old')},{kind:'image',url:link('im2')}
+ ]}}}
+ const signed=[]
+ const cli=client(status,{mediaDownloadUrl:async p=>{signed.push(p);return link('fresh')}})
+ const result=await importProject({j:{...j,media:'video',model:'minimax-h3-ref2va-fp8_r2v'},client:cli})
+ assert.deepEqual(result.params,{referenceImage:'@image1',contextImages:['@image2'],referenceVideo:'@video1',referenceAudio:'@audio1'})
+ assert.deepEqual(signed,[{jobId:'exact',id:'referenceVideo2',type:'referenceVideo'}])
+ assert.deepEqual(calls,[link('im1'),link('im2'),link('old'),link('fresh'),link('music')])
+})
+
+test('probe sparse edit models using only project slots and stop at the first absent optional asset',async t=>{
+ const calls=storage(t,{[link('one')]:image,[link('two')]:image})
+ const signed=[]
+ const cli=client({positivePrompt:'Match pose'},{downloadUrl:async p=>{
+  signed.push(p)
+  return link(({contextImage1:'one',contextImage2:'two'})[p.type]||'no')
+ }})
+ const result=await importProject({j:{...j,model:'flux3_image_klein_sd_int8_convrot'},client:cli})
+ assert.deepEqual(result.params.contextImages,['@image1','@image2'])
+ assert.deepEqual(result.missing,[])
+ assert.deepEqual(signed,['contextImage1','contextImage2','contextImage3'].map(type=>({type,jobId:j.id})))
+ assert.deepEqual(calls,[link('one'),link('two'),link('no')])
+})
+
+test('archive hints and cache lookups are scoped to the requested render and never used for withheld bytes',async t=>{
+ const calls=storage(t)
+ const status={prompt:'On a bridge',steps:12,width:1024,height:1024,
+  completed_worker_jobs:[{id:'other',status:'completed'},{img_id:'chosen',status:'completed'}]}
+ const recoveries=[]
+ const getArchivedResult=async id=>{
+  assert.equal(id,'chosen')
+  return tagged({hasGuideImage:true})
+ }
+ const result=await importProject({j,renderId:'chosen',client:client(status),getArchivedResult,
+  recoverInput:async({projectId,renderId,kind,slot})=>{
+   recoveries.push({projectId,renderId,kind,slot})
+   return new Blob([image])
+  }})
+ assert.deepEqual(recoveries,[{projectId:'p1',renderId:'chosen',kind:'image',slot:'startingImage'}])
+ assert.equal(result.params.startingImage,'@image1')
+ assert.equal(result.refs[0].file.type,'image/png')
+ for(const opts of [{mediaEncrypted:true,startingImage:true},{startingImage:{url:link('private'),media_encrypted:true}},
+  {startingImage:{sensitiveContentWithheld:true}},{startingImage:{result:{mediaEncrypted:true}}}]){
+  const item=await importProject({j,client:client(opts),recoverInput:async()=>{recoveries.push('unexpected')}})
+  assert.deepEqual(item.refs,[])
+ }
+ assert.equal(recoveries.length,1)
+ assert.deepEqual(calls,[])
+})
+
+test('wire frame timings, masks and explicit reference numbered flags stay in their original SDK fields',async t=>{
+ const calls=storage(t,{[link('referenceImage')]:image,[link('contextImage2')]:image,[link('keyframeImage1')]:image})
+ const cli=client({request:{keyFrames:[{hasReferenceImage1:true,hasReferenceImage2:true,hasReferenceVideo1:false,
+  hasReferenceAudio1:false,keyframeFrameIndices:[12],hasKeyframeImage1:true}]}},
+ {downloadUrl:async p=>link(p.type)})
+ const item=await importProject({j:{...j,media:'video',model:'minimax-h3-ref2va-fp8_r2v'},client:cli})
+ assert.deepEqual(item.params,{referenceImage:'@image1',contextImages:['@image2'],keyframes:[{image:'@image3',frameIndex:12}]})
+ assert.deepEqual(calls,[link('referenceImage'),link('contextImage2'),link('keyframeImage1')])
+})
+
+test('explicit previous-output bindings use only that exact artifact or its own renewed URL',async t=>{
+ const calls=storage(t,{[link('refreshed')]:image})
+ const owners=[],mint=[]
+ const status={contextImages:[
+  {sourceProjectId:'earlier',sourceRenderId:'A',url:link('expired')},
+  {jobId:'different',type:'complete',imageId:'B'},
+  {jobId:'p1',type:'complete',imageId:'same-project'},
+  {projectId:'unrelated',outputId:'../bad'}
+ ]}
+ const cli=client(status,{downloadUrl:async p=>{mint.push(p);return link('refreshed')}})
+ const result=await importProject({j:{...j,model:'flux3_image_klein_sd_int8_convrot'},client:cli,
+  getSourceResult:async(p,id)=>{owners.push([p,id]);return p==='earlier'?new Blob([image]):null}})
+ assert.deepEqual(owners,[['earlier','A'],['different','B']])
+ assert.deepEqual(mint,[{jobId:'different',imageId:'B',type:'complete'}])
+ assert.deepEqual(calls,[link('refreshed')])
+ assert.deepEqual(result.refs.map(a=>a.tag),['@image1','@image2'])
+ assert.deepEqual(result.missing.map(a=>a.tag),['@image3','@image4'])
+})
+
+test('rate limit stops further signed lookups but remaining exact local copies can still recover',async t=>{
+ const calls=storage(t)
+ const signed=[]
+ const cli=client({contextImageCount:3},{downloadUrl:async p=>{
+  signed.push(p)
+  throw Object.assign(Error('Slow down'),{status:429})
+ }})
+ const item=await importProject({j:{...j,model:'qwen_image_edit_2511_fp8'},client:cli,
+  recoverInput:async({slot,read})=>slot==='contextImage3'?new Blob([image]):read()})
+ assert.deepEqual(signed,[{jobId:'p1',type:'contextImage1'}])
+ assert.deepEqual(item.refs.map(r=>r.tag),['@image3'])
+ assert.deepEqual(item.missing.map(r=>r.tag),['@image1','@image2'])
+ assert.match(item.warnings.join(' '),/limited/)
+ assert.deepEqual(calls,[])
+})

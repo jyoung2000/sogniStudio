@@ -17,13 +17,14 @@ for(const [name,...aliases] of [
  ['frames','numFrames','frameCount'],['fps','frameRate'],['duration','durationSeconds','videoDuration'],
  ['sampler','samplerName','comfySampler'],['scheduler','comfyScheduler'],['network'],['sizePreset','sizePresetId'],
  ['startingImageStrength','guideImageStrength'],['denoiseStrength','denoisingStrength'],['controlNet'],['shift'],['loras'],['loraStrengths'],
- ['generateAudio'],['outputFormat']
+ ['generateAudio'],['outputFormat'],['ratio','aspectRatio'],['upscaleResolution'],['keyframeFrameIndices'],
+ ['contextImageCount','numContextImages'],['referenceVideoCount'],['referenceAudioCount']
 ])for(const alias of [name,...aliases])fields.set(id(alias),name)
 // Presence hints allow a fresh *project-owned* input lookup. The only
 // transferable value for each enumerated slot is a boolean.
 const inputHints=new Set()
 for(const [name,count] of [['ContextImage',16],['ReferenceVideo',3],['ReferenceAudio',3],
- ['KeyframeImage',8],['StartingImage',0],['ReferenceImage',0],['ReferenceImageEnd',0],
+ ['KeyframeImage',8],['StartingImage',0],['ReferenceImage',9],['ReferenceImageEnd',0],
  ['ReferenceAudioIdentity',0],['ReferenceMask',0],['GuideImage',0],['CnImage',0]]){
  for(let n=0;n<=count;n++){
   const key='has'+name+(n||'')
@@ -41,6 +42,12 @@ function put(out,k,v){
  if(!key||out[key]!=null)return
  if(key.endsWith('Prompt')){
   if(typeof v==='string'&&v.trim()&&v.length<=65536&&!v.includes('\0'))out[key]=v
+ }else if(key==='ratio'){
+  if(typeof v==='string'&&/^\d{1,3}:\d{1,3}$/.test(v))out[key]=v
+ }else if(key==='keyframeFrameIndices'){
+  if(Array.isArray(v)&&v.length>0&&v.length<=8&&v.every(x=>Number.isInteger(x)&&x>=1&&x<=65536))out[key]=v.slice()
+ }else if(key.endsWith('Count')){
+  if(Number.isInteger(v)&&v>=0&&v<=(key==='contextImageCount'?16:3))out[key]=v
  }else if(key==='controlNet'){
   if(!token(v?.name))return
   const c={name:v.name}

@@ -31,7 +31,8 @@ function sources(...roots){
   for(const [k,v] of Object.entries(o))if(v!=null&&v!=='')row[normal(k)]=v
   rows.push(row)
   for(const name of ['params','parameters','settings','request','jobrequest','projectparams',
-   'generationparams','generationsettings','recipe','input','inputs','arguments','metadata','prompts','result']){
+   'generationparams','generationsettings','generationparameters','recipe','input','inputs','arguments',
+   'metadata','prompts','result','projectsettings','requestparams','projectrequest','keyframe','options']){
    if(row[name])visit(row[name],depth+1)
   }
   // Wire-format Sogni settings live in keyFrames[0]. SDK keyframes
@@ -55,7 +56,7 @@ function positive(get){
 // Worker records can appear in multiple places. Combine only entries for the
 // same render, and honor restrictions from any copy before reading its prompt.
 function selectRender(records,renderId){
- const jobs=records.flatMap(x=>[...array(x?.completedWorkerJobs),...array(x?.workerJobs),...array(x?.jobs)])
+ const jobs=records.flatMap(x=>[...array(x?.completedWorkerJobs??x?.completed_worker_jobs),...array(x?.workerJobs??x?.worker_jobs),...array(x?.jobs)])
  const withheld=new Set(jobs.filter(x=>blocked(x)||blocked(x?.result)).map(renderID))
  const available=jobs.filter(x=>x&&!withheld.has(renderID(x))&&(!x.status||['completed','jobCompleted'].includes(x.status)))
  const selected=renderId===undefined?renderID(available[0]):renderId
@@ -70,7 +71,7 @@ export function listedPrompt(record,renderId){
  if(!record||renderId!==undefined&&!validID(renderId))return ''
  const {same,restricted}=selectRender([record],renderId)
  if(restricted)return ''
- return positive(sources(...same))||positive(sources(...same.map(x=>x.parentRequest),record))||''
+ return positive(sources(...same))||positive(sources(...same.map(x=>x.parentRequest??x.parent_request),record))||''
 }
 const scalarKeys={
  width:['imageWidth','outputWidth'],height:['imageHeight','outputHeight'],steps:['stepCount','numInferenceSteps','samplingSteps'],
@@ -129,7 +130,7 @@ function settings(get,seed){
   p.startingImageStrength=Number((1-denoise).toFixed(8))
  return p
 }
-async function embedded({client,projectId,job,media,signal,getArchivedResult}){
+async function embedded({client,projectId,job,media,signal,getArchivedResult,localOnly}){
  const jobId=renderID(job)
  if(!validID(jobId))return {}
  const read=async blob=>{
@@ -143,6 +144,7 @@ async function embedded({client,projectId,job,media,signal,getArchivedResult}){
    if(Object.keys(result).length)return result
   }catch{signal?.throwIfAborted()}
  }
+ if(localOnly)return {}
  const image=media==='image'
  const mint=()=>image?client.projects.downloadUrl({jobId:projectId,imageId:jobId,type:'complete'}):
   client.projects.mediaDownloadUrl({jobId:projectId,id:jobId,type:'complete'})
@@ -159,7 +161,7 @@ async function embedded({client,projectId,job,media,signal,getArchivedResult}){
  return {}
 }
 
-export async function importProject({client,j,signal,getArchivedResult,withReferences=true,renderId}){
+export async function importProject({client,j,signal,getArchivedResult,withReferences=true,renderId,recoverInput,getSourceResult}){
  if(!id(j?.id))throw Error('Invalid Sogni project ID.')
  if(renderId!==undefined&&!validID(renderId))throw Error('Invalid Sogni render ID.')
  signal?.throwIfAborted()
@@ -174,19 +176,22 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
   }
  }
  signal?.throwIfAborted()
- if(project?.id&&project.id!==j.id||j.record?.id&&j.record.id!==j.id)throw Error('Project ID mismatch.')
+ if([project?.id,project?.projectId,j.record?.id,j.record?.projectId].some(x=>x&&x!==j.id))throw Error('Project ID mismatch.')
  const record=j.record||{}
  const {same,restricted,batch}=selectRender([project,record],renderId)
  const job=same[0]
  if(renderId!==undefined&&(!job||restricted))throw Error('The selected render is unavailable.')
- const roots=[...same,...same.map(x=>x.parentRequest),project,record]
+ const roots=[...same,...same.map(x=>x.parentRequest??x.parent_request),project,record]
  const raw=sources(...roots)
  const rawPrompt=positive(sources(...same))||positive(raw)
  let model=project?.model?.id||raw('modelId')||j.model||record.model?.id||string(raw('model'))
  const media=mediaKind(j.media,project?.model?.mediaType,project?.model?.type,raw('mediaType'),record.model?.type)||jobKind(job)
  let extra={}
- if(!restricted&&job&&['image','video'].includes(media)&&(!rawPrompt||!raw('width')||!raw('height')||!raw('steps','stepCount'))){
-  extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult})
+ // Some complete summaries omit all input flags. Check the matching local
+ // result as well, without downloading a second full-size result in that case.
+ const complete=!!(rawPrompt&&raw('width')&&raw('height')&&raw('steps','stepCount'))
+ if(!restricted&&job&&['image','video'].includes(media)&&(!complete||withReferences&&getArchivedResult)){
+  extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult,localOnly:complete})
  }
  signal?.throwIfAborted()
  const get=sources(...roots,extra)
@@ -196,7 +201,7 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
  if(!prompt)warnings.push('No original prompt was available in the project or its media.')
  if(restricted)warnings.push('Encrypted or withheld media could not be restored.')
  if(renderId===undefined&&batch)warnings.push('Using the first available render from this batch.')
- const inputs=withReferences?await restoreInputs({client,projectId:j.id,get,model,media,params,signal,restricted,prompt,warnings}):{refs:[],missing:[]}
+ const inputs=withReferences?await restoreInputs({client,projectId:j.id,renderId:renderID(job),get,model,media,params,signal,restricted,prompt,warnings,recoverInput,getSourceResult}):{refs:[],missing:[]}
  signal?.throwIfAborted()
  const {record:omit,statusRecord:skip,...summary}=j
  return {...summary,model,media,mode:'single',shots:[prompt],params,...inputs,warnings}

@@ -26,14 +26,15 @@ async function signedUrl(path,field,query,key){
  return link
 }
 
-export async function uploadCloudFile(file,kind,apiKey){
+export async function uploadCloudSource(file,kind,apiKey){
  const spec=kinds.get(kind)
  if(!spec||!(file instanceof Blob)||!file.size)throw Error('Choose a non-empty reference file.')
  if(typeof apiKey!=='string'||!apiKey.trim())throw Error('Enter a Sogni API key to upload a reference.')
  const contentType=file.type==='audio/x-m4a'||file.type==='audio/m4a'?'audio/mp4':
   file.type==='audio/mp3'?'audio/mpeg':file.type
  if(!spec.mime.test(contentType))throw Error('Unsupported '+kind+' format for Sogni cloud uploads.')
- const query=new URLSearchParams({type:spec.type,jobId:crypto.randomUUID(),contentType})
+ const jobId=crypto.randomUUID()
+ const query=new URLSearchParams({type:spec.type,jobId,contentType})
  const key=apiKey.trim()
  const upload=await signedUrl(spec.path,'uploadUrl',query,key)
  let response
@@ -44,5 +45,31 @@ export async function uploadCloudFile(file,kind,apiKey){
   throw Error('Reference upload interrupted. Check your connection and try again.')
  }
  if(!response.ok||response.redirected)throw Error('Reference upload failed (HTTP '+response.status+').')
- return signedUrl(spec.path,'downloadUrl',query,key)
+ const cloudUrl=await signedUrl(spec.path,'downloadUrl',query,key)
+ return {cloudUrl,cloudJobId:jobId,cloudLinkedAt:Date.now(),mimeType:contentType}
+}
+
+export async function uploadCloudFile(file,kind,apiKey){
+ return (await uploadCloudSource(file,kind,apiKey)).cloudUrl
+}
+
+// Sogni links expire in 48 hours. Leave a day for the queued run, and
+// never parse a signature or infer a job identifier from a storage URL.
+export function needsCloudRefresh(ref){
+ const age=Date.now()-ref.cloudLinkedAt
+ return !Number.isFinite(age)||age<0||age>=86400000
+}
+export async function refreshCloudSource(ref,apiKey){
+ const {file,kind,cloudJobId:jobId,mimeType:contentType}=ref
+ if(!needsCloudRefresh(ref))return ref
+ if(file?.size)return {...ref,...await uploadCloudSource(file,kind,apiKey)}
+ // If an old local copy was removed, ask Sogni for a fresh download
+ // link for exactly the original upload. Never substitute another file.
+ const spec=kinds.get(kind)
+ if(!spec||!/^[a-f0-9-]{36}$/.test(jobId)||!apiKey)
+  throw Error('This original is unavailable. Replace the Cloud input before submitting.')
+ const query=new URLSearchParams({type:spec.type,jobId})
+ if(spec.mime.test(contentType))query.set('contentType',contentType)
+ const cloudUrl=await signedUrl(spec.path,'downloadUrl',query,apiKey)
+ return {...ref,cloudUrl,cloudLinkedAt:Date.now()}
 }

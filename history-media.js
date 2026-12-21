@@ -17,8 +17,9 @@ export function jobKind(file){
   file?.result?.contentType,file?.result?.mimeType,file?.outputFormat,file?.result?.outputFormat,file?.resultUrl,file?.url)
 }
 export const validID=id=>typeof id==='string'&&/^[\w-]{1,160}$/.test(id)
-export const renderId=x=>x?.imgID||x?.id
-export const restricted=x=>x?.sensitiveContentWithheld||x?.urlUnavailable==='sensitiveContent'||
+export const renderId=x=>x?.imgID||x?.imgId||x?.img_id||x?.imageId||x?.image_id||x?.id
+export const restricted=x=>x?.sensitiveContentWithheld||x?.sensitive_content_withheld||x?.urlUnavailable==='sensitiveContent'||
+ x?.url_unavailable==='sensitiveContent'||x?.media_encrypted||(x?.triggered_nsfw_filter===true&&x?.nsfw_detected!==true)||
  x?.mediaEncrypted||(x?.triggeredNSFWFilter===true&&x?.nsfwDetected!==true)
 const rows=value=>Array.isArray(value)?value:[]
 const playable=kind=>['image','video','audio'].includes(kind)

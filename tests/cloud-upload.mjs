@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {uploadCloudFile} from '../cloud-upload.mjs'
+import {uploadCloudFile,needsCloudRefresh,refreshCloudSource} from '../cloud-upload.mjs'
 
 const key='offline-test-key'
 const upload='https://new-store.example/bucket/a%2Fb?sig=opaque%3D&time=1'
@@ -88,4 +88,28 @@ test('fail closed on errors and insecure or redirected links without exposing se
   })
   assert.equal(network.mock.callCount()-previous,sequence.length)
  }
+})
+
+test('refresh only a known expired binding, never send an API key to a pasted URL',async t=>{
+ const cloudJobId=crypto.randomUUID()
+ const ref={cloudUrl:download,cloudJobId,kind:'image',mimeType:'image/png',cloudLinkedAt:Date.now()}
+ const network=t.mock.method(globalThis,'fetch',async (url,options)=>{
+  assert.equal(options.method,'GET')
+  assert.equal(options.headers['api-key'],key)
+  const path=new URL(url)
+  assert.equal(path.origin,'https://api.sogni.ai')
+  assert.equal(path.pathname,'/v1/image/downloadUrl')
+  assert.equal(path.searchParams.get('type'),'referenceImage')
+  assert.equal(path.searchParams.get('jobId'),cloudJobId)
+  return signed({downloadUrl:'https://storage.test/fresh'})
+ })
+ assert.equal(needsCloudRefresh(ref),false)
+ assert.equal(await refreshCloudSource(ref,key),ref)
+ const old={...ref,cloudLinkedAt:1}
+ assert.equal(needsCloudRefresh(old),true)
+ await assert.rejects(refreshCloudSource({...old,cloudJobId:undefined},key),/original/)
+ assert.equal(network.mock.callCount(),0)
+ assert.equal((await refreshCloudSource(old,key)).cloudUrl,'https://storage.test/fresh')
+ assert.equal(network.mock.callCount(),1)
+ assert.equal(old.cloudUrl,download)
 })

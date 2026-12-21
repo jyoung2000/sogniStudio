@@ -30,6 +30,8 @@ python -u tests/persona-preview.py
 python -u tests/character-sheet.py
 python -u tests/sheet-request.py
 python -u tests/reuse.py
+python -u tests/recover-references.py
+python -u tests/remote-copies.py
 python -u tests/styles.py
 python -u tests/styles-named.py
 python -u tests/saved-store.py
@@ -39,13 +41,14 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
-node --test tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/style-test.mjs
+node --test tests/reference-recovery.mjs tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/video-sizes.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
 python -u tests/create-order.py
 python -u tests/default-workflows.py
 python -u tests/model-defaults.py
 python -u tests/workflow-icons.py
 python -u tests/image-size.py
+python -u tests/video-controls.py
 python -u tests/protected-ui.py
 python -u tests/image-upload.py
 python -u tests/cloud-inputs.py

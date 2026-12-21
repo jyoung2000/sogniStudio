@@ -14,7 +14,7 @@ export function workflowText(plan){
 }
 export function workflowPlan(x){
  const base=[x.input,x.plan,x.request?.input,x.input?.plan,x.definition].find(p=>Array.isArray(p?.steps)&&p.steps.length)
- const mediaReferences=x.mediaReferences||x.request?.mediaReferences||x.input?.mediaReferences
+ const mediaReferences=x.mediaReferences||x.media_references||x.request?.mediaReferences||x.request?.media_references||x.input?.mediaReferences||x.input?.media_references
  if(base)return {input:base,mediaReferences}
  const workflowId=x.templateId||x.template?.id||x.request?.workflowId||x.input?.workflowId
  const inputs=x.inputs||x.request?.inputs||x.input?.inputs
@@ -54,20 +54,27 @@ export async function recentRecords(address,api,key,signal){
  }
  return {recent:[...projects.values()],shortened}
 }
-export async function originalFiles(job,mobile,signal){
+export async function readOriginal(job,i,mobile,signal){
+ signal.throwIfAborted()
+ const ref=job.refs[i]
+ let file=ref.file
+ if(!mobile&&!(file instanceof Blob)&&/^[a-f0-9-]{36}$/.test(job.uid)){
+  try{
+   const response=await fetch('/input/'+job.uid+'/'+i,{headers:{'x-takechain':'1'},signal,cache:'no-store',redirect:'error'})
+   if(response.ok)file=await response.blob()
+  }catch{signal.throwIfAborted()}
+ }
+ if(!(file instanceof Blob)||!file.size)return null
+ const type=file.type&&file.type!=='application/octet-stream'?file.type:ref.mimeType||({image:'image/png',video:'video/mp4',audio:'audio/wav'})[ref.kind]
+ return file instanceof File?file:new File([file],ref.name||ref.tag,{type})
+}
+export async function originalFiles(job,mobile,signal,check){
  const refs=[]
  for(const [i,ref] of (job.refs||[]).entries()){
-  signal.throwIfAborted()
-  let file=ref.file
-  if(!mobile&&!(file instanceof Blob)&&/^[a-f0-9-]{36}$/.test(job.uid)){
-   try{
-    const response=await fetch('/input/'+job.uid+'/'+i,{headers:{'x-takechain':'1'},signal,cache:'no-store',redirect:'error'})
-    if(response.ok)file=await response.blob()
-   }catch{signal.throwIfAborted()}
+  let file=await readOriginal(job,i,mobile,signal)
+  if(file&&check){
+   try{if(!await check(ref,file))file=null}catch{file=null}
   }
-  if(!(file instanceof Blob)||!file.size){refs.push({...ref,file:null});continue}
-  const type=file.type&&file.type!=='application/octet-stream'?file.type:ref.mimeType||({image:'image/png',video:'video/mp4',audio:'audio/wav'})[ref.kind]
-  if(!(file instanceof File))file=new File([file],ref.name||ref.tag,{type})
   refs.push({...ref,file})
  }
  return {...job,refs}
@@ -85,7 +92,7 @@ export function splitReferences(item,library){
    for(const a of refs)if(!a.file)warnings.push('Reattach '+tag+' to replace missing '+a.tag+' '+(a.name||a.kind)+'.')
   }else{
    const profile=library.find(a=>a.id===p.id&&a.handle===p.handle)
-   if(profile){
+   if(profile&&!refs.some(a=>a.inputKey)){
     people.push({...profile,skip:p.skip,mute:p.mute})
     warnings.push(tag+' uses the current library copy. Check the selected photos.')
    }else warnings.push('Reattach '+tag+' from Personas. Its original photos are unavailable.')

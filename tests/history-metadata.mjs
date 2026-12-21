@@ -106,3 +106,12 @@ test('Sogni wire payload recovers keyFrames settings and interprets starting-ima
  assert.deepEqual(out,{positivePrompt:'A quiet river',modelId:'qwen_image_edit_2511_fp8',startingImageStrength:.3,hasStartingImage:true,hasContextImage1:true,
   sampler:'euler',scheduler:'simple',loras:['portrait'],loraStrengths:[.5]})
 })
+
+test('worker input counts, frame timing and ratio survive without importing embedded URLs',async()=>{
+ const saved={aspectRatio:'9:16',upscaleResolution:1080,keyframeFrameIndices:[8,74],hasKeyframeImage1:true,
+  hasKeyframeImage2:true,hasReferenceImage2:true,contextImageCount:2,referenceAudioCount:1,
+  hasReferenceImage1:'https://blocked.example/x',referenceVideoCount:9,keyframes:[{frameIndex:8,image:'unsafe'}]}
+ const out=await readMetadata(png(chunk('tEXt',pack('Sogni\0',JSON.stringify(saved)))))
+ assert.deepEqual(out,{ratio:'9:16',upscaleResolution:1080,keyframeFrameIndices:[8,74],hasKeyframeImage1:true,
+  hasKeyframeImage2:true,hasReferenceImage2:true,contextImageCount:2,referenceAudioCount:1})
+})

@@ -83,6 +83,29 @@ function actionFor(j,index,continuation=''){
  return `Full story: ${j.shots[0]}\nRender only seconds ${start}–${end} of ${total} (part ${index+1} of ${plan.length}). ${beat} ${ending} Keep the subjects, wardrobe, lighting and screen direction consistent unless the story changes them. Speak dialogue only during its matching action.`
 }
 
+// The H3 Projects API uses 32px steps. Two-stage models take the
+// half-resolution canvas. Store the requested output tier alongside the
+// job so later shots and a resume cannot accidentally change resolution.
+// https://docs.sogni.ai/models/minimax-h3/
+export function h3VideoSizes(model){
+ const doubled=model.endsWith('_2stage'),scale=doubled?2:1
+ const tiers=doubled?[['768','768p',1344,768],['1080','1080p',1920,1088],['1440','2K',2688,1536]]:
+  model==='minimax-h3-ref2va-fp8_r2v_turbo'?[['544','544p',960,544,704]]:
+  [['768','768p',1344,768],isControl(model)?['480','480p',864,480]:['544','544p',960,544]]
+ return tiers.flatMap(([id,label,long,short,square=short])=>
+  [['landscape','16:9',long,short],['portrait','9:16',short,long],['square','1:1',square,square]]
+   .map(([shape,ratio,width,height])=>({
+    id,label,shape,ratio,width,height,params:{width:width/scale,height:height/scale}
+   })))
+}
+function sequenceSize(job){
+ const shape=job.square?'square':job.portrait?'portrait':'landscape'
+ const selected=h3VideoSizes(job.model).find(c=>c.shape===shape&&
+  (job.videoResolution==null||c.id===String(job.videoResolution)))
+ if(!selected)throw Error('Choose a supported resolution for this video model.')
+ return selected.params
+}
+
 export async function sequenceRequest(job,index,cut){
  const window=sourceWindow(job,index)
  if(!window)return request(job,index)
@@ -102,7 +125,7 @@ export async function sequenceRequest(job,index,cut){
   .filter(Boolean).join('\n').replace(/@[\w-]+/g,t=>tags.get(t)??t)
  return {type:'video',network:'fast',numberOfMedia:1,modelId:j.model,billingMode:'subscription',tokenType:'spark',
   frames:124+17*Math.max(0,Math.ceil((24*seconds-124)/17)),
-  width:j.square||j.portrait?768:1344,height:j.portrait?1344:768,
+  ...sequenceSize(j),
   referenceVideo:file,...(image?{referenceImage:image.file}:{}),
   generateAudio:true,controlNet:j.controlNet,positivePrompt:styled(text,j)}
 }
@@ -253,12 +276,7 @@ export function workflowClient(apiKey){
 async function request(j,i){
  const seconds=sequencePlan(j)[i]
  const frames=124+17*Math.max(0,Math.ceil((24*seconds-124)/17))
- // Two-stage models double the requested canvas on the worker.
- const scale=j.model.endsWith('_2stage')?2:1
- const turbo=j.model==='minimax-h3-ref2va-fp8_r2v_turbo'
- const long=turbo?960:1344,short=turbo?544:768,square=turbo?704:768
- const width=(j.square?square:j.portrait?short:long)/scale
- const height=(j.square?square:j.portrait?long:short)/scale
+ const {width,height}=sequenceSize(j)
  const video={type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',
   modelId:j.model,frames,generateAudio:true,width,height}
  if(isTextSequence(j.model)){

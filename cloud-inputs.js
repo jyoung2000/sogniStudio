@@ -1,6 +1,6 @@
 // Simple hosted steps get controls for the inputs the tool understands. Leave
 // dependency graphs and explicit media bindings under the user's control.
-import {uploadCloudFile} from './cloud-upload.mjs'
+import {uploadCloudSource,needsCloudRefresh,refreshCloudSource} from './cloud-upload.mjs'
 import {cloudModelKey} from './cloud-models.mjs'
 const $=id=>document.getElementById(id)
 const photoTools=new Set(['image_to_3d','remove_background','segment_image','edit_image','upscale_image','animate_photo','restore_photo','apply_style','change_angle','orbit_video','analyze_image'])
@@ -107,7 +107,54 @@ export function validateCloud(plan,template){
   if(!Number.isInteger(i)||i>=0||!secure(refAt(plan,field,i)?.url))throw Error('Attach '+field.label.toLowerCase()+' or specify its binding under Workflow steps and inputs.')
  }
 }
-export function setupCloudInputs({key,lock,flash,protection,account}){
+// Only typed input positions can retrieve a stored file. A matching string
+// inside a prompt or an arbitrary extra JSON field is never a media binding.
+function bindings(plan,originals){
+ const result=new Map(),counts={image:0,video:0,audio:0}
+ function attach(container,key,kind,slot){
+  if(!mediaTypes.includes(kind))return
+  const tag='@'+kind+(++counts[kind])
+  const url=container[key]
+  const ref=originals.get(url)
+  if(!ref||ref.kind!==kind||ref.cloudSlot!==slot)return
+  if(!result.has(url))result.set(url,{ref,tag,targets:[]})
+  result.get(url).targets.push({container,key})
+ }
+ if(Array.isArray(plan.mediaReferences)){
+  for(const item of plan.mediaReferences)if(item?.url)attach(item,'url',item.kind)
+ }
+ if(plan.workflowId&&plan.inputs){
+  for(const [name,value] of Object.entries(plan.inputs)){
+   const kind=originals.get(value)?.kind
+   if(kind)attach(plan.inputs,name,kind,name)
+  }
+ }
+ return result
+}
+export function setupCloudInputs({key,lock,flash,protection,account,keepFile=f=>f}){
+ let originals=new Map(),currentTemplate
+ const previews=new Set()
+ function release(){
+  for(const value of previews)URL.revokeObjectURL(value)
+  previews.clear()
+ }
+ function paint(node,ref){
+  if(node.preview){URL.revokeObjectURL(node.preview);previews.delete(node.preview);node.preview=null}
+  node.replaceChildren()
+  node.hidden=!ref
+  if(!ref)return
+  const file=ref.file
+  if(file?.size&&ref.kind==='image'){
+   const img=document.createElement('img')
+   img.alt='';img.width=56;img.height=56
+   node.preview=img.src=URL.createObjectURL(file)
+   previews.add(img.src)
+   img.style.cssText='object-fit:cover;border-radius:10px;vertical-align:middle;margin-right:8px'
+   node.append(img)
+  }
+  node.append((file?.size?'Attached · ':'Hosted link only · ')+ref.name)
+  if(needsCloudRefresh(ref))node.append(' · Link refreshes when you confirm.')
+ }
  const root=$('cloudInputs')
  const read=()=>JSON.parse($('plan').value)
  const save=p=>{$('plan').value=JSON.stringify(p,null,2)}
@@ -126,7 +173,16 @@ export function setupCloudInputs({key,lock,flash,protection,account}){
   url.value=current||''
   url.autocomplete='off'
   url.placeholder='Paste an HTTPS link or upload a file'
-  url.oninput=()=>set(url.value.trim())
+  const status=document.createElement('small')
+  status.className='cloudAttachment'
+  status.setAttribute('role','status')
+  root.append(status)
+  const check=()=>{
+   const ref=originals.get(url.value.trim())
+   paint(status,ref?.kind===field.kind&&ref.cloudSlot===field.slot?ref:null)
+  }
+  check()
+  url.oninput=()=>{set(url.value.trim());check()}
   const file=input('Upload '+field.kind+' to Sogni','file')
   file.accept=allowed[field.kind]
   file.onchange=()=>lock(async()=>{
@@ -136,9 +192,18 @@ export function setupCloudInputs({key,lock,flash,protection,account}){
    protection.check({mode:'workflow'})
    const old=$('plan').value
    flash('Uploading to Sogni…')
-   const value=await uploadCloudFile(f,field.kind,apiKey)
-   if(apiKey!==account.value()||!url.isConnected||old!==$('plan').value)throw Error('Draft or account changed. Reattach the file.')
-   url.value=value;set(value);flash('Attached '+f.name)
+   const stored=await keepFile(f)
+   const checkDraft=()=>{
+    if(apiKey!==account.value()||!url.isConnected||old!==$('plan').value)throw Error('Draft or account changed. Reattach the file.')
+   }
+   checkDraft()
+   const upload=await uploadCloudSource(stored,field.kind,apiKey)
+   checkDraft()
+   originals.set(upload.cloudUrl,{...upload,kind:field.kind,role:field.label,cloudSlot:field.slot,name:f.name,file:stored})
+   url.value=upload.cloudUrl;set(url.value);check()
+   const active=bindings(read(),originals)
+   for(const link of originals.keys())if(!active.has(link))originals.delete(link)
+   flash('Attached '+f.name)
   })
  }
  function templateField(slot,plan){
@@ -149,7 +214,7 @@ export function setupCloudInputs({key,lock,flash,protection,account}){
    p.inputs={...p.inputs,[name]:value}
    save(p)
   }
-  if(mediaTypes.includes(slot.type)&&!slot.multiple)return source({label,kind:slot.type},value,write)
+  if(mediaTypes.includes(slot.type)&&!slot.multiple)return source({label,kind:slot.type,slot:name},value,write)
   const bool=slot.type==='boolean',num=slot.type==='number'
   const choices=bool?['true','false']:slot.type==='select'?slot.options:null
   const el=input(label,num&&!slot.multiple?'number':'text',!slot.multiple&&choices?['',...choices]:null)
@@ -161,8 +226,12 @@ export function setupCloudInputs({key,lock,flash,protection,account}){
    write(!s?undefined:slot.multiple?s.split(',').map(x=>cast(x.trim())):cast(s))
   }
  }
- return (plan,template)=>{
+ function display(plan,template){
+  currentTemplate=template
+  release()
   root.replaceChildren()
+  const active=bindings(plan,originals)
+  for(const link of originals.keys())if(!active.has(link))originals.delete(link)
   const step=simple(plan)
   if(template){
    for(const slot of template.inputs||[])templateField(slot,plan)
@@ -188,10 +257,44 @@ export function setupCloudInputs({key,lock,flash,protection,account}){
     field.oninput=()=>{const p=read();simple(p).arguments.voiceDescription=field.value;save(p)}
    }
   }
+  // A restored template may no longer be in the dropdown after a
+  // restart. Its original media fields remain editable in that case.
+  if(!template&&plan.workflowId)for(const {ref} of active.values()){
+   if(ref.cloudSlot)templateField({name:ref.cloudSlot,type:ref.kind},plan)
+  }
   if(root.querySelector('[type=file]')){
    const note=document.createElement('small')
-   note.textContent='Uploads go directly to Sogni. Run within 48 hours or replace expired links.'
+   note.textContent='Uploads go to Sogni. Takechain keeps a copy with the job and refreshes older uploads when you confirm. Run queued links within 48 hours.'
    root.append(note)
   }
  }
+ display.restore=(plan,refs)=>{
+  originals=new Map(refs.filter(r=>r.cloudUrl&&mediaTypes.includes(r.kind)).map(ref=>[ref.cloudUrl,ref]))
+  return bindings(plan,originals).size
+ }
+ display.prepare=async plan=>{
+  const refs=[]
+  const active=bindings(plan,originals)
+  const old=$('plan').value
+  let changed=false
+  for(const {ref,targets,tag} of active.values()){
+   let current=ref
+   if(needsCloudRefresh(ref)){
+    const apiKey=key()
+    protection.check({mode:'workflow'})
+    current=await refreshCloudSource(ref,apiKey)
+    if(apiKey!==account.value()||old!==$('plan').value)throw Error('Draft or account changed. Review the Cloud inputs.')
+    for(const {container,key} of targets)container[key]=current.cloudUrl
+    changed=true
+   }
+   if(current.file?.size)refs.push({...current,tag})
+  }
+  if(changed){
+   originals=new Map(refs.map(ref=>[ref.cloudUrl,ref]))
+   save(plan)
+   display(plan,currentTemplate)
+  }
+  return refs
+ }
+ return display
 }
