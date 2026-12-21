@@ -7,6 +7,8 @@ export TEST_DIR="$tmp"
 if command -v javac >/dev/null; then
  javac -d "$tmp" android/SogniHeaders.java tests/SogniHeadersTest.java
  java -cp "$tmp" studio.takechain.queue.SogniHeadersTest
+ javac -d "$tmp" android/QueueRun.java tests/QueueRunTest.java
+ java -cp "$tmp" studio.takechain.queue.QueueRunTest
  javac -d "$tmp" android/ReferenceInputs.java android/MediaNotes.java tests/ReferenceInputsTest.java
  java -cp "$tmp" studio.takechain.queue.ReferenceInputsTest
 fi
@@ -65,7 +67,7 @@ python -u tests/style-capture.py
 python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
-node --test tests/screenwriter.mjs tests/render-monitor.mjs
+node --test tests/screenwriter.mjs tests/render-monitor.mjs tests/queue-recovery.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
 node --test tests/reference-archive.cjs

@@ -1,4 +1,4 @@
-# Takechain Studio 0.21
+# Takechain Studio 0.22
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -98,9 +98,9 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 
 ### References and Screenwriter
 
-<img alt="Saved persona picker and a reference image with its remove button below" src="docs/references.png" width="285"> <img alt="Mention menu in the prompt with a matching image and upload shortcuts" src="docs/mentions.png" width="260">
+<img alt="Saved persona picker and a reference image with the tag and remove button side by side" src="docs/references.png" width="285"> <img alt="Mention menu in the prompt with a matching image and upload shortcuts" src="docs/mentions.png" width="260">
 
-Select **Add a persona** to attach a saved character. Each reference preview sits above its × remove button. Tap the role name on a video reference to change how it guides the shot. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
+Select **Add a persona** to attach a saved character. Image, video and audio previews sit above a single row with a blue @ tag and a remove button. Tap the tag to insert it into the prompt, or × to remove the file. **Roles** opens the optional guidance controls for a video draft. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
 
 Screenwriter uses the selected workflow, model, framing and shot lengths. When expanding a single brief, it can place dialogue in a later shot while checking quoted text and mentions across the whole sequence. Per-shot editing keeps quoted lines in their original shots.
 
@@ -247,14 +247,20 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.20 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.21 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
 3. Start the queue and wait for the foreground service notification before leaving the app. Tapping the notification brings you back. Long videos can require substantial free space and processing time. Try one short sequence before a large batch.
 4. Completed MP4 and WebM jobs publish to the system video library under Movies/Takechain. Local joins also save automatically. Gallery apps may take a moment to index them. The in-app gallery keeps a second copy until you use Forget local copy. That does not erase the shared gallery file.
 
-Home, Back and ordinary task dismissal are intended to leave the job running. A foreground service keeps the process active with a notification and a limited CPU wake lock. The rendering engine is a retained Android WebView. Android, battery management and network restrictions can still suspend it. If necessary set Takechain Studio battery usage to Unrestricted in phone Settings. Force-stop, system termination, reboot, or removing app storage are different. After a restart, check your account and select Resume batch. Re-enter your key if you did not save it. Android does not restart the service at boot. Force-stop does not cancel an accepted remote render.
+### Background rendering
+
+Tap **Generate now** or **Run batch** while the app is open. After the queue starts, you can switch apps, lock the phone or swipe Takechain out of Recents. Android runs a foreground service with a progress notification and a limited CPU wake lock. It can host the rendering engine without a visible screen. An independent FFmpeg worker extracts the frame for the next shot. Tap the notification to return. **Add to queue** saves a draft for later.
+
+Use **Settings → Save key** before starting for recovery if Android reclaims the process. If Android restarts the service or replaces the renderer, the service checks its run ID, the saved account key and the approved job list. It retrieves accepted renders using their Sogni IDs and continues from saved clips. Unrelated waiting jobs stay queued. A pause, missing key, changed account, pending approval or uncertain submission requires review. Check Sogni History before manually retrying a job without an ID.
+
+Android may limit background execution, network access or service time. If needed, allow unrestricted battery use for Takechain in your phone settings. Android’s **Stop** or **Force stop**, a reboot or an OS restriction can interrupt a run. Reopen **Queue** and review **Resume batch**. Stopping the app does not cancel a render already accepted by Sogni. For long unattended sessions, start the batch directly in Docker and leave the container running. Closing the browser tab is safe. Android and Docker have separate queues.
 
 The private WebView database stores queued input copies, roles, prompt text, completed shots, job IDs when available, and exports. Queue storage is separate from the native backup index. Keep storage available. Clearing app data or uninstalling removes this queue. Check Sogni before retrying a stopped or interrupted item, because a submitted shot may have completed without being downloaded. Previous locally checkpointed shots are reused. No automatic retry of an uncertain paid submission.
 
@@ -262,8 +268,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.21-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.21
+    docker load -i Takechain-0.22-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.22
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

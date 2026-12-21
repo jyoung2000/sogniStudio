@@ -138,7 +138,9 @@ def exercise(page, root, tmp):
     click('#reverseApply')
     expect(loc('#kind')).to_have_value('image')
     expect(loc('#s0')).to_have_value('A yellow linocut')
-    expect(loc('.asset')).to_contain_text('sketch.png')
+    expect(loc('.asset .tag')).to_have_text('@image1')
+    expect(loc('.asset')).not_to_contain_text('sketch.png')
+    assert loc('.asset img').evaluate('img=>img.complete&&img.naturalWidth>0')
     assert not errors and not page.evaluate('unexpected'), (errors, page.evaluate('unexpected'))
     print('PASS · Reverse editor into Create and saved prompts, queued source offset and opt-in model isolation')
 

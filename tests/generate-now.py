@@ -109,15 +109,22 @@ def exercise(page, mobile):
     click('[data-secs="15"]')
     click('#createAdvanced > summary')
     page.fill('#copies', '2')
+    if mobile:
+        # Watch every update, even when Chromium finishes a short fixture
+        # between two Playwright polls.
+        page.evaluate('''()=>{
+          window.progressSeen=[]
+          const bar=document.querySelector('#directMeter')
+          new MutationObserver(()=>progressSeen.push([bar.value,bar.getBoundingClientRect().width,
+            document.querySelector('#queue').textContent])).observe(bar,{attributes:true})
+        }''')
     generate.click()
     expect(generate).to_be_disabled()
     expect(loc('#create')).to_be_visible()
     expect(jobs).to_have_count(initial + 3)
-    if mobile:
-        expect(loc("#directMeter")).to_have_attribute("value", "0.43")
-        expect(loc('#directMeter')).to_be_visible()
-        expect(jobs.nth(initial+1)).to_contain_text('43%')
     expect(jobs.nth(initial + 2)).to_contain_text('Done', timeout=90000)
+    if mobile:
+        assert page.evaluate("progressSeen.some(([v,w,text])=>v===0.43 && w>0 && text.includes('43%'))")
     expect(generate).to_be_enabled()
     expect(loc('#create')).to_be_visible()
     expect(loc('#s0')).to_have_value(CURRENT)

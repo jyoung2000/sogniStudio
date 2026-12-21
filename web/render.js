@@ -59,6 +59,22 @@ async function prepare(wasm,file,duration){
 }
 onmessage=async ({data})=>{
  try{
+  if(data.lastFrame){
+   // Decode independently of the activity, screen visibility or video controls.
+   const core=await createFFmpegCore({wasmBinary:await (await fetch('ffmpeg-core.wasm')).arrayBuffer()})
+   const fs=core.FS
+   fs.mkdir('/raw')
+   fs.mount(fs.filesystems.WORKERFS,{blobs:[{name:'input.mp4',data:data.lastFrame}]},'/raw')
+   if(!Number.isFinite(data.seconds)||data.seconds<5||data.seconds>15)throw Error('Invalid shot duration.')
+   if(core.exec('-loglevel','error','-threads','1','-filter_threads','1','-protocol_whitelist','file','-f','mov',
+    '-enable_drefs','0','-use_absolute_path','0','-ss',String(data.seconds-1/24),
+    '-i','/raw/input.mp4','-map','0:V:0','-map_metadata','-1','-an',
+    '-threads','1','-c:v','png','-fps_mode','passthrough','-frames:v','1','-f','image2','frame%04d.png'))throw Error('Closing frame extraction failed.')
+   const bytes=fs.readFile('frame0001.png')
+   if(!bytes.length)throw Error('No closing frame available.')
+   postMessage({frame:new Blob([bytes],{type:'image/png'})})
+   return
+  }
   const files=data.files||data
   const durations=data.durations||files.map(()=>15)
   if(files.length<1||files.length>40||files.length!==durations.length||

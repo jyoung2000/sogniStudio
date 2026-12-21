@@ -35,7 +35,9 @@ import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
 import {render,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
-import {connected} from './engine.mjs'
+import {connected,bounded} from './engine.mjs'
+import {selection,recoverSelection} from './queue-recovery.mjs'
+import {readMetadata} from './history-metadata.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
 import {styleControls} from './styles.js'
@@ -181,7 +183,18 @@ function show(blob,name,box){
  }
  $(box).append(row);watch(blob)
 }
-function frame(blob,seconds){
+async function frame(blob,seconds){
+ // Video elements may stop decoding when the Android task is hidden.
+ if(mobile&&Takechain.beginQueue){
+  const worker=new Worker('render.js')
+  try{
+   return await bounded(new Promise((ok,no)=>{
+    worker.onerror=()=>no(Error('Closing frame encoder unavailable.'))
+    worker.onmessage=({data})=>data.error?no(Error(data.error)):ok(data.frame)
+    worker.postMessage({lastFrame:blob,seconds})
+   }),90000,'Closing frame extraction timed out.')
+  }finally{worker.terminate()}
+ }
  return new Promise((resolve,reject)=>{
  const v=document.createElement('video'),src=URL.createObjectURL(blob)
  v.muted=true;v.playsInline=true
@@ -193,9 +206,16 @@ function frame(blob,seconds){
 }
 async function join(files,durations=files.map(()=>15)){
  if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
- for(const [i,file] of files.entries())await new Promise((ok,no)=>{
+ for(const [i,file] of files.entries()){
+ if(mobile&&Takechain.beginQueue){
+  const {movieSeconds}=await readMetadata(file)
+  if(!(movieSeconds>=durations[i]-.08&&movieSeconds<17))throw Error('A clip is too short or too long for its target duration.')
+  continue
+ }
+ await new Promise((ok,no)=>{
  const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{URL.revokeObjectURL(v.src);if(v.duration>=durations[i]-.08&&v.duration<17)ok();else no(Error('A clip is too short or too long for its target duration.'))};v.onerror=()=>no(Error('Unsupported video'));v.src=URL.createObjectURL(file)
  })
+ }
  status('Loading local encoder…')
  const w=new Worker('render.js')
  try{
@@ -357,19 +377,25 @@ function showMissingInputs(){
  }
 }
 $('closePurpose').onclick=()=>$('referencePurpose').close()
-function editPurpose(asset,trigger){
- const roles=asset.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure']
- $('purposeName').textContent='Use '+asset.tag+' as'
- $('purposeOptions').replaceChildren(...roles.map(role=>{
-  const choice=button(role,()=>{
-   asset.role=role
-   trigger.textContent=role
-   $('referencePurpose').close()
-   suggest()
-  })
-  choice.setAttribute('aria-pressed',String(role===asset.role))
-  return choice
- }))
+$('editRoles').onclick=()=>{
+ const panel=$('purposeOptions')
+ panel.replaceChildren()
+ for(const asset of assets.filter(a=>a.kind!=='audio')){
+  const roles=asset.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure']
+  const group=node('div','','roleChoices')
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',asset.tag)
+  for(const role of roles){
+   const choice=button(role,()=>{
+    asset.role=role
+    for(const item of group.children)item.setAttribute('aria-pressed',String(item===choice))
+    suggest()
+   })
+   choice.setAttribute('aria-pressed',String(role===asset.role))
+   group.append(choice)
+  }
+  panel.append(node('strong',asset.tag),group)
+ }
  $('referencePurpose').showModal()
 }
 function renderAssets(){
@@ -377,23 +403,21 @@ function renderAssets(){
  sourceDisplay()
  $('refCount').textContent=assets.length+' added'
  $('assets').replaceChildren()
+ $('editRoles').hidden=!sequence()||!assets.some(a=>a.kind!=='audio')
  for(const a of assets){
  const el=node('div','','asset'),thumb=node(a.kind==='image'?'img':a.kind)
+ el.dataset.kind=a.kind
  thumb.src=a.url
- if(a.kind!=='image'){thumb.controls=true;thumb.muted=true;thumb.playsInline=true}
  if(a.kind==='image')thumb.alt='Reference '+a.tag
- const body=node('div')
- body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')))
- if(imageMode()&&a.kind==='image')body.append(node('small','Photo '+(assets.filter(x=>x.kind==='image').indexOf(a)+1)))
- if(sequence()&&a.kind!=='audio'){
-  const role=button(a.role,()=>editPurpose(a,role),'assetRole')
-  role.setAttribute('aria-haspopup','dialog')
-  role.title='Change how this reference is used'
-  body.append(role)
+ else{
+  thumb.controls=true;thumb.preload='metadata';thumb.playsInline=true
+  thumb.setAttribute('aria-label','Preview '+a.tag)
  }
+ const tag=button(a.tag,()=>insert(a),'tag')
+ tag.title='Insert '+a.tag+' into the prompt'
  const remove=button('×',()=>{assets.splice(assets.indexOf(a),1);URL.revokeObjectURL(a.url);renderAssets()})
  remove.ariaLabel='Remove '+a.tag
- el.append(thumb,body,remove);$('assets').append(el)
+ el.append(thumb,tag,remove);$('assets').append(el)
  }
  suggest()
 }
@@ -859,6 +883,14 @@ $('mode').onchange=()=>{
  $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
 let db
+// Separate, small IDB record so a pause can disarm recovery without copying video.
+async function runRecord(action,value){
+ const tx=db.transaction('batch',action==='get'?'readonly':'readwrite')
+ const saved=tx.objectStore('batch')
+ const request=action==='get'?saved.get('activeRun'):action==='put'?saved.put(value,'activeRun'):saved.delete('activeRun')
+ await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error)})
+ return request.result
+}
 async function store(){
  const tx=db.transaction('batch','readwrite')
  tx.objectStore('batch').put(jobs,'queue')
@@ -992,6 +1024,10 @@ function draw(){
  protection.controls()
  showDirectProgress()
  $('pause').hidden=mobile?!running:!serverBusy
+ $('backgroundState').hidden=$('pause').hidden
+ if(!$('backgroundState').hidden)$('backgroundState').textContent=mobile?
+  'Rendering in the background. You can leave the app.'+(account.savedKey()===account.value()?'':' Save your key before the next run for restart recovery.'):
+  'Docker is rendering. You can close this tab.'
  meter($('meter'),jobs)
  $('statusLine').textContent=running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
@@ -1126,11 +1162,29 @@ function showDirectProgress(){
 }
 $('add').onclick=()=>lock(()=>enqueue())
 $('generateNow').onclick=()=>lock(()=>batch(true))
-$('pause').onclick=()=>{if(mobile)paused=true;else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
+$('pause').onclick=()=>{if(mobile){paused=true;void runRecord('delete').catch(()=>{})}else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
 async function batch(direct=false,collect=null){
  if(makingSheet||previewing)return flash('Finish the current preview first.')
  if(running||serverBusy)return
  const apiKey=key()
+ // Start while the user action is still in the foreground, before preflight,
+ // model checks or copying references can move us past Android's start window.
+ if(mobile&&Takechain.beginQueue){
+  const token=crypto.randomUUID()
+  if(!Takechain.beginQueue(token))throw Error('Keep Takechain open and start the queue again. Android could not start background processing.')
+  return withService(token,()=>prepareBatch(apiKey,direct,collect,token))
+ }
+ return prepareBatch(apiKey,direct,collect)
+}
+async function withService(token,operation){
+ let result=''
+ try{result=await operation()||''}
+ catch(e){result='Queue needs attention. Open Takechain to review.';throw e}
+ finally{
+  try{await runRecord('delete')}finally{Takechain.endQueue(token,result)}
+ }
+}
+async function prepareBatch(apiKey,direct,collect,token){
  if(collect)protection.check(collect)
  else if(direct||!jobs.some(j=>j.state!=='Done'))protection.check({mode:$('mode').value,model:picked()?.id,media:picked()?.mediaType})
  else for(const j of jobs)if(j.state!=='Done')protection.check(j)
@@ -1159,14 +1213,21 @@ async function batch(direct=false,collect=null){
  else await server('run',null,apiKey)
  return
  }
- Takechain.background(true,'Preparing your batch')
+ if(token){
+  const saved=await selection(token,work,account.savedKey()===apiKey?apiKey:'',direct,protection.enabled())
+  await runRecord('put',saved)
+ }
+ return runMobile(work,apiKey,verifiedAt,direct,token)
+}
+async function runMobile(work,apiKey,verifiedAt,direct,token){
+ if(!token)Takechain.background(true,'Preparing your batch')
  let client,current
  try{
  paused=false;running=true
  current=work.find(j=>j.state!=='Done')
  if(current){current.phase='Connecting to Sogni';current.error=null;current.percent=null}
  draw()
- if(work.some(j=>j.state!=='Done'&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}))
+ if(work.some(j=>j.state!=='Done'&&j.completed<j.shots.length&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}))
  for(const j of work){
  if(j.state==='Done')continue
  if(paused)break
@@ -1177,6 +1238,9 @@ async function batch(direct=false,collect=null){
  const i=j.completed
  j.phase=null;j.error=null;j.percent=null;j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
+ // Until the SDK reports a project ID, an interrupted submission is
+ // ambiguous. A recovery must never treat it as a new waiting shot.
+ j.pendingSubmission=true
  await store()
  const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference,fetch,(phase,percent)=>{
   if(j.phase===phase&&j.percent===percent)return
@@ -1186,7 +1250,7 @@ async function batch(direct=false,collect=null){
   draw()
  })
  account.generation(apiKey)
- j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
+ j.pendingSubmission=false;j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
  if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
@@ -1198,9 +1262,31 @@ async function batch(direct=false,collect=null){
  await store();pendingLearning();draw()
  }
  status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):'Paused · resume when ready')
+ return work.every(j=>j.state==='Done')?'Batch complete · saved to Gallery':'Queue paused · resume when ready'
  }catch(e){if(current){current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
- finally{running=false;Takechain.background(false,'');client?.dispose?.()}
+ finally{running=false;if(!token)Takechain.background(false,'');client?.dispose?.()}
 }
+// The native service can start us after Android reclaimed the whole process,
+// or reattach to a document already initializing in a newly opened Activity.
+function recoverQueue(){
+ if(!mobile||!initialized||!Takechain.recoverQueue)return
+ const token=Takechain.recoverQueue()
+ if(!token)return
+ if(busy||running){Takechain.endQueue(token,'Check the queue before resuming.');return}
+ return lock(()=>withService(token,async()=>{
+  const saved=await runRecord('get')
+  const key=account.savedKey()
+  const work=await recoverSelection(saved,token,jobs,key,protection.enabled())
+  directIds=saved.direct?new Set(saved.ids):null
+  if(work.every(j=>j.state==='Done'))return 'Batch complete · saved to Gallery'
+  for(const j of work)if(j.state!=='Done')protection.check(j)
+  await protection.verify(key)
+  if(account.value()!==key||account.savedKey()!==key)throw Error('Account changed. Check the queue.')
+  pendingLearning(work)
+  return runMobile(work,key,Date.now(),saved.direct,token)
+ }))
+}
+window.tcRecoverQueue=recoverQueue
 $('run').onclick=()=>lock(batch)
 $('join').onclick=()=>lock(async()=>{
  const blob=await join([...$('local').files].sort((a,b)=>a.name.localeCompare(b.name)))
@@ -1229,6 +1315,7 @@ async function init(){
  }
  initialized=true
  draw()
+ void recoverQueue()
 }
 const icons={
  shield:'M12 2 3.5 5v6c0 5.3 3.8 9 8.5 11 4.7-2 8.5-5.7 8.5-11V5L12 2zM8 12l3 3 5-6',

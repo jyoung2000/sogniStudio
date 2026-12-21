@@ -133,10 +133,13 @@ def exercise(browser, url, mobile):
     assert page.evaluate('''()=>{
       const preview=document.querySelector('.asset img').getBoundingClientRect()
       const remove=document.querySelector('.asset > button:last-child').getBoundingClientRect()
-      return preview.bottom<=remove.top && Math.abs((preview.x+preview.width/2)-(remove.x+remove.width/2))<2
+      const tag=document.querySelector('.asset .tag').getBoundingClientRect()
+      return preview.bottom<=Math.min(remove.top,tag.top) && Math.abs(tag.top-remove.top)<2 && tag.right<=remove.left
     }''')
-    click('.assetRole')
+    expect(loc('.asset')).not_to_contain_text('rooftop.png')
+    click('#editRoles')
     loc('#purposeOptions').get_by_role('button',name='Setting',exact=True).click()
+    click('#closePurpose')
     click('#showPersonas')
     page.fill('#personaName', 'Nova')
     page.fill('#personaDescription', 'Copper flight suit')
@@ -270,7 +273,9 @@ def exercise(browser, url, mobile):
     expect(loc('#identity')).to_have_value(video['identity'])
     expect(loc('#visualNotes')).to_have_value('Soft rim light')
     expect(loc('#cast .fileChoice')).to_contain_text('2 views')
-    expect(loc('.assetRole')).to_have_text('Setting')
+    click('#editRoles')
+    expect(loc('#purposeOptions button[aria-pressed=true]')).to_have_text('Setting')
+    click('#closePurpose')
     add(6)
 
     rows = page.evaluate(SNAPSHOT)
@@ -289,7 +294,7 @@ def exercise(browser, url, mobile):
         page.set_input_files('#missingInputs input', photo(page, 'rooftop', 'red'))
         expect(loc('#missingInputs input')).to_have_count(0)
         # Images label the input order. The original role must survive requeue (checked below).
-        expect(loc('.asset')).to_contain_text('Photo 1')
+        expect(loc('.asset small, .asset select')).to_have_count(0)
         expect(loc('.asset .tag')).to_have_text('@image1')
         add(7)
         repaired = page.evaluate(SNAPSHOT)[-1]

@@ -213,16 +213,21 @@
 #create .mentionMenu .highlighted,#create .mentionMenu button:hover{background:#1468da;color:white}
 
 #references #personaPick{margin:0 0 10px;font-size:15px}
-#references .asset{display:grid;grid-template-columns:94px minmax(0,1fr);grid-template-rows:auto auto;gap:5px 15px;border-top:1px solid var(--line);padding-top:12px}
-#references .asset>div{grid-area:1/2/3/3;align-self:center;min-width:0}
-#references .asset>:is(img,video,audio){grid-area:1/1;width:94px;height:86px;object-fit:contain;background:var(--subtle)}
-#references .asset>audio{height:45px}
-#references .asset>button:last-child,#references #cast .remove{position:static;display:block;justify-self:center;width:44px;min-height:36px;padding:0;color:#47566e;background:var(--subtle);border-radius:12px;font-size:22px;line-height:1}
+#references #editRoles{margin-left:auto;flex:none;width:auto}
+#references .sectionTitle{flex-wrap:wrap;gap:8px}
+#references #assets:not(:empty){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(132px,100%),1fr));gap:14px 10px;align-items:start;margin:14px 0}
+#references .asset{margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 38px;align-items:center;gap:6px 4px}
+#references .asset>:is(img,video,audio){display:block;grid-column:1/-1;width:100%;min-width:0;height:auto;aspect-ratio:1;object-fit:contain;border-radius:14px;background:var(--subtle)}
+#references .asset[data-kind=audio],#references .asset[data-kind=video]{grid-column:span 2}
+#references .asset>video{aspect-ratio:16/9;background:#101521}
+#references .asset>audio{height:52px;aspect-ratio:auto}
+#references .asset>.tag{display:block;min-width:0;max-width:100%;width:auto;justify-self:start;padding:0 8px;margin:0;min-height:38px;font-size:13px;font-weight:600;color:#075dcc;background:#eaf3ff;white-space:nowrap;border-radius:12px}
+#references .asset>button:last-child,#references #cast .remove{position:static;display:block;justify-self:end;width:38px;min-height:38px;padding:0;margin:0;color:#465875;background:var(--subtle);border-radius:12px;font-size:22px;line-height:1}
 #references #cast .remove{background:white;margin:0 auto 6px}
-#references .asset small{display:block;max-width:100%;margin:5px 0}
-#references .asset .assetRole{display:block;width:auto;min-height:36px;padding:6px 0;text-align:left;color:var(--action);background:transparent}
+@media(max-width:346px){#references #assets:not(:empty){grid-template-columns:1fr}#references .asset[data-kind]{grid-column:1/-1}}
 #referencePurpose{background:#fff;color:var(--ink);border:none;border-radius:22px;padding:20px;width:min(92vw,420px)}
 #referencePurpose::backdrop{background:#14223855}
-#purposeOptions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+#purposeOptions strong{display:block;margin:18px 0 10px}
+#purposeOptions .roleChoices{display:flex;flex-wrap:wrap;gap:8px}
 #purposeOptions button{width:auto;min-height:42px;padding:10px 14px}
 #purposeOptions [aria-pressed=true]{background:#1668dc;color:white}

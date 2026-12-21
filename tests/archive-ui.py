@@ -226,6 +226,17 @@ def exercise(page, bundle, mobile, archived_only=False, recipes=False):
         expect(loc('#pick')).to_have_value(movie['modelId'])
         expect(loc('#seconds')).to_have_value('7.292')
         expect(loc('.asset .tag')).to_have_text(['@image1', '@video1', '@audio1'])
+        for width in (320, 360, 390, 768, 1200):
+            page.set_viewport_size(dict(width=width,height=850))
+            assert loc('#assets .asset').evaluate_all('''cards=>cards.every(card=>{
+                const [media,tag,remove]=card.children
+                const a=media.getBoundingClientRect(),b=tag.getBoundingClientRect(),c=remove.getBoundingClientRect()
+                return card.childElementCount===3 && media.matches('img,video,audio') && tag.matches('button.tag')
+                  && remove.textContent==='×' && Math.abs(b.top-c.top)<2 && b.right<=c.left
+                  && a.bottom<=Math.min(b.top,c.top) && c.right<=innerWidth && a.width>0 && a.height>0
+                  && tag.scrollWidth<=tag.clientWidth && !card.querySelector('small,select')
+            })'''),width
+            page.set_viewport_size(dict(width=390 if mobile else 1200,height=850))
         expect(loc('#missingInputs input')).to_have_count(0)
         params = json.loads(page.input_value('#options'))
         assert params['referenceImage'] == '@image1' and params['referenceVideo'] == '@video1'

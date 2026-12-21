@@ -18,7 +18,8 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 public class Main extends Activity {
- static WebView kept;
+ static volatile WebView kept;
+ static Export bridge;
  static android.content.MutableContextWrapper wrapper;
  static Main screen;
  static volatile boolean working;
@@ -39,28 +40,87 @@ public class Main extends Activity {
    java.util.Collections.singletonMap("Content-Security-Policy","default-src 'none'"),
    new ByteArrayInputStream(new byte[0]));
  }
+ // Android may redeliver only an already started foreground run. Its random
+ // token has no credentials or job information and must match the IDB record.
+ static final QueueRun run=new QueueRun();
+ static long lastRendererLoss;
+ static android.app.Notification notice(Context c,String text,boolean ongoing){
+  android.app.PendingIntent open=android.app.PendingIntent.getActivity(c,0,
+   new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),
+   android.app.PendingIntent.FLAG_IMMUTABLE);
+  return new android.app.Notification.Builder(c,CHANNEL).setContentTitle("Takechain Studio")
+    .setSmallIcon(ongoing?android.R.drawable.stat_sys_download:android.R.drawable.stat_sys_download_done)
+    .setContentText(text).setOnlyAlertOnce(true).setContentIntent(open).setOngoing(ongoing).setAutoCancel(!ongoing).build();
+ }
+ static void inform(Context c,String text,boolean ongoing){
+  try{c.getSystemService(android.app.NotificationManager.class).notify(ongoing?42:43,notice(c,text,ongoing));}
+  catch(RuntimeException ignored){}
+ }
  public static class Runner extends android.app.Service {
   android.os.PowerManager.WakeLock wake;
   public android.os.IBinder onBind(Intent i){return null;}
   public int onStartCommand(Intent intent,int flags,int id){
    android.app.NotificationManager manager=getSystemService(android.app.NotificationManager.class);
    manager.createNotificationChannel(new android.app.NotificationChannel(CHANNEL,"Video generation",android.app.NotificationManager.IMPORTANCE_LOW));
-   android.app.PendingIntent open=android.app.PendingIntent.getActivity(this,0,new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),android.app.PendingIntent.FLAG_IMMUTABLE);
-   String msg=intent==null?"Processing queue":intent.getStringExtra("message");
-   startForeground(42,new android.app.Notification.Builder(this,CHANNEL).setContentTitle("Takechain Studio").setSmallIcon(android.R.drawable.stat_sys_download).setContentText(msg).setContentIntent(open).setOngoing(true).build());
-   if(wake==null){wake=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"Takechain:queue");wake.acquire(6L*3600000);}
-   if(!working)stopSelf();
-   return START_NOT_STICKY;
+   String token=intent==null?null:intent.getStringExtra("run");
+   boolean restored=(flags&(START_FLAG_REDELIVERY|START_FLAG_RETRY))!=0&&run.redeliver(token);
+   if(restored)working=true;
+   String message=restored?"Recovering video queue…":intent==null?"Preparing queue":intent.getStringExtra("message");
+   startForeground(42,notice(this,message,true));
+   if(!working){stopSelf(id);return START_NOT_STICKY;}
+   manager.cancel(43);
+   if(wake==null){
+    wake=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"Takechain:queue");
+    wake.acquire(6L*3600000);
+   }
+   if(restored)recoverEngine(getApplicationContext());
+   return run.matches(token)?START_REDELIVER_INTENT:START_NOT_STICKY;
+  }
+  @Override public void onTimeout(int startId,int type){
+   stopForeground(STOP_FOREGROUND_REMOVE);
+   stopSelf();
+   working=false;run.clear();
+   inform(this,"Android paused background processing. Open Queue to review.",false);
+   releaseEngine();
+   if(screen!=null)screen.attachEngine();
   }
   public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
  }
+ static void recoverEngine(Context app){
+  if(kept==null){
+   if(screen!=null)screen.attachEngine();
+   else engine(app);
+  }else if(trustedDocument)kept.evaluateJavascript("window.tcRecoverQueue?.()",null);
+  // Stop a service whose renderer could not initialize. Once JS claims the
+  // run, the SDK's connection and render timeouts take over.
+  new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable(){public void run(){
+   if(run.expireUnclaimed()){
+    working=false;
+    inform(app,"Open Queue to review interrupted jobs.",false);
+    app.stopService(new Intent(app,Runner.class));
+   }
+  }},90000);
+ }
+ static void releaseEngine(){
+  WebView old=kept;
+  trustedDocument=false;kept=null;
+  if(bridge!=null){bridge.shutdown();bridge=null;}
+  if(old!=null){
+   if(old.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)old.getParent()).removeView(old);
+   old.destroy();
+  }
+  if(wrapper!=null)wrapper.setBaseContext(wrapper.getApplicationContext());
+  wrapper=null;
+  if(screen!=null)screen.web=null;
+ }
  protected void onDestroy(){
   if(picker!=null){picker.onReceiveValue(null);picker=null;}
-  if(screen==this){
+  if(screen==this&&web!=null){
    if(web.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)web.getParent()).removeView(web);
    wrapper.setBaseContext(getApplicationContext());screen=null;
    web.setWebChromeClient(null);
   }
+  if(screen==this)screen=null;
   super.onDestroy();
  }
  public void onBackPressed(){
@@ -114,18 +174,63 @@ public class Main extends Activity {
    android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   screen=this;
   if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},15);
-  boolean fresh=kept==null;
-  if(fresh){wrapper=new MutableContextWrapper(this);kept=new WebView(wrapper);}
+  attachEngine();
+ }
+ private void attachEngine(){
+  WebView w=web=engine(this);
   wrapper.setBaseContext(this);
-  WebView w=web=kept;
   if(w.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)w.getParent()).removeView(w);
-  setContentView(w);w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
+  setContentView(w);
+  w.setWebChromeClient(new WebChromeClient(){
+   public boolean onJsConfirm(WebView v,String url,String message,final JsResult result){
+    if(isFinishing()||isDestroyed()){result.cancel();return true;}
+    new android.app.AlertDialog.Builder(Main.this).setTitle("Takechain Studio").setMessage(message)
+    .setNegativeButton("Cancel",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int i){result.cancel();}})
+    .setPositiveButton("Continue",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int i){result.confirm();}})
+    .setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){result.cancel();}}).show();return true;
+   }
+   public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
+    if(picker!=null)picker.onReceiveValue(null);picker=cb;
+    try{startActivityForResult(mediaPicker(p),PICK_MEDIA);}
+    catch(ActivityNotFoundException e){
+     picker=null;cb.onReceiveValue(null);
+     android.widget.Toast.makeText(Main.this,"No file picker available",android.widget.Toast.LENGTH_LONG).show();
+    }
+    return true;
+   }
+  });
+ }
+ // One WebView per process. Its bridge owns only the application context.
+ // It can be constructed directly by the service with no Activity or window.
+ static WebView engine(Context context){
+  if(kept!=null)return kept;
+  final Context app=context.getApplicationContext();
+  wrapper=new MutableContextWrapper(context);
+  WebView w=kept=new WebView(wrapper);
+  w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
   WebSettings s=w.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
   w.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
   w.setSaveEnabled(false);
   w.setWebViewClient(new WebViewClient(){
+   @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+    if(v!=kept)return true;
+    releaseEngine();
+    long now=android.os.SystemClock.elapsedRealtime();
+    boolean retry=(lastRendererLoss==0||now-lastRendererLoss>60000)&&run.rendererLost();
+    lastRendererLoss=now;
+    if(retry)recoverEngine(app);
+    else{
+     if(working){
+      working=false;run.clear();
+      inform(app,"Render interrupted. Open Queue to review.",false);
+      app.stopService(new Intent(app,Runner.class));
+     }
+     if(screen!=null)screen.attachEngine();
+    }
+    return true;
+   }
    public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
     return !r.isForMainFrame()||!APP_URL.equals(r.getUrl().toString());
    }
@@ -164,7 +269,7 @@ public class Main extends Activity {
        if("X-Takechain".equalsIgnoreCase(e.getKey())&&"1".equals(e.getValue()))local=true;
       if(!local)return denied();
       String token=path.substring(path.indexOf('/')+1);
-      Context app=getApplicationContext();
+
       ArchiveStore.Result saved=recipes?RecipeStore.page(app,token.substring(0,64),Integer.parseInt(token.substring(65))):result?ArchiveStore.result(app,token):
        path.startsWith("archive-inputs/")?ArchiveInputs.manifest(app,token):
        path.startsWith("archive-projects/")?ArchiveInputs.projects(app,token):ArchiveInputs.read(app,token);
@@ -172,35 +277,18 @@ public class Main extends Activity {
       return new WebResourceResponse(saved.mime,null,200,"OK",headers,saved.stream);
      }
      if(thumbnail){
-      InputStream preview=ArchiveStore.thumbnail(getApplicationContext(),path.substring("archive-thumb/".length()));
+      InputStream preview=ArchiveStore.thumbnail(app,path.substring("archive-thumb/".length()));
       return new WebResourceResponse("image/jpeg",null,200,"OK",headers,preview);
      }
-     return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",200,"OK",headers,getAssets().open(path));
+     return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",200,"OK",headers,app.getAssets().open(path));
     }catch(Exception e){return denied();}
    }
   });
-  w.setWebChromeClient(new WebChromeClient(){
-   public boolean onJsConfirm(WebView v,String url,String message,final JsResult result){
-    if(isFinishing()||isDestroyed()){result.cancel();return true;}
-    new android.app.AlertDialog.Builder(Main.this).setTitle("Takechain Studio").setMessage(message)
-    .setNegativeButton("Cancel",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int i){result.cancel();}})
-    .setPositiveButton("Continue",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int i){result.confirm();}})
-    .setOnCancelListener(new DialogInterface.OnCancelListener(){public void onCancel(DialogInterface d){result.cancel();}}).show();return true;
-   }
-   public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
-    if(picker!=null)picker.onReceiveValue(null);picker=cb;
-    try{startActivityForResult(mediaPicker(p),PICK_MEDIA);}
-    catch(ActivityNotFoundException e){
-     picker=null;cb.onReceiveValue(null);
-     android.widget.Toast.makeText(Main.this,"No file picker available",android.widget.Toast.LENGTH_LONG).show();
-    }
-    return true;
-   }
-  });
-  if(!fresh)return;
-  ArchiveJob.resumeEnabled(this);
-  w.addJavascriptInterface(new Export(),"Takechain");
+  ArchiveJob.resumeEnabled(app);
+  bridge=new Export(app,w);
+  w.addJavascriptInterface(bridge,"Takechain");
   w.loadUrl(APP_URL);
+  return w;
  }
  protected void onActivityResult(int request,int result,Intent d){
   super.onActivityResult(request,result,d);
@@ -300,14 +388,23 @@ public class Main extends Activity {
    }catch(Exception e){return false;}
   }
  }
- public class Export{
-  final LibraryLink.Store link=new Keys(Main.this,true);
+ public static class Export{
+  final Context app;
+  final WebView web;
+  final LibraryLink.Store link;
+  Export(Context app,WebView web){this.app=app;this.web=web;link=new Keys(app,true);}
+  void runOnUiThread(Runnable work){new android.os.Handler(android.os.Looper.getMainLooper()).post(work);}
+  void shutdown(){
+   linkWorker.shutdownNow();
+   for(org.java_websocket.client.WebSocketClient socket:sockets.values())socket.close();
+   discardPending();
+  }
   final java.util.concurrent.ThreadPoolExecutor linkWorker=new java.util.concurrent.ThreadPoolExecutor(
    0,1,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.ArrayBlockingQueue<Runnable>(8));
   private void libraryReply(String id,LibraryLink.Reply reply){
    final String script="window.tcLibraryResponse("+org.json.JSONObject.quote(id)+","+reply.code+",'"+
      android.util.Base64.encodeToString(reply.body,android.util.Base64.NO_WRAP)+"')";
-   runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(script,null);}});
+   runOnUiThread(new Runnable(){public void run(){if(trustedDocument&&kept==web)web.evaluateJavascript(script,null);}});
   }
   @JavascriptInterface public void library(final String id,final String action,final String path,final String body){
    if(!trustedDocument||id==null||id.length()>128)return;
@@ -324,31 +421,45 @@ public class Main extends Activity {
   }
   @JavascriptInterface public boolean saveApiKey(String value){
    synchronized(Keys.class){
-    if(!trustedDocument||!new Keys(Main.this).save(value))return false;
-    ArchiveJob.resumeEnabled(Main.this);
+    if(!trustedDocument||!new Keys(app).save(value))return false;
+    ArchiveJob.resumeEnabled(app);
     return true;
    }
   }
   @JavascriptInterface public String loadApiKey(){
-   synchronized(Keys.class){return trustedDocument?new Keys(Main.this).load():null;}
+   synchronized(Keys.class){return trustedDocument?new Keys(app).load():null;}
   }
   @JavascriptInterface public boolean forgetApiKey(){
-   synchronized(Keys.class){return trustedDocument&&new Keys(Main.this).forget();}
+   synchronized(Keys.class){return trustedDocument&&new Keys(app).forget();}
   }
   @JavascriptInterface public String archive(String action){
-   return trustedDocument?ArchiveJob.command(getApplicationContext(),action):"{}";
+   return trustedDocument?ArchiveJob.command(app,action):"{}";
+  }
+  @JavascriptInterface public boolean beginQueue(String token){
+   if(!trustedDocument||web!=kept||working||!run.begin(token))return false;
+   working=true;
+   try{
+    app.startForegroundService(new Intent(app,Runner.class).putExtra("run",token).putExtra("message","Preparing your batch"));
+    return true;
+   }catch(RuntimeException e){working=false;run.clear();return false;}
+  }
+  @JavascriptInterface public String recoverQueue(){
+   return trustedDocument&&web==kept?run.claim():"";
+  }
+  @JavascriptInterface public void endQueue(String token,String result){
+   if(web!=kept||!trustedDocument||!run.finish(token))return;
+   working=false;
+   app.stopService(new Intent(app,Runner.class));
+   if(!result.isEmpty())inform(app,result,false);
   }
   @JavascriptInterface public void background(final boolean enable, final String message){
-   final Context c=getApplicationContext();
+   if(web!=kept||!trustedDocument||run.active())return;
    working=enable;
-   Intent x=new Intent(c,Runner.class).putExtra("message",message);
-   if(enable)c.startForegroundService(x);else c.stopService(x);
+   Intent x=new Intent(app,Runner.class).putExtra("message",message);
+   if(enable)app.startForegroundService(x);else app.stopService(x);
   }
   @JavascriptInterface public void progress(String message){
-   if(working)getApplicationContext().getSystemService(android.app.NotificationManager.class).notify(42,
-    new android.app.Notification.Builder(getApplicationContext(),CHANNEL).setContentTitle("Takechain Studio")
-     .setContentText(message).setOngoing(true).setSmallIcon(android.R.drawable.stat_sys_download)
-     .setContentIntent(android.app.PendingIntent.getActivity(getApplicationContext(),0,new Intent(getApplicationContext(),Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),android.app.PendingIntent.FLAG_IMMUTABLE)).build());
+   if(working&&trustedDocument&&web==kept)inform(app,message,true);
   }
 
   @JavascriptInterface public void rest(final String id,final String url,final String method,final String key,final String mime,final String body){
@@ -369,7 +480,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.21 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.22 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
@@ -384,13 +495,13 @@ public class Main extends Activity {
      }
     }catch(Exception e){code=0;}finally{if(h!=null)h.disconnect();}
     final String script="window.tcResponse("+org.json.JSONObject.quote(id)+","+code+",'"+payload+"')";
-    runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(script,null);}});
+    runOnUiThread(new Runnable(){public void run(){if(trustedDocument&&kept==web)web.evaluateJavascript(script,null);}});
    }}).start();
   }
   java.util.Map<String,org.java_websocket.client.WebSocketClient> sockets=new java.util.concurrent.ConcurrentHashMap<>();
   void emit(String id,String event,String data){
    String js="window.tcEvent("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(event)+","+org.json.JSONObject.quote(data)+")";
-   runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(js,null);}});
+   runOnUiThread(new Runnable(){public void run(){if(trustedDocument&&kept==web)web.evaluateJavascript(js,null);}});
   }
   @JavascriptInterface public void connect(final String id,String url,String key){
    java.net.URI u=java.net.URI.create(url);
@@ -409,7 +520,7 @@ public class Main extends Activity {
   DigestOutputStream stream; Uri uri; boolean explicitCopy;
   void discardPending(){
    if(stream!=null)try{stream.close();}catch(IOException ignored){}
-   if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(RuntimeException ignored){}
+   if(uri!=null)try{app.getContentResolver().delete(uri,null,null);}catch(RuntimeException ignored){}
    stream=null;uri=null;
   }
   @JavascriptInterface public void start(String name)throws IOException{startOutput(name,false);}
@@ -420,9 +531,9 @@ public class Main extends Activity {
    discardPending();
    ContentValues cv=new ContentValues();cv.put("_display_name",name);cv.put("mime_type",name.endsWith(".webm")?"video/webm":"video/mp4");cv.put("relative_path","Movies/Takechain");cv.put("is_pending",1);
    try{
-    uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
+    uri=app.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
     if(uri==null)throw new IOException("Gallery unavailable");
-    OutputStream output=getContentResolver().openOutputStream(uri);
+    OutputStream output=app.getContentResolver().openOutputStream(uri);
     if(output==null)throw new IOException("Could not open video");
     stream=new DigestOutputStream(output,ArchiveStore.digest());
    }catch(IOException|RuntimeException e){discardPending();throw e;}
@@ -436,7 +547,7 @@ public class Main extends Activity {
     stream.close();
     String hash=ArchiveStore.hex(stream.getMessageDigest().digest());
     stream=null;
-    if(ArchiveStore.local(Main.this,uri,hash,explicitCopy))uri=null;
+    if(ArchiveStore.local(app,uri,hash,explicitCopy))uri=null;
     else discardPending();
    }catch(IOException|RuntimeException e){discardPending();throw e;}
   }
