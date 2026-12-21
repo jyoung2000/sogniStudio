@@ -45,7 +45,7 @@ def slot(render, role, kind='image'):
     return dict(renderId=render, kind=kind, slot=role, source=digest(render + '/' + role))
 
 
-def exercise(page, bundle, mobile, archived_only=False):
+def exercise(page, bundle, mobile, archived_only=False, recipes=False):
     errors, reads, expired = [], [], []
     # The Sogni status now reports only the first slot. The archive is
     # unordered and contains a different render's first image as a decoy.
@@ -71,6 +71,9 @@ def exercise(page, bundle, mobile, archived_only=False):
     account_paths = {
         '/archive-projects/' + digest('inputs/v1/' + wallet(key).lower()) for key in ('demo', 'other')
     }
+    records = [dict(id='p1', renderId='r'+str(i), modelId=MODEL['id'], mediaType='image', finishedAt=1700000000000,
+        parameters=dict(positivePrompt=prompt, width=1024, height=1024, guidance=3.5, steps=20, seedUsed=seed,
+                        negativePrompt='grain')) for i, prompt, seed in [(1,'First bicycle',85),(3,'Second bicycle',0)]]
     files = {}
 
     def serve(route):
@@ -86,14 +89,21 @@ def exercise(page, bundle, mobile, archived_only=False):
             if p == '/status':
                 return route.fulfill(json=dict(running=False, jobs=[], message='Ready'))
             if p == '/archive/status':
-                return route.fulfill(json=dict(enabled=True, items=[], referenceCount=5))
+                return route.fulfill(json=dict(enabled=True, items=[], recipeCount=2 if recipes else 0, referenceCount=5))
             if req.headers.get('x-takechain') != '1':
                 errors.append('Missing local request protection for ' + p)
             if p.startswith('/archive-'):
                 if u.query or {'authorization', 'api-key'} & req.headers.keys():
                     errors.append('Unexpected query or credentials in private backup request')
+                if recipes and p.startswith('/archive-recipes/'):
+                    for account in ('demo', 'other'):
+                        if p == '/archive-recipes/'+digest('inputs/v1/'+wallet(account).lower())+'/0':
+                            return route.fulfill(json=dict(records=records if account=='demo' else []))
                 if p in account_paths:
-                    return route.fulfill(json=dict(projects=[previous, movie] if archived_only else []))
+                    return route.fulfill(json=dict(projects=[previous, movie] if archived_only and not recipes else []))
+                if recipes and p.startswith('/archive-result/') and p in files:
+                    body, mime = files[p]
+                    return route.fulfill(body=body, content_type=mime,headers={'Content-Length':str(len(body))})
                 if p.startswith('/archive-result/'):
                     return route.fulfill(status=404)
                 reads.append(p)
@@ -125,9 +135,15 @@ def exercise(page, bundle, mobile, archived_only=False):
                 if data:
                     return route.fulfill(json=dict(status='success', data=data))
                 if p in ('/sogni/v1/image/downloadUrl', '/sogni/v1/media/downloadUrl'):
+                    if key=='demo' and not archived_only and parse_qs(u.query).get('type')==['complete']:
+                        return route.fulfill(json=dict(status='success',data=dict(downloadUrl='https://storage.test/renewed')))
                     if parse_qs(u.query).get('type') != ['complete']:
                         expired.append(req.url)
                     return route.fulfill(status=404, json=dict(status='error', data={}))
+        if u.netloc == 'storage.test' and p=='/renewed' and req.method=='GET':
+            assert not {'authorization','api-key'} & req.headers.keys()
+            body,mime=files['/archive-input/'+previous_input['source']]
+            return route.fulfill(body=body,content_type=mime)
         if u.netloc == 'storage.test' and req.method == 'GET':
             expired.append(req.url)
             return route.fulfill(status=403)
@@ -139,7 +155,7 @@ def exercise(page, bundle, mobile, archived_only=False):
     page.on('websocket', lambda socket: errors.append(socket.url))
     page.on('dialog', lambda dialog: dialog.accept())
     if mobile:
-        page.add_init_script(ANDROID)
+        page.add_init_script(ANDROID.replace('"referenceCount":5','"referenceCount":5,"recipeCount":2') if recipes else ANDROID)
     page.set_default_timeout(7000)
     page.goto('https://studio.test/')
     click, loc = page.click, page.locator
@@ -149,13 +165,20 @@ def exercise(page, bundle, mobile, archived_only=False):
     files['/archive-input/' + motion['source']] = bundle.with_suffix('.mp4').read_bytes(), 'video/mp4'
     files['/archive-input/' + sound['source']] = bundle.with_suffix('.wav').read_bytes(), 'audio/wav'
 
+    for i,color in [('r1','red'),('r3','blue')]:
+        source = digest(wallet('demo').lower())+':project:p1:'+i if mobile else 'render/p1/'+i
+        files['/archive-result/'+digest(source)] = photo(page,color,color)['buffer'], 'image/png'
+    if recipes:
+        manifests[old_path].append(slot('r3','contextImage1'))
+        files['/archive-input/'+manifests[old_path][-1]['source']] = photo(page,'blue','blue')['buffer'], 'image/png'
+
     def open_history(key):
         expect(loc('#add')).to_be_enabled()
         click('#account')
         page.fill('#key', key)
         click('#closeKey')
         click('[data-tab=history]')
-        expect(loc('#historyList .record')).to_have_count(2)
+        expect(loc('#historyList .record')).to_have_count((1 if key=='demo' else 0) if recipes else 2)
 
     def reuse(text):
         loc('#historyList .record').filter(has_text=text).locator('button.primary').click()
@@ -171,6 +194,25 @@ def exercise(page, bundle, mobile, archived_only=False):
         }))""")
 
     open_history('demo')
+    if recipes:
+        expect(loc('#backupRecipes')).to_have_text('2')
+        expect(loc('.record')).to_contain_text('First bicycle')
+        page.wait_for_function("document.querySelector('.record .thumb')?.naturalWidth>0")
+        loc('.record').get_by_role('button',name='View',exact=True).click()
+        expect(loc('.record img:not(.thumb)')).to_have_count(2)
+        assert pixels('.record img:not(.thumb)') == [[255,0,0],[0,0,255]]
+        loc('.record').get_by_role('button',name='Reuse result 2',exact=True).click()
+        expect(loc('#s0')).to_have_value('Second bicycle')
+        settings=json.loads(page.input_value('#options'))
+        assert settings['seed']==0 and settings['negativePrompt']=='grain' and settings['guidance']==3.5,settings
+        assert pixels('.asset img') == [[0,0,255]]
+        assert not errors and not expired,(errors,expired)
+        page.reload()
+        open_history('other')
+        expect(loc('#historyState')).to_contain_text('0 projects')
+        expect(loc('#historyList .record')).to_have_count(0)
+        assert not errors,errors
+        return
     if archived_only:
         # No previous visit, recent job, project status, or result metadata.
         # The private index and original upload are the sole surviving records.
@@ -191,6 +233,7 @@ def exercise(page, bundle, mobile, archived_only=False):
         assert movie_path in reads and not errors, (reads, errors)
         return
 
+    page.wait_for_function("document.querySelector('.record img.thumb')?.naturalWidth>0")
     reuse('outside')
     expect(loc('#s0')).to_have_value(PROJECT['positivePrompt'])
     expect(loc('.asset .tag')).to_have_text(['@image1', '@image2', '@image3'])
@@ -245,10 +288,10 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
                     '-map', '1:a', str(bundle.with_suffix('.wav'))], check=True)
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'), args=['--no-sandbox'])
     for mobile in (True, False):
-        for archived_only in (False, True):
+        for archived_only,recipes in [(True,True),(False,False),(True,False)]:
             page = browser.new_page(viewport={'width': 390 if mobile else 1200, 'height': 850},
                                     has_touch=mobile, service_workers='block')
-            exercise(page, bundle, mobile, archived_only)
+            exercise(page, bundle, mobile, archived_only, recipes)
             page.close()
     browser.close()
 print('PASS · Android and Docker first reuse from private backups, slot order, Cloud inputs and wallet isolation')

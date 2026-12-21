@@ -1,4 +1,5 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
+const {connected}=require('./engine.mjs')
 const {SogniClient}=require('@sogni-ai/sogni-client')
 const {assertIncluded,assertActive}=require('./plan-guard.mjs')
 const models=require('./web/models.json')
@@ -15,7 +16,7 @@ function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+
 function persist(){write(db,JSON.stringify(jobs))}
 for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){
  if(j.mode==='workflow'&&j.remote&&j.state==='Stopped')continue
- j.state='Interrupted';message='Check Sogni before resuming interrupted work.'
+ j.state='Interrupted';j.phase=null;j.percent=null;message='Check Sogni before resuming interrupted work.'
 }
 function locationOf(j){return dir+'/'+j.uid}
 // One policy protects every tab and queued job sharing the Docker volume.
@@ -173,8 +174,10 @@ async function processQueue(apiKey,queue){
  let verifiedAt=Date.now()
  let current,client
  try{
+ current=queue.find(j=>j.state!=='Done')
+ if(current){current.phase='Connecting to Sogni';current.percent=null;current.error=null}
  if(queue.some(j=>j.state!=='Done'&&j.mode!=='workflow'))
-  client=await SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'})
+  client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'}))
  for(const j of queue){
  if(j.state==='Done')continue
  if(paused)break
@@ -194,19 +197,21 @@ async function processQueue(apiKey,queue){
   }
  }
  const i=j.completed
- message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';persist()
+ message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';j.error=null;j.percent=null;persist()
  const work={...j,refs}
- const sync=()=>{j.approval=work.approval;j.waitingReason=work.waitingReason;j.remote=work.remote;j.projectId=work.projectId;persist()}
+ const sync=()=>{j.approval=work.approval;j.waitingReason=work.waitingReason;j.remote=work.remote;j.projectId=work.projectId;j.projectShot=work.projectShot;persist()}
  const blob=await render(work,i,client,async()=>{
  fs.rmSync(root+'/guide.jpg',{force:true})
  await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]-1/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
  return fs.readFileSync(root+'/guide.jpg')
- },sync,apiKey,cutVideo,downloadWorkflow)
+ },sync,apiKey,cutVideo,downloadWorkflow,(phase,percent)=>{
+  j.phase=phase;j.percent=percent;message='Job '+j.id+' · '+phase
+ })
  const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
  write(root+'/'+i+'.'+ext,Buffer.from(await blob.arrayBuffer()))
  if(work.projectId)(j.projectIds??=[]).push(work.projectId)
  if(work.seeds)j.seeds=work.seeds
- j.ext=ext;j.completed++;j.projectId=null;persist()
+ j.ext=ext;j.phase=null;j.percent=null;j.completed++;j.projectId=null;persist()
  }
  if(j.completed<j.shots.length){j.state='Paused';break}
  j.state='Exporting';message='Saving job '+j.id;persist()
@@ -225,7 +230,8 @@ async function processQueue(apiKey,queue){
  message=paused?'Paused after shot':'Batch complete · saved in gallery'
  }catch(e){
  if(current&&current.state!=='Done')current.state='Stopped'
- message='Stopped · '+String(e.message).replaceAll(apiKey,'[hidden]').slice(0,240)
+ message='Stopped · '+String(e.message||e).replaceAll(apiKey,'[hidden]').replace(/https?:\/\/\S+/g,'[link]').slice(0,240)
+ if(current){current.error=message;current.phase=null;current.percent=null}
  }finally{running=false;persist();client?.dispose?.()}
 }
 async function upload(req){
@@ -301,6 +307,11 @@ http.createServer(async(req,res)=>{
  if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
   throw Error('Unlimited-only settings changed. Refresh and try again.')
  if((p==='/style-test'||p==='/sheet')&&req.method==='POST')return await preview(req,res,p,k)
+ const recipes=req.method==='GET'&&p.match(/^\/archive-recipes\/([0-9a-f]{64})\/(\d{1,9})$/)
+ if(recipes){
+  res.setHeader('Content-Type','application/json')
+  return res.end(JSON.stringify(archive.recipes(recipes[1],Number(recipes[2]))))
+ }
  const reference=req.method==='GET'&&p.match(/^\/archive-(input|inputs|projects)\/([0-9a-f]{64})$/)
  if(reference){
   const [,action,id]=reference
@@ -360,7 +371,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.20'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.21'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

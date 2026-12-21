@@ -23,6 +23,7 @@ function api(url,method,key){
  const reply=(code,data)=>[code,{status:code===200?'success':'error',data}]
  if(path==='/v1/account/me'||path==='/v2/account/me')return reply(200,{walletAddress:address,username:'Demo'})
  if(path==='/v1/creative-agent/workflows')return reply(200,{workflows:[],next:null})
+ if(path==='/v1/image/downloadUrl'&&q.get('imageId')==='render-1'&&q.get('type')==='complete')return reply(404,{})
  if(path==='/v2/projects/web-1')return reply(404,{message:'expired'})
  if(path==='/v1/jobs/list'){
   const age=Date.now()-Number(q.get('since'))

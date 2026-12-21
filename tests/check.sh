@@ -59,12 +59,13 @@ python -u tests/image-upload.py
 python -u tests/cloud-inputs.py
 python -u tests/cloud-ui.py
 python -u tests/generate-now.py
+python -u tests/sdk-queue.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
 python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
-node --test tests/screenwriter.mjs
+node --test tests/screenwriter.mjs tests/render-monitor.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
 node --test tests/reference-archive.cjs

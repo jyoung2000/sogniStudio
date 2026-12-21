@@ -15,11 +15,11 @@
 #modelList .modelDefault svg,#create :is(#setDefaultModel,#setDefaultCloud) svg{flex:none;width:20px;height:20px}
 #create #setDefaultCloud {margin:8px 0}
 #create .upload.imageUpload {display:grid;grid-template-columns:1fr}
-#spendingPanel label {display:flex;justify-content:space-between;align-items:center;gap:14px;color:var(--ink);font-size:17px;font-weight:630;margin:0 0 8px;min-height:44px}
-#spendingPanel #unlimitedOnly {appearance:none;position:relative;width:52px;height:31px;min-height:0;padding:0;flex:none;border-radius:99px;border:none;background:#c8d2de;margin:0;cursor:pointer}
-#spendingPanel #unlimitedOnly:checked {background:var(--accent)}
-#unlimitedOnly::before {content:"";position:absolute;left:3px;top:3px;width:25px;height:25px;border-radius:99px;background:white;box-shadow:0 2px 6px #03245035}
-#unlimitedOnly:checked::before {transform:translateX(21px)}
+:is(#spendingPanel,#contentPreferences) label {display:flex;justify-content:space-between;align-items:center;gap:14px;color:var(--ink);font-size:17px;font-weight:630;margin:0 0 8px;min-height:44px}
+:is(#spendingPanel #unlimitedOnly,#contentPreferences #contentFilter) {appearance:none;position:relative;width:52px;height:31px;min-height:0;padding:0;flex:none;border-radius:99px;border:none;background:#c8d2de;margin:0;cursor:pointer}
+:is(#spendingPanel #unlimitedOnly,#contentPreferences #contentFilter):checked {background:var(--accent)}
+:is(#unlimitedOnly,#contentFilter)::before {content:"";position:absolute;left:3px;top:3px;width:25px;height:25px;border-radius:99px;background:white;box-shadow:0 2px 6px #03245035}
+:is(#unlimitedOnly,#contentFilter):checked::before {transform:translateX(21px)}
 #create #protectedMode {display:flex;align-items:center;justify-content:center;gap:6px;margin:13px auto -5px;background:#e0f5eb;color:#106447;border-radius:18px;font-size:13px;width:auto;padding:5px 14px}
 #create #protectedMode svg {width:17px;height:17px}
 @media(max-width:560px){

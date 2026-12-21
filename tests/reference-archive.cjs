@@ -126,6 +126,12 @@ test('backup indexes off-app references before reuse, deduplicates bytes and ser
  const get=(route,headers={'X-Takechain':'1'})=>fetch(baseURL+route,{headers})
  assert.deepEqual(await (await get('/archive-projects/'+sha(scope))).json(),archive.projects(sha(scope)))
  assert.deepEqual(await (await get('/archive-inputs/'+project(projectId))).json(),{items:images})
+ const page='/archive-recipes/'+sha(scope)+'/0'
+ assert.equal((await get(page,{})).status,400)
+ const saved=await (await get(page)).json()
+ assert.equal(saved.records.length,3)
+ assert.equal(saved.records.find(x=>x.renderId==='selected').parameters.positivePrompt,'Private prompt')
+ assert.doesNotMatch(JSON.stringify(saved),/ephemeral|cdn.example|demo-token/)
  const route='/archive-input/'+source
  assert.equal((await get(route,{})).status,400)
  assert.equal((await get(route,{'X-Takechain':'1',Origin:'https://untrusted.example'})).status,400)
@@ -261,4 +267,31 @@ test('listing-only media can still be saved when project details expired, and de
  assert.equal((await sync(archive)).referenceCount,1)
  assert.equal((await sync(archive)).referenceCount,2)
  assert.deepEqual(archive.manifest(project('listing')).items.map(x=>x.slot),['contextImage1','contextImage2'])
+})
+
+test('text-only batches survive restart with the correct settings for each output and no private fields in status',async t=>{
+ const dir=setup(t)
+ const record=base('text',{width:1024,height:768,steps:23,negativePrompt:'grain',guidance:4.6,
+  completedWorkerJobs:[job('one',{seedUsed:0,positivePrompt:'A blue bicycle'}),
+   job('two',{seedUsed:92,positivePrompt:'A silver bicycle',apiKey:'not-a-key'}),
+   job('three',{mediaEncrypted:true,positivePrompt:'hidden'})]})
+ const read=fake([record]),request=async()=>response(png)
+ const state=await sync(createArchive({dir,read,request}))
+ assert.equal(state.recipeCount,2)
+ assert.equal(state.referenceCount,0)
+ assert.doesNotMatch(JSON.stringify(state),/bicycle|not-a-key|hidden/)
+ const restart=createArchive({dir,read,request})
+ const page=restart.recipes(sha(scope),0)
+ assert.equal(page.records.length,2)
+ assert.doesNotMatch(JSON.stringify(page),/ephemeral|not-a-key|hidden|https:/)
+ assert.deepEqual(restart.recipes(sha('inputs/v1/somebody'),0).records,[])
+ const saved=id=>page.records.find(x=>x.renderId===id).parameters
+ assert.equal(saved('one').seedUsed,0)
+ assert.equal(saved('two').seedUsed,92)
+ assert.equal(saved('one').positivePrompt,'A blue bicycle')
+ assert.equal(saved('two').positivePrompt,'A silver bicycle')
+ assert.equal(saved('two').negativePrompt,'grain')
+ assert.equal(saved('two').steps,23)
+ assert.equal(saved('one').guidance,4.6)
+ assert.equal((await sync(restart)).recipeCount,2)
 })

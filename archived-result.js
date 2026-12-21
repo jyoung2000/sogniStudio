@@ -5,15 +5,15 @@ async function digest(input){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input))
  return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
 }
-export async function getArchivedResult(projectId,jobId,signal,wallet){
- if(!valid(projectId)||!valid(jobId)||signal?.aborted)return
+export async function getArchivedResult(projectId,jobId,signal,wallet,workflow=false){
+ if(!valid(projectId)||(!valid(jobId)&&!(workflow&&/^#\d+$/.test(jobId)))||signal?.aborted)return
  const android=!!globalThis.Takechain
  if(android&&!valid(wallet))return
  try{
   // Match the two existing on-disk source formats, including older backups.
   const source=android
-   ?await digest(await digest(wallet.toLowerCase())+':project:'+projectId+':'+jobId)
-   :await digest('render/'+projectId+'/'+jobId)
+   ?await digest(await digest(wallet.toLowerCase())+(workflow?':workflow:':':project:')+projectId+':'+jobId)
+   :await digest((workflow?'artifact/':'render/')+projectId+'/'+jobId)
   const response=await fetch('/archive-result/'+source,{
    signal,cache:'no-store',credentials:'omit',redirect:'error',headers:{'x-takechain':'1'}
   })

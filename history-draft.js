@@ -44,13 +44,14 @@ export async function recentRecords(address,api,key,signal){
  const {data}=await response.json()
  if(!Array.isArray(data?.jobs))throw Error('Invalid job list.')
  const projects=new Map()
- for(const job of data.jobs){
-  const p=job?.parentRequest
+ for(const raw of data.jobs){
+  const p=raw?.parentRequest||raw?.parent_request
+  const job={...raw,parentRequest:p,status:raw?.status||'jobCompleted'}
   if(typeof p?.id!=='string'||!/^[\w-]{1,150}$/.test(p.id))continue
-  if(!projects.has(p.id))projects.set(p.id,{...p,modelId:p.model?.id||p.modelId,modelName:p.model?.name||p.modelName,jobs:[]})
+  if(!projects.has(p.id))projects.set(p.id,{...p,mediaType:p.mediaType||p.media_type,modelId:p.model?.id||p.modelId||p.model_id,modelName:p.model?.name||p.modelName,jobs:[]})
   const record=projects.get(p.id)
   record.jobs.push(job)
-  record.finishedAt=Math.max(Number(record.finishedAt)||0,Number(job.endTime)||0)
+  record.finishedAt=Math.max(Number(record.finishedAt)||0,Number(job.endTime||job.end_time)||0)
  }
  return {recent:[...projects.values()],shortened}
 }

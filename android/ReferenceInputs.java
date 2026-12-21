@@ -32,7 +32,8 @@ class ReferenceInputs {
     private final Map<String,List<Object>> grouped=new HashMap<>();
     private final Consumer sink;
     private final String project;
-    private boolean complete=true,restricted;
+    private boolean complete=true;
+    boolean restricted;
 
     ReferenceInputs(String project,Consumer sink){
         this.project=project; this.sink=sink;
@@ -92,7 +93,7 @@ class ReferenceInputs {
         Object frame=at(list(row.get("keyframes")),0);
         if(frame!=null&&!fields(frame).containsKey("frameindex"))visit(frame,depth+1);
     }
-    private Object get(String... keys){
+    Object get(String... keys){
         for(Map<String,Object> row:rows)for(String k:keys){
             Object v=row.get(normal(k));
             if(v!=null)return v;

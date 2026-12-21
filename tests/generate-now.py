@@ -64,7 +64,15 @@ def exercise(page, mobile):
 
     initial = jobs.count()
     click('[data-secs="15"]')
-    page.set_input_files('#refs', ROOT / 'face.png')
+    page.fill('#s0','An empty harbor @')
+    expect(loc('#mentionMenu')).to_be_visible()
+    with page.expect_file_chooser() as chooser:
+        loc('#mentionMenu button.mentionAdd').first.click()
+    chooser.value.set_files(ROOT / 'face.png')
+    expect(loc('#s0')).to_have_value('An empty harbor @image1 ')
+    page.fill('#s0','On the pier @im')
+    page.press('#s0','Enter')
+    expect(loc('#s0')).to_have_value('On the pier @image1 ')
     expect(loc('#assets img')).to_have_count(1)
     if mobile:
         # The Android SDK fixture requires a video reference on every request.
@@ -82,6 +90,8 @@ def exercise(page, mobile):
     generate.click()
     expect(loc('#settings')).to_be_visible()
     expect(jobs).to_have_count(initial + 1)
+    expect(loc('#contentFilter')).to_be_checked()
+    loc('#contentFilter').uncheck()
     page.fill('#key', 'fixture-only')
     click('#closeKey')
     click('#custom')
@@ -103,6 +113,10 @@ def exercise(page, mobile):
     expect(generate).to_be_disabled()
     expect(loc('#create')).to_be_visible()
     expect(jobs).to_have_count(initial + 3)
+    if mobile:
+        expect(loc("#directMeter")).to_have_attribute("value", "0.43")
+        expect(loc('#directMeter')).to_be_visible()
+        expect(jobs.nth(initial+1)).to_contain_text('43%')
     expect(jobs.nth(initial + 2)).to_contain_text('Done', timeout=90000)
     expect(generate).to_be_enabled()
     expect(loc('#create')).to_be_visible()
@@ -126,6 +140,7 @@ def exercise(page, mobile):
         headers = {'x-takechain': '1'}
         status = page.request.get(ORIGIN + '/status', headers=headers).json()
         prior, first, second = status['jobs'][initial:]
+        assert not prior['disableNSFWFilter'] and first['disableNSFWFilter'] and second['disableNSFWFilter']
         assert [j['shots'] for j in (prior, first, second)] == [[OLDER], [CURRENT], [CURRENT]]
         assert prior['state'] == 'Waiting' and not prior['completed'] and not prior['output']
         assert first['output'] and second['output'] and first['output'] != second['output']

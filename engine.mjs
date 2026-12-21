@@ -424,7 +424,9 @@ async function workflowOutput(w,api,download,expectMedia){
  }
  throw Error('Workflow result unavailable. Resume to retry the download or check Sogni History.')
 }
-async function renderWorkflow(j,api,checkpoint,download){
+async function renderWorkflow(j,api,checkpoint,download,report){
+ const end=Date.now()+90*60000
+ report(j.remote?'Checking workflow':'Submitting workflow')
  let w
  if(!j.remote){
   const plan=j.params
@@ -440,7 +442,9 @@ async function renderWorkflow(j,api,checkpoint,download){
    w=null
  }
  for(;;){
-  w??=await api.get(j.remote)
+  if(Date.now()>end)throw Error('Workflow still pending. Refresh it in Queue.')
+  w??=await bounded(api.get(j.remote),45000,'Workflow status timed out. Refresh it in Queue.')
+  report(w.status==='completed'?'Downloading result':w.status==='queued'?'Waiting for a Sogni worker':'Running workflow')
   // A later GET may omit the sibling preview from the original 202.
   const waiting=w.waitingReason||(w.awaitingCostApproval?'cost_approval_required':null)
   const approval=costReason(waiting)?w.approval||estimate(w.billingPreview??w.preview??w.billingPreviews?.at(-1))||j.approval:null
@@ -463,25 +467,147 @@ async function renderWorkflow(j,api,checkpoint,download){
  }
 }
 
-export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch){
+// The socket is the fast path. A read-only lookup of the same project can
+// finish a render after a lost completion event or an interrupted app session.
+export async function bounded(promise,ms,message){
+ let timer
+ try{return await Promise.race([promise,new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(Error(message)),ms)
+ })])}finally{clearTimeout(timer)}
+}
+export async function connected(pending){
+ try{return await bounded(pending,45000,'Sogni did not connect. Check your network and key, then resume.')}
+ catch(e){pending.then(c=>c?.dispose?.(),()=>{});throw e}
+}
+const waiting={
+ concurrency_limit:'Waiting for a slot on your plan',
+ model_concurrency_limit:'Waiting for a slot on this model',
+ no_workers:'Waiting for a Sogni worker'
+}
+function reason(value){
+ return typeof value==='string'&&Object.hasOwn(waiting,value)?waiting[value]:'Waiting for a Sogni worker'
+}
+export async function monitor({project,api,id,media,download,report,poll=25000,limit=90*60000}){
+ let timer,expiry,done=false,downloading=false,lastUpdate=Date.now()
+ const subscriptions=[]
+ function update(phase,percent){
+  if(done)return
+  lastUpdate=Date.now()
+  report(phase,percent)
+ }
+ function listen(event,fn){
+  if(!project?.on)return
+  const off=project.on(event,fn)
+  subscriptions.push(typeof off==='function'?off:()=>project.off?.(event,fn))
+ }
+ function progress(n){
+  if(!downloading&&Number.isFinite(n)&&n>0)update('Rendering',Math.min(100,n))
+ }
+ async function live(){
+  await project.waitForCompletion()
+  if(done||downloading)return new Promise(()=>{})
+  downloading=true
+  const job=project.jobs[0]
+  update('Downloading result',100)
+  const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.')
+  return {blob,seed:job.seed}
+ }
+ const fallback=new Promise((resolve,reject)=>{
+  expiry=setTimeout(()=>reject(Error('Sogni has not finished. Resume to check this project again.')),limit)
+  if(!id||!api?.getResult){
+   if(!project)reject(Error('Cannot check the earlier project. Check Sogni History.'))
+   return
+  }
+  let errors=0
+  async function check(){
+   if(done)return
+   if(downloading)return
+   if(project&&Date.now()-lastUpdate<poll)return schedule()
+   let data
+   try{
+    data=await bounded(api.getResult(id,{kind:media}),25000,'Status timed out')
+    if(done||downloading)return
+    if(!data||typeof data.id!=='string'||data.id.toUpperCase()!==id.toUpperCase())throw Error('Project unavailable')
+    errors=0
+   }catch(e){
+    if(done||downloading)return
+    if(++errors>=4||[401,403,404,410].includes(e?.status))
+     return reject(Error('Cannot verify this project. Check your account and Sogni History before resuming.'))
+    update('Reconnecting to Sogni')
+    return schedule()
+   }
+   if(['failed','canceled'].includes(data.status)){
+    const error=Error('Sogni '+(data.status==='canceled'?'canceled this render':'reported a failed render')+'. Review your settings before retrying.')
+    error.terminal=true
+    return reject(error)
+   }
+   if(data.status!=='completed'){
+    update(data.status==='processing'||data.status==='running'?'Rendering · waiting for progress':reason(data.waitingReason))
+    return schedule()
+   }
+   const job=data.jobs?.find(x=>x.status==='completed')
+   if(!job||job.urlUnavailable||job.mediaEncrypted||job.sensitiveContentWithheld||!/^https:\/\//i.test(job.url))
+    return reject(Error('Sogni finished without a downloadable result. Check History.'))
+   downloading=true
+   update('Downloading result',100)
+   try{
+    const blob=await bounded((async()=>{
+     const r=await download(job.url,{credentials:'omit',referrerPolicy:'no-referrer'})
+     if(!r.ok)throw Error()
+     return r.blob()
+    })(),600000,'Download timed out')
+    resolve({blob,seed:job.seed})
+   }catch{reject(Error('Result download failed. Resume to check this project again.'))}
+  }
+  function schedule(){if(!done)timer=setTimeout(check,poll)}
+  if(project)schedule()
+  else void check()
+ })
+ try{
+  if(!project)return await fallback
+  listen('progress',progress)
+  listen('jobStarted',()=>update('Rendering'))
+  update(reason(project.waitingReason))
+  progress(project.progress)
+  return await Promise.race([live(),fallback])
+ }finally{
+  done=true;clearTimeout(expiry);clearTimeout(timer)
+  for(const off of subscriptions)off()
+ }
+}
+
+export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch,report=()=>{}){
+ report('Preparing references')
  if(j.media==='text'){
  const r=await fetch('https://api.sogni.ai/v1/chat/completions',{method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
  const d=await r.json()
  if(!r.ok||!d.choices?.length)throw Error(d.error?.message||'Chat failed')
  return new Blob([d.choices[0].message.content],{type:'text/plain'})
  }
- if(j.mode==='workflow')return renderWorkflow(j,apiKey?workflowClient(apiKey):client.workflows,checkpoint,download)
+ if(j.mode==='workflow')return renderWorkflow(j,apiKey?workflowClient(apiKey):client.workflows,checkpoint,download,report)
+ let project
+ if(!j.projectId||(j.projectShot??j.completed??i)!==i){
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
  if(j.mode==='single')await resolveLinks(j,p,apiKey)
  if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
- const project=await client.projects.create(p)
- j.projectId=project.id;await checkpoint()
- await project.waitForCompletion()
- const job=project.jobs[0]
- const blob=await job.getResultData()
- if(Number.isSafeInteger(job.seed)&&job.seed>=0)(j.seeds??=[])[i]=job.seed
+ // An imported draft cannot change this device preference. Take a
+ // snapshot at enqueue time, so a later settings change cannot edit a batch.
+ if(['image','video'].includes(j.media))p.disableNSFWFilter=j.disableNSFWFilter===true
+ report('Submitting to Sogni')
+ project=await bounded(client.projects.create(p),300000,'Submission timed out. Check Sogni History before retrying.')
+ j.projectId=project.id;j.projectShot=i;await checkpoint()
+ }else report('Checking previous submission')
+ let result
+ try{
+  result=await monitor({project,api:client.projects,id:j.projectId,media:j.media,download,report})
+ }catch(e){
+  if(e.terminal||['canceled','failed'].includes(project?.status)){j.projectId=null;await checkpoint()}
+  throw e
+ }
+ const {blob,seed}=result
+ if(Number.isSafeInteger(seed)&&seed>=0)(j.seeds??=[])[i]=seed
  if(!blob?.size)throw Error('Empty result')
  return blob
 }

@@ -99,6 +99,10 @@ function settings(get,seed){
   const value=string(get(key,...aka))
   if(value!=null)p[key]=value
  }
+ for(const key of ['targetResolution','timeStepSpacing','sam3Prompt']){
+  const value=get(key)
+  if(typeof value==='string'||Number.isFinite(value)||key==='sam3Prompt'&&value&&typeof value==='object')p[key]=value
+ }
  if(['fast','relaxed'].includes(get('network')))p.network=get('network')
  for(const key of ['generateAudio','smartDuration','trimEndFrame','returnLastFrame','watermark','transparentBackground',
   'promptExtend','promptExpanded','embedPromptMetadata','referenceFidelity','seedreamLayerDecomposition']){
@@ -193,7 +197,7 @@ export async function importProject({client,j,signal,archive,getArchivedResult,w
  const complete=!!(rawPrompt&&raw('width')&&raw('height')&&raw('steps','stepCount')&&
   (media!=='video'||timing.frames||timing.duration))
  if(!restricted&&job&&['image','video'].includes(media)&&(!complete||withReferences&&getArchivedResult)){
-  extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult,localOnly:complete})
+  extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult,localOnly:complete||!!job.saved})
  }
  signal?.throwIfAborted()
  const get=sources(...roots,extra)

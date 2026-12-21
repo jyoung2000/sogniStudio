@@ -375,4 +375,4 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 #cloudCost { display:block; color:var(--muted); line-height:1.45; }
 
 #backupPanel .referenceBackup {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 2px;margin:0 0 10px;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
-#backupReferences {color:var(--action);font-variant-numeric:tabular-nums}
+#backupReferences,#backupRecipes {color:var(--action);font-variant-numeric:tabular-nums}

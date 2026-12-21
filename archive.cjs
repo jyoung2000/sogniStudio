@@ -8,7 +8,7 @@ const net = require('node:net')
 const https = require('node:https')
 const {Transform,Readable} = require('node:stream')
 const {referenceArchive}=require('./reference-archive.cjs')
-const {renderId,restricted}=require('./history-media.js')
+const {renderId,restricted,outputLink,jobKind}=require('./history-media.js')
 const {pipeline} = require('node:stream/promises')
 
 const sha = value => crypto.createHash('sha256').update(value).digest('hex')
@@ -143,7 +143,7 @@ async function download(url, target, expected, cancel, request, limit=Infinity) 
 async function readAPI(endpoint, key, signal) {
   const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.20'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.21'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -171,7 +171,8 @@ async function recent(get, processGroup, catalog, address) {
     result = await list(Date.now()-6*86400000)
   }
   const groups = new Map()
-  for (const row of result.jobs) {
+  for (const raw of result.jobs) {
+    const row={...raw,parentRequest:raw?.parentRequest||raw?.parent_request,status:raw?.status||'jobCompleted'}
     const id = row?.parentRequest?.id
     if (!validId(id) || !completed(row)) continue
     if (!groups.has(id)) groups.set(id, [])
@@ -180,7 +181,7 @@ async function recent(get, processGroup, catalog, address) {
   for (const [projectId, rows] of groups) {
     const resultId = renderId
     const blocked = new Set(rows.filter(x=>withheld(x)||withheld(x.parentRequest)).map(resultId))
-    const group = sha('inputs/v1/'+address.toLowerCase()+'/project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
+    const group = sha('recipes/v1/'+address.toLowerCase()+'/project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
     await processGroup(group, async () => {
       if (rows.every(x=>blocked.has(resultId(x)))) return []
       let project, listedOnly=false
@@ -194,7 +195,7 @@ async function recent(get, processGroup, catalog, address) {
       }
       if (!project || project.id !== projectId || withheld(project)) return []
       const model = project.model || rows[0].parentRequest.model
-      const modelId=model?.id||rows[0].parentRequest?.model?.id||project.modelId||rows[0].parentRequest.modelId
+      const modelId=model?.id||rows[0].parentRequest?.model?.id||project.modelId||rows[0].parentRequest.modelId||project.model_id||rows[0].parentRequest.model_id
       const found = new Map(), records = new Map()
       for (const job of [...(project.completedWorkerJobs||project.completed_worker_jobs||[]),
           ...(project.workerJobs||project.worker_jobs||[]), ...(project.jobs||[]), ...rows]) {
@@ -206,8 +207,10 @@ async function recent(get, processGroup, catalog, address) {
         }
       }
       return [...found].map(([id, job]) => {
-        const media = kind(job) || kind(model) || catalog.get(modelId) ||
-          kind(rows[0].parentRequest.model) || catalog.get(rows[0].parentRequest.model?.id)
+        const same=records.get(id)
+        const direct=same.map(outputLink).find(Boolean)
+        const media = same.map(kind).find(Boolean) || kind(model) || catalog.get(modelId) ||
+          kind(rows[0].parentRequest.model) || catalog.get(rows[0].parentRequest.model?.id)||same.map(jobKind).find(Boolean)
         const key = sha('render/'+projectId+'/'+id)
         const time = timestamp(job.endTime || project.endTime || rows[0].endTime)
         async function mint() {
@@ -219,12 +222,11 @@ async function recent(get, processGroup, catalog, address) {
         }
         // A direct result URL can be used even if a newer model hasn't reached
         // the catalog. Don't guess a signing endpoint for unknown media.
-        const same=records.get(id)
-        return {key, projectId, time, media, blocked:blocked.has(id),renderId:id,noOutput:!job.resultUrl&&!media,
+        return {key, projectId, time, media, blocked:blocked.has(id),renderId:id,noOutput:!direct&&!media,
           records:[...same,...same.map(r=>r.parentRequest),project,rows[0].parentRequest],
           modelId,listedOnly,
-          url:job.resultUrl ? async()=>job.resultUrl : mint,
-          refresh:job.resultUrl && picture.test(media) ? mint : null}
+          url:direct ? async()=>direct : mint,
+          refresh:direct && picture.test(media) ? mint : null}
       })
     })
   }
@@ -242,7 +244,7 @@ async function workflows(get, processGroup, address) {
       if (!validId(workflowId) || seen.has(workflowId)) continue
       seen.add(workflowId)
       if (!['completed','partial_failure','succeeded'].includes(summary.status) || withheld(summary)) continue
-      const group = sha('inputs/v1/'+address.toLowerCase()+'/workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
+      const group = sha('recipes/v1/'+address.toLowerCase()+'/workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
       await processGroup(group, async () => {
         const {workflow} = await get('/v1/creative-agent/workflows/'+workflowId)
         if (!workflow || workflow.workflowId !== workflowId || withheld(workflow)) return []
@@ -253,7 +255,7 @@ async function workflows(get, processGroup, address) {
           key:sha('artifact/'+workflowId+'/'+(item.id || '#'+i)), workflowId, time,
           media:kind(item), blocked:withheld(item) || withheld(summary.artifacts?.find((x,j)=>item.id?x.id===item.id:j===i)),
           url:async () => item.url
-        })), {workflowId,renderId:'workflow',flow:workflow,summary}]
+        })), {workflowId,renderId:'workflow',flow:workflow,summary,time}]
       })
     }
     if (data.next == null) break
@@ -364,7 +366,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       file,media:r.media,size:r.size,time:r.time,projectId:r.projectId,workflowId:r.workflowId
     })).sort((a,b)=>b.time-a.time)
     return {enabled:!!index.verifier, needsResume:!!index.verifier&&!session, running:!!active,
-      saved:index.saved,referenceCount:refs.count(),lastSync:index.lastSync,added,skipped,failed,message,items}
+      saved:index.saved,referenceCount:refs.count(),recipeCount:refs.recipes.count(),lastSync:index.lastSync,added,skipped,failed,message,items}
   }
   async function sync(key, signal) {
     added=skipped=failed=0
@@ -523,7 +525,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       if (stat.isFile() && stat.size===record.size && stat.mtimeMs===record.mtimeMs) return name
     } catch {} // A gallery file can be removed outside the app.
   }
-  return {action, status, exportLocal, result, input:refs.input, manifest:refs.manifest, projects:refs.projects, link:refs.link}
+  return {action, status, exportLocal, result, input:refs.input, manifest:refs.manifest, recipes:refs.recipes.read, projects:refs.projects, link:refs.link}
 }
 
 module.exports={createArchive, publicIP, mimeTypes, storage}

@@ -48,7 +48,7 @@ final class SogniArchive {
         h.setUseCaches(false);h.setInstanceFollowRedirects(false);
         h.setConnectTimeout(15000);h.setReadTimeout(30000);
         h.setRequestProperty("Accept-Encoding","identity");
-        h.setRequestProperty("User-Agent","Takechain/0.20 Android");
+        h.setRequestProperty("User-Agent","Takechain/0.21 Android");
         return h.getResponseCode();
     }
     private void close(HttpsURLConnection h){
@@ -94,16 +94,16 @@ final class SogniArchive {
         String value=string(o,field);
         return value.matches("[a-zA-Z0-9_-]{1,160}")?value:"";
     }
-    private static boolean withheld(JSONObject o){
+    static boolean withheld(JSONObject o){
         return o!=null&&(o.optBoolean("mediaEncrypted")||o.optBoolean("media_encrypted")||o.optBoolean("sensitiveContentWithheld")
             ||o.optBoolean("sensitive_content_withheld")||o.optBoolean("userCanceled")
             ||"sensitiveContent".equals(o.optString("urlUnavailable"))||"sensitiveContent".equals(o.optString("url_unavailable"))
             ||(o.optBoolean("triggeredNSFWFilter")&&!o.optBoolean("nsfwDetected"))
             ||(o.optBoolean("triggered_nsfw_filter")&&!o.optBoolean("nsfw_detected")));
     }
-    private static String kind(JSONObject item){
+    static String kind(JSONObject item){
         if(item==null)return "";
-        for(String prop:new String[]{"mediaType","mimeType","kind","type","contentType"}){
+        for(String prop:new String[]{"mediaType","mimeType","kind","type","contentType","media_type","mime_type","content_type"}){
             String type=item.optString(prop,"").toLowerCase(Locale.ROOT).split("/",2)[0];
             if(type.matches("image|video|audio|model|text"))return type;
         }
@@ -227,9 +227,15 @@ final class SogniArchive {
         double value=timing.optDouble(key,0);
         return value>0&&Double.isFinite(value)?value:null;
     }
+    private static String outputLink(JSONObject job){
+        for(String candidate:new String[]{string(job,"resultUrl"),string(job,"result_url"),string(job.optJSONObject("result"),"url"),
+            string(job.optJSONObject("result"),"imageUrl"),string(job,"url")})
+            if(candidate.startsWith("https://"))return candidate;
+        return "";
+    }
     private boolean result(JSONObject job,String project,String output,String source,String type)throws Exception{
         if(skip(source,type))return true;
-        String direct=string(job,"resultUrl");
+        String direct=outputLink(job);
         if(!direct.isEmpty()){
             try{download(direct,type,source,project,null);return true;}
             catch(IOException e){check();if(type.isEmpty())throw e;}
@@ -264,7 +270,7 @@ final class SogniArchive {
         if(blocked.containsAll(ids)){run.skipped+=rows.size();return;}
         // New completion keys revisit v1 output-only groups without saving
         // the outputs again. The original per-render keys remain unchanged.
-        String version=source("projects-with-inputs:"+project,ids.toString());
+        String version=source("projects-with-recipes:"+project,ids.toString());
         String bucket=ArchiveStore.id(prefix+"/project/"+project);
         if(ArchiveStore.known(context,version)){run.skipped+=rows.size();return;}
         // One snapshot can contain more completed outputs than fit in the
@@ -306,6 +312,8 @@ final class SogniArchive {
         if(modelId.isEmpty())modelId=string(parent.optJSONObject("model"),"id");
         if(modelId.isEmpty())modelId=string(snapshot,"modelId");
         if(modelId.isEmpty())modelId=string(parent,"modelId");
+        if(modelId.isEmpty())modelId=string(snapshot,"model_id");
+        if(modelId.isEmpty())modelId=string(parent,"model_id");
         if(model.isEmpty())model=models.getOrDefault(modelId,"");
         JSONObject timing=null;
         long finished=snapshot.optLong("endTime",rows.get(0).optLong("endTime",0));
@@ -319,6 +327,10 @@ final class SogniArchive {
             JSONObject job=entry.getValue();
             String source=source("project:"+project,output);
             String type=kind(job);
+            for(JSONObject other:details.get(output)){
+                if(type.isEmpty())type=kind(other);
+                if(outputLink(job).isEmpty()&&!outputLink(other).isEmpty())job.put("resultUrl",outputLink(other));
+            }
             if(type.isEmpty())type=model;
             // A v1 gallery hit must not skip the input migration. Even if a
             // result is gone, its original references may still be available.
@@ -329,6 +341,11 @@ final class SogniArchive {
             try{
                 JSONObject hints=metadata(source);
                 List<JSONObject> matching=details.get(output);
+                JSONObject settings=ReferenceSlots.settings(context,snapshot,job,matching,hints);
+                if(settings==null)continue;
+                RecipeStore.save(context,ArchiveStore.id(prefix),source,new JSONObject()
+                    .put("id",project).put("renderId",output).put("modelId",modelId).put("mediaType",type)
+                    .put("finishedAt",finished).put("parameters",settings));
                 SaveInputs inputs=new SaveInputs(bucket,output);
                 if(!ReferenceSlots.project(snapshot,job,matching,hints,modelId,type,inputs)||inputs.retry)complete=false;
                 if(timing==null||timing.length()==0)timing=ReferenceSlots.timing(snapshot,job,matching,hints);
@@ -347,7 +364,7 @@ final class SogniArchive {
         String workflow=identifier(row,"workflowId");
         if(workflow.isEmpty()||!visited.add(workflow)||withheld(row)||!string(row,"status").matches("completed|partial_failure|succeeded"))return;
         String group="workflow:"+workflow;
-        String version=source(group,"with-inputs:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
+        String version=source(group,"with-recipes:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
         if(ArchiveStore.known(context,version)){run.skipped++;return;}
         JSONObject detail=api(FLOWS+"/"+workflow).getJSONObject("workflow");
         if(!workflow.equals(identifier(detail,"workflowId"))||withheld(detail)){run.skipped++;return;}
@@ -355,6 +372,7 @@ final class SogniArchive {
         if(files==null)files=summary;
         boolean complete=true;
         try{
+            RecipeStore.save(context,ArchiveStore.id(prefix),source(group,"recipe"),RecipeStore.workflow(workflow,detail,row));
             SaveInputs inputs=new SaveInputs(ArchiveStore.id(prefix+"/workflow/"+workflow),"workflow");
             if(!ReferenceSlots.workflow(detail,row,inputs)||inputs.retry)complete=false;
         }catch(Exception e){check();run.failed++;complete=false;}
@@ -407,6 +425,9 @@ final class SogniArchive {
             JSONArray jobs=recentJobs(wallet);
             for(int i=0;i<jobs.length();i++){
                 JSONObject job=jobs.optJSONObject(i);
+                if(job==null)continue;
+                if(!job.has("parentRequest"))job.put("parentRequest",job.optJSONObject("parent_request"));
+                if(string(job,"status").isEmpty())job.put("status","jobCompleted");
                 if(!completed(job))continue;
                 String id=identifier(job.optJSONObject("parentRequest"),"id");
                 if(id.isEmpty())continue;

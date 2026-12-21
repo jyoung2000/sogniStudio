@@ -50,6 +50,8 @@
 </div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
+<select id=personaPick aria-label="Add a saved persona"><option value="">Add a persona…</option></select>
+<dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Use reference as</h2><button class=link id=closePurpose>Done</button></div><div id=purposeOptions></div></dialog>
 <div id=missingInputs></div><div id=cast></div><div id=castFiles></div>
 <div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg,image/webp" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small id=refHint></small></div>
 <section id=controlGuide hidden>
@@ -141,7 +143,7 @@
 <p id=note role=status></p>
 <div class=addBar>
 <small id=draftSummary></small>
-<div id=directProgress hidden><span id=directMessage role=status></span><button id=directLink class=link>View queue</button></div>
+<div id=directProgress hidden><progress id=directMeter aria-label="Current generation"></progress><span id=directMessage role=status></span><button id=directLink class=link>View queue</button></div>
 <div id=draftActions><button id=add disabled data-icon=plus>Add to queue</button><button id=generateNow disabled data-icon=play>Generate now</button></div>
 </div>
 </section>
@@ -158,7 +160,7 @@
 <p id=total></p><p id=catalogStatus></p><div id=modelList></div>
 </section>
 <section id=personas hidden></section>
-<section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter value=0 max=2></progress><p id=summary></p><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
+<section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter aria-label="Queue progress" value=0 max=2></progress><p id=summary></p><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
 <section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=historyBackup>Set up backup</button></div><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
 <button id=sync>Refresh history</button><small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>
 <small>Up to 100 renders from the last 7 days, plus previously synced project details and account workflows. Sogni media can expire after about 2 days. Local results stay until removed.</small>
@@ -200,6 +202,10 @@
 <label for=unlimitedOnly><span>Unlimited only</span><input id=unlimitedOnly type=checkbox role=switch aria-describedby=protectionStatus disabled></label>
 <small id=protectionStatus role=status></small>
 </article>
+<article id=contentPreferences>
+<label for=contentFilter><span>Sensitive content filter</span><input id=contentFilter type=checkbox role=switch checked aria-describedby=contentHint></label>
+<small id=contentHint>Applies to new direct image and video jobs on this device. Sogni can enforce its own limits. Cloud workflows and previously withheld results stay unchanged.</small>
+</article>
 <article id=workflowDefaults>
 <div class=spread><h2>Default workflows</h2><button id=resetWorkflows class=link>Reset</button></div>
 <label for=defaultVideoWorkflow>Video</label><select id=defaultVideoWorkflow></select>
@@ -228,11 +234,12 @@
 <div class=spread><div class="row backupHeading" data-icon=backup><h2>Background backup</h2></div><button id=backupToggle role=switch aria-checked=false aria-label="Back up Sogni media automatically" disabled>Off</button></div>
 <p id=backupLocation></p>
 <div class=backupCounts><div><strong id=backupTotal>0</strong><small>Saved</small></div><div><strong id=backupNew>0</strong><small>New</small></div><div><strong id=backupSkipped>0</strong><small>Skipped</small></div><div><strong id=backupFailed>0</strong><small>Failed</small></div></div>
+<p class=referenceBackup>Saved generation settings <strong id=backupRecipes>0</strong></p>
 <p class=referenceBackup>Private references <strong id=backupReferences>0</strong></p>
 <p id=backupState role=status></p><small id=backupTime></small>
 <div class=keyActions><button id=backupNow disabled>Back up now</button><button id=viewBackups>View files</button></div>
 <details><summary>What gets saved?</summary>
-<small>Includes available photos, videos, audio and masks from Sogni projects and workflows, even those made elsewhere. Reuse settings checks these copies first. Identical reference files share one copy. Turning backup off keeps saved files.</small>
+<small>Saves available prompts, settings, photos, videos, audio and masks from Sogni projects and workflows, even those made elsewhere. Reuse settings checks these copies first. Each render keeps its own settings. Identical reference files share one copy. Turning backup off keeps saved files.</small>
 <small>The gallery stays visible across account changes. Private references are linked to the original account. Sogni usually keeps media for about 2 days. A check can miss expired results or older items outside the recent list.</small>
 </details></article>
 <details id=sessionInfo><summary>Session and storage</summary>

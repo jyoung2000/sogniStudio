@@ -122,7 +122,6 @@
 #create #refHint {color:var(--muted);font-size:12px}
 #references #cast>div,#castFiles:not(:empty) {background:var(--subtle)}
 #references #cast .remove {color:#fff;background:#223044de}
-#references .asset select {font-size:14px;padding:9px}
 #references #missingInputs label {background:#fff4ea;color:var(--warning);border-color:#efcdac}
 #missingInputs input::file-selector-button {background:white;color:var(--action)}
 #controlGuide label:has(input[type=checkbox]),#createAdvanced label.spread {display:flex;align-items:center;gap:10px}
@@ -202,3 +201,28 @@
  #h3 #ruler{margin:10px 0 4px}
  #promptMode{margin-bottom:12px}
 }
+
+#directProgress{flex-wrap:wrap;padding:10px 12px}
+#directProgress #directMeter,.job progress{display:block;flex:1 0 100%;width:100%;height:7px;accent-color:var(--action);margin:4px 0}
+#directMessage{flex:1;min-width:130px}
+.job .jobPhase{color:var(--action);font-variant-numeric:tabular-nums}
+.job .jobError{color:#b42031;overflow-wrap:anywhere}
+.mentionMenu:not(:empty){display:flex;gap:7px;flex-wrap:wrap;align-items:center;max-height:180px;overflow:auto;overscroll-behavior:contain;margin:0 10px 10px;padding:10px;background:white;border-radius:14px;border:1px solid #cedeef;box-shadow:0 4px 16px #25416c0c}
+.mentionMenu small{flex:0 0 100%;color:var(--muted)}
+#create .mentionMenu button{white-space:normal;overflow-wrap:anywhere;text-align:left;min-height:37px;margin:0;font-size:13px;line-height:1.3;padding:8px 11px;width:auto;max-width:100%;color:#145fb5;background:#edf5ff;border-radius:10px}
+#create .mentionMenu .highlighted,#create .mentionMenu button:hover{background:#1468da;color:white}
+
+#references #personaPick{margin:0 0 10px;font-size:15px}
+#references .asset{display:grid;grid-template-columns:94px minmax(0,1fr);grid-template-rows:auto auto;gap:5px 15px;border-top:1px solid var(--line);padding-top:12px}
+#references .asset>div{grid-area:1/2/3/3;align-self:center;min-width:0}
+#references .asset>:is(img,video,audio){grid-area:1/1;width:94px;height:86px;object-fit:contain;background:var(--subtle)}
+#references .asset>audio{height:45px}
+#references .asset>button:last-child,#references #cast .remove{position:static;display:block;justify-self:center;width:44px;min-height:36px;padding:0;color:#47566e;background:var(--subtle);border-radius:12px;font-size:22px;line-height:1}
+#references #cast .remove{background:white;margin:0 auto 6px}
+#references .asset small{display:block;max-width:100%;margin:5px 0}
+#references .asset .assetRole{display:block;width:auto;min-height:36px;padding:6px 0;text-align:left;color:var(--action);background:transparent}
+#referencePurpose{background:#fff;color:var(--ink);border:none;border-radius:22px;padding:20px;width:min(92vw,420px)}
+#referencePurpose::backdrop{background:#14223855}
+#purposeOptions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+#purposeOptions button{width:auto;min-height:42px;padding:10px 14px}
+#purposeOptions [aria-pressed=true]{background:#1668dc;color:white}

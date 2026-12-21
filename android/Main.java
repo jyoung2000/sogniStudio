@@ -149,7 +149,8 @@ public class Main extends Activity {
      if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
      boolean thumbnail=trustedDocument&&path.matches("archive-thumb/[0-9a-f]{32}");
      boolean result=trustedDocument&&path.matches("archive-result/[0-9a-f]{64}");
-     boolean inputs=trustedDocument&&path.matches("archive-(input|inputs|projects)/[0-9a-f]{64}");
+     boolean recipes=trustedDocument&&path.matches("archive-recipes/[0-9a-f]{64}/[0-9]{1,9}");
+     boolean inputs=recipes||trustedDocument&&path.matches("archive-(input|inputs|projects)/[0-9a-f]{64}");
      String mime=thumbnail?"image/jpeg":result||inputs?"application/octet-stream":assetMime(path);
      if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      java.util.Map<String,String> headers=new java.util.HashMap<>();
@@ -164,7 +165,7 @@ public class Main extends Activity {
       if(!local)return denied();
       String token=path.substring(path.indexOf('/')+1);
       Context app=getApplicationContext();
-      ArchiveStore.Result saved=result?ArchiveStore.result(app,token):
+      ArchiveStore.Result saved=recipes?RecipeStore.page(app,token.substring(0,64),Integer.parseInt(token.substring(65))):result?ArchiveStore.result(app,token):
        path.startsWith("archive-inputs/")?ArchiveInputs.manifest(app,token):
        path.startsWith("archive-projects/")?ArchiveInputs.projects(app,token):ArchiveInputs.read(app,token);
       headers.put("Content-Length",Long.toString(saved.size));
@@ -360,13 +361,15 @@ public class Main extends Activity {
     java.net.HttpURLConnection h=null;
     try{
      java.net.URL u=new java.net.URL(url);
-     if(!"https".equals(u.getProtocol())||!"api.sogni.ai".equals(u.getAuthority()))throw new IOException();
+     boolean modelRead="socket.sogni.ai".equals(u.getAuthority())&&"GET".equals(method)&&body.isEmpty()
+      &&u.getPath().matches("/api/v[12]/(models/(list|tiers)|artist/projects/sync|size-presets/network/[a-zA-Z0-9_-]+/model/[a-zA-Z0-9_.-]+|status/network/[a-zA-Z0-9_-]+/models)");
+     if(!"https".equals(u.getProtocol())||(!"api.sogni.ai".equals(u.getAuthority())&&!modelRead))throw new IOException();
      h=(java.net.HttpURLConnection)u.openConnection();
      boolean chat=u.getPath().equals("/v1/chat/completions");
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.20 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.21 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

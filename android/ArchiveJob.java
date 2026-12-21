@@ -76,7 +76,7 @@ public final class ArchiveJob extends JobService {
                     SharedPreferences p=prefs(app);
                     if(!p.getBoolean("enabled",false))return;
                     if(scheduler(app).getPendingJob(PERIODIC)==null)schedule(app,true,p.getLong("generation",0));
-                    if(!p.getBoolean("inputsChecked",false)||System.currentTimeMillis()-p.getLong("lastSync",0)>=INTERVAL)
+                    if(!p.getBoolean("recipesChecked",false)||System.currentTimeMillis()-p.getLong("lastSync",0)>=INTERVAL)
                         request(app,false);
                 }catch(RuntimeException ignored){}
             }
@@ -99,7 +99,7 @@ public final class ArchiveJob extends JobService {
             if(msg==null)msg=busy?"Syncing Sogni media…":waiting?"Waiting for network or Android scheduling.":p.getString("message","Ready to sync.");
             out.put("enabled",p.getBoolean("enabled",false)).put("running",busy||waiting)
                .put("queued",waiting).put("saved",ArchiveStore.count(c)).put("lastSync",p.getLong("lastSync",0))
-               .put("referenceCount",ArchiveInputs.count(c))
+               .put("referenceCount",ArchiveInputs.count(c)).put("recipeCount",RecipeStore.count(c))
                .put("added",busy?r.added:p.getInt("added",0)).put("skipped",busy?r.skipped:p.getInt("skipped",0))
                .put("failed",busy?r.failed:p.getInt("failed",0)).put("message",msg);
         }catch(Exception e){
@@ -161,7 +161,7 @@ public final class ArchiveJob extends JobService {
                     }
                 }
                 synchronized(Main.Keys.class){
-                    if(valid())prefs(context).edit().putLong("lastSync",System.currentTimeMillis()).putBoolean("inputsChecked",true)
+                    if(valid())prefs(context).edit().putLong("lastSync",System.currentTimeMillis()).putBoolean("recipesChecked",true)
                         .putInt("added",added).putInt("skipped",skipped).putInt("failed",failed)
                         .putString("message",msg).commit();
                 }

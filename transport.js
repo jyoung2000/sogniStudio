@@ -12,8 +12,13 @@ window.tcResponse=(id,code,data)=>{
 }
 window.fetch=async(input,init)=>{
  const url=new URL(input instanceof Request?input.url:input,location.href)
- if(url.origin!=='https://api.sogni.ai')return network(input,init)
+ // SDK model tiers and recovery use HTTPS on the socket host. Android
+ // needs the same native transport as the account API for these GETs.
+ const modelRead=window.Takechain&&url.origin==='https://socket.sogni.ai'&&
+  /^\/api\/v[12]\/(?:models\/(?:list|tiers)|artist\/projects\/sync|size-presets\/network\/[\w-]+\/model\/[\w.-]+|status\/network\/[\w-]+\/models)$/.test(url.pathname)
+ if(url.origin!=='https://api.sogni.ai'&&!modelRead)return network(input,init)
  const req=new Request(input,init)
+ if(modelRead&&req.method!=='GET')throw Error('Expected read-only model lookup')
  if(req.method==='POST'&&postGuard)await postGuard(req,url.pathname)
  if(!window.Takechain)return network('/sogni'+url.pathname+url.search,{method:req.method,headers:{...Object.fromEntries(req.headers),'x-takechain':'1'},body:['GET','HEAD'].includes(req.method)?undefined:await req.arrayBuffer(),redirect:'error',signal:req.signal})
  const body=await req.text(),id=crypto.randomUUID()

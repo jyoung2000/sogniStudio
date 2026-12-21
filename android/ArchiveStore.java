@@ -19,16 +19,17 @@ final class ArchiveStore extends SQLiteOpenHelper {
         if(helper==null)helper=new ArchiveStore(c.getApplicationContext());
         return helper.getWritableDatabase();
     }
-    private ArchiveStore(Context c){super(c,"archive.db",null,2);}
+    private ArchiveStore(Context c){super(c,"archive.db",null,3);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE outputs(hash TEXT PRIMARY KEY, uri TEXT NOT NULL, token TEXT UNIQUE, name TEXT, mime TEXT, created INTEGER, bytes INTEGER, project TEXT, workflow TEXT)");
         db.execSQL("CREATE TABLE sources(source TEXT PRIMARY KEY, hash TEXT NOT NULL)");
         ArchiveInputs.create(db);
+        RecipeStore.create(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
         // Preserve all output aliases, including hashes pointing to local exports.
-        if(oldVersion==1&&newVersion==2)ArchiveInputs.create(db);
-        else throw new IllegalStateException();
+        if(oldVersion<2)ArchiveInputs.create(db);
+        if(oldVersion<3)RecipeStore.create(db);
     }
     static MessageDigest digest(){
         try{return MessageDigest.getInstance("SHA-256");}

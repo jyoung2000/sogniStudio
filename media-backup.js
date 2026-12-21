@@ -58,6 +58,7 @@ export function setupBackup({account,tab,flash}){
    (active?'Backup uses the previously saved key. Turn it off before changing accounts.':'Save your API key above to back up media.'):
    state.needsResume?'Reconnect with the key that enabled backup.':hint
   $('backupState').textContent=issue||note
+  $('backupRecipes').textContent=total(state.recipeCount).toLocaleString()
   $('backupReferences').textContent=total(state.referenceCount).toLocaleString()
   $('backupTotal').textContent=total(state.saved).toLocaleString()
   $('backupNew').textContent=total(state.added).toLocaleString()
@@ -237,5 +238,5 @@ export function setupBackup({account,tab,flash}){
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else visible(currentTab)})
  account.ready.then(()=>refresh())
  updateControls()
- return {visible,refresh,updateControls,stopForKeyChange,hasReferences:()=>!!state.enabled||total(state.referenceCount)>0}
+ return {visible,refresh,updateControls,stopForKeyChange,hasRecipes:()=>total(state.recipeCount)>0,hasReferences:()=>!!state.enabled||total(state.referenceCount)>0}
 }

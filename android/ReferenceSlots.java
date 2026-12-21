@@ -44,6 +44,23 @@ final class ReferenceSlots extends ReferenceInputs {
         if(hints!=null)result.add(hints);
         return result;
     }
+    static JSONObject settings(android.content.Context context,JSONObject snapshot,JSONObject job,List<JSONObject> matching,JSONObject hints)throws Exception{
+        ReferenceSlots reader=new ReferenceSlots("",null);
+        JSONObject result=new JSONObject(reader.timingFields(sources(snapshot,job,matching,hints)));
+        if(reader.restricted)return null;
+        JSONArray fields=RecipeStore.fields(context);
+        for(int i=0;i<fields.length();i++){
+            String[] names=fields.getString(i).split(" ");
+            Object value=RecipeStore.clean(reader.get(names),0);
+            if(value!=null)result.put(names[0],value);
+        }
+        JSONArray frames=new JSONArray();
+        for(Object frame:reader.list(reader.get("keyframes"))){
+            if(frame instanceof JSONObject&&((JSONObject)frame).optInt("frameIndex")>0)frames.put(((JSONObject)frame).optInt("frameIndex"));
+        }
+        if(frames.length()>0)result.put("keyframeFrameIndices",frames);
+        return result;
+    }
     static JSONObject timing(JSONObject snapshot,JSONObject job,List<JSONObject> matchingRows,JSONObject hints){
         return new JSONObject(new ReferenceSlots("",null).timingFields(sources(snapshot,job,matchingRows,hints)));
     }

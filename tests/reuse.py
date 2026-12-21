@@ -129,7 +129,14 @@ def exercise(browser, url, mobile):
     # photo and character sheet selected from a larger saved persona.
     page.set_input_files('#refs', photo(page, 'rooftop', 'red'))
     expect(loc('.asset')).to_have_count(1)
-    page.select_option('.asset select', 'Setting')
+    expect(loc('.asset select')).to_have_count(0)
+    assert page.evaluate('''()=>{
+      const preview=document.querySelector('.asset img').getBoundingClientRect()
+      const remove=document.querySelector('.asset > button:last-child').getBoundingClientRect()
+      return preview.bottom<=remove.top && Math.abs((preview.x+preview.width/2)-(remove.x+remove.width/2))<2
+    }''')
+    click('.assetRole')
+    loc('#purposeOptions').get_by_role('button',name='Setting',exact=True).click()
     click('#showPersonas')
     page.fill('#personaName', 'Nova')
     page.fill('#personaDescription', 'Copper flight suit')
@@ -138,6 +145,11 @@ def exercise(browser, url, mobile):
     page.set_input_files('#personaSheet', photo(page, 'angles', 'yellow'))
     expect(loc('#personas summary').first).to_contain_text('Added')
     click('#personaSaveUse')
+    expect(loc('#personaPick option').filter(has_text='@Nova')).to_have_count(1)
+    click('#cast .remove')
+    page.fill('#s0','')
+    page.select_option('#personaPick',index=1)
+    expect(loc('#s0')).to_have_value('@Nova ')
     click('#cast .fileChoice')
     loc('.castGrid input').first.uncheck()
     click('#castFiles .primary')
@@ -258,7 +270,7 @@ def exercise(browser, url, mobile):
     expect(loc('#identity')).to_have_value(video['identity'])
     expect(loc('#visualNotes')).to_have_value('Soft rim light')
     expect(loc('#cast .fileChoice')).to_contain_text('2 views')
-    expect(loc('.asset select')).to_have_value('Setting')
+    expect(loc('.assetRole')).to_have_text('Setting')
     add(6)
 
     rows = page.evaluate(SNAPSHOT)

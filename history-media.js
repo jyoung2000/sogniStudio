@@ -12,9 +12,13 @@ export function mediaKind(...values){
   if(/^(wav|mp3|aac|m4a|ogg|flac)$/.test(ext))return 'audio'
  }
 }
+export function outputLink(file){
+ return [file?.resultUrl,file?.result_url,file?.result?.url,file?.result?.imageUrl,file?.url].map(link).find(Boolean)
+}
 export function jobKind(file){
  return mediaKind(file?.kind,file?.mediaType,file?.mimeType,file?.contentType,file?.type,
-  file?.result?.contentType,file?.result?.mimeType,file?.outputFormat,file?.result?.outputFormat,file?.resultUrl,file?.url)
+  file?.result?.contentType,file?.result?.mimeType,file?.outputFormat,file?.result?.outputFormat,file?.media_type,file?.mime_type,file?.content_type,outputLink(file))||
+   (Array.isArray(file?.result?.artifacts)?file.result.artifacts.filter(f=>f&&f.success!==false).map(f=>mediaKind(f.contentType,f.mimeType)).find(Boolean):undefined)
 }
 export const validID=id=>typeof id==='string'&&/^[\w-]{1,160}$/.test(id)
 export const renderId=x=>x?.imgID||x?.imgId||x?.img_id||x?.imageId||x?.image_id||x?.id
@@ -41,9 +45,9 @@ export async function projectMedia(client,j,signal){
  if(!validID(j.id)||restricted(j.record)||restricted(j.statusRecord))return []
  const originals=rows(j.record?.jobs)
  const blocked=new Set(originals.filter(x=>restricted(x)||restricted(x?.result)).map(renderId))
- let result,offline=false
+ let result,denied=false
  try{result=await client.projects.getResult(j.id,{kind:j.media})}
- catch{offline=true}
+ catch(e){denied=[401,403,429].includes(e?.status)}
  signal.throwIfAborted()
  if(restricted(result))return []
  const current=rows(result?.jobs)
@@ -59,8 +63,8 @@ export async function projectMedia(client,j,signal){
   const source=originals.find(x=>renderId(x)===id)
   const kind=jobKind(job)||jobKind(source)||j.media
   if(!playable(kind))continue
-  const url=link(job.url)||link(source?.resultUrl)
-  const refresh=!offline&&known.has(id)&&url&&!job.urlUnavailable?async()=>{
+  const url=outputLink(job)||outputLink(source)
+  const refresh=!denied&&!job.urlUnavailable?async()=>{
    const p={jobId:j.id,type:'complete'}
    const next=kind==='image'?await client.projects.downloadUrl({...p,imageId:id}):
     await client.projects.mediaDownloadUrl({...p,id})
@@ -78,8 +82,9 @@ async function workflowMedia(client,j){
  // render IDs, which are also used for the per-render local backup lookup.
  return rows(artifacts?.length?artifacts:j.artifacts).flatMap((f,index)=>{
   const kind=jobKind(f)||j.media
-  if(restricted(f)||restricted(f?.result)||!link(f?.url)||!playable(kind))return []
-  return [{kind,url:f.url,key:validID(f.id)?f.id:String(index)}]
+  if(!f||restricted(f)||restricted(f?.result)||!playable(kind)||!link(f.url)&&!j.backed)return []
+  const key=validID(f.id)?f.id:String(f.index??index)
+  return [{kind,url:link(f.url),key,archiveKey:validID(f.id)?f.id:'#'+key}]
  })
 }
 
@@ -103,9 +108,9 @@ export async function showMedia(client,j,panel,signal,backup,rate){
   // resubmission and no unbounded retries on missing or rate-limited files.
   async function fallback(){
    if(signal.aborted)return
-   if(file.id&&!triedBackup){
+   if((file.id||file.archiveKey)&&backup&&!triedBackup){
     triedBackup=true
-    const blob=await backup(file.id)
+    const blob=await backup(file.id||file.archiveKey)
     if(signal.aborted)return
     if(blob?.size){
      const src=URL.createObjectURL(blob)

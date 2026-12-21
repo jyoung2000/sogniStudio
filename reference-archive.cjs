@@ -43,6 +43,8 @@ function workflowSources(flow,summary){
 }
 
 function referenceArchive({dir,index,persist,download,hashFile,mimeTypes,gallery,request}){
+  const {settings,hosted,recipeStore}=require('./recipe-store.cjs')
+  const recipes=recipeStore(dir,index,persist)
   const folder=path.join(dir,'references')
   const target=hash=>path.join(folder,hash)
   const bindings=index.inputs??={},files=index.inputFiles??={}
@@ -214,7 +216,9 @@ function referenceArchive({dir,index,persist,download,hashFile,mimeTypes,gallery
         return true
       }
       if(workflowId){
-        for(const candidate of workflowSources(item.flow,item.summary))await capture(candidate)
+        const slots=workflowSources(item.flow,item.summary)
+        recipes.write(scope,hosted(item,slots))
+        for(const candidate of slots)await capture(candidate)
       }else{
         const outputHash=index.files[index.ids[item.key]]?.hash
         if(hex(outputHash))outputs[resultId(projectId,renderId)]=outputHash
@@ -225,12 +229,14 @@ function referenceArchive({dir,index,persist,download,hashFile,mimeTypes,gallery
         project={scope,id:projectId,finishedAt:item.time,...timingParams(field)}
         if(typeof model==='string'&&/^[\w.-]{1,160}$/.test(model))project.modelId=model
         if(media(item.media))project.mediaType=item.media
+        recipes.write(scope,{id:projectId,renderId,modelId:project.modelId,finishedAt:item.time,mediaType:project.mediaType||item.media,
+          parameters:settings(field,timingParams(field))})
         const prompt=field('positivePrompt','promptText','prompt','originalPrompt')
         await restoreInputs({get:field,model,projectId,renderId,media:item.media,signal,params:{},warnings:[],
           prompt:typeof prompt==='string'?prompt:'',archiveInput:capture})
       }
     }
   }
-  return {pass,input,manifest,projects,link,count:()=>Object.keys(files).length}
+  return {pass,input,manifest,projects,link,recipes,count:()=>Object.keys(files).length}
 }
 module.exports={referenceArchive}

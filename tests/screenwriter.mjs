@@ -201,3 +201,20 @@ for (const [name,reply,reason] of [
     assert.equal(call.mock.callCount(),1)
   })
 }
+
+test('one-minute H3 story receives the real render plan, frame continuity and vertical composition in one request',async t=>{
+ const call=mock(t,{shots:['@Nova enters @ridge and follows the trail.']})
+ await writeShots({...shot,shots:[shot.shots[0]],durations:[60],treatment:'whole',segments:[15,15,15,15],
+   aspectRatio:'9:16',matchFrame:true,workflow:'Reference to video'})
+ const b=brief(call)
+ assert.deepEqual(b.renderSeconds,[15,15,15,15])
+ assert.equal(b.workflow,'Reference to video')
+ for(const phrase of ['H3','frame','vertical','continuous'])assert.ok(b.direction.join(' ').includes(phrase))
+ assert.equal(call.mock.callCount(),1)
+})
+
+test('expansion can move a final quoted line out of the first shot while keeping it exact',async t=>{
+ const draft=['@Nova climbs @ridge.','At the top @Nova says "Made it!"']
+ mock(t,{shots:draft})
+ assert.deepEqual(await writeShots({...shot,treatment:'expand',shots:['@Nova climbs @ridge and says "Made it!"','']}),draft)
+})

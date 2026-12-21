@@ -19,11 +19,12 @@ import {setupLearning} from './learning.js'
 import {generationLinks,details} from './generation-links.js'
 import {setupReverse} from './reverse-ui.js'
 import {reverseEngineer} from './reverse-engine.js'
-import {mediaKind,jobKind,showMedia,renderIndex} from './history-media.js'
+import {snapshots,recipeRows,reconcile} from './history-recipes.js'
+import {outputLink,mediaKind,jobKind,showMedia,renderIndex,restricted,renderId} from './history-media.js'
 import {originalFiles,readOriginal,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
 import {privateInputs,referenceProjects,attachHosted} from './archived-inputs.js'
 import {getArchivedResult} from './archived-result.js'
-import {importProject,importFile} from './history-import.js'
+import {importProject,importFile,listedPrompt} from './history-import.js'
 import {createSheet} from './character-sheet.mjs'
 import {inspectButton,personaImages,previewPersona} from './persona-preview.js'
 import {setupPairing} from './pairing.js'
@@ -34,6 +35,7 @@ import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
 import {render,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
+import {connected} from './engine.mjs'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
 import {styleControls} from './styles.js'
@@ -218,21 +220,59 @@ function insert(a,focus=true){
  if(focus)t.focus()
  suggest()
 }
-const menu=node('div')
+const menu=node('div','','mentionMenu')
+menu.id='mentionMenu'
+menu.setAttribute('role','group')
+menu.setAttribute('aria-label','Add a reference')
+let highlight=0,mentionUpload=null
+function closeMenu(){menu.replaceChildren();highlight=0}
+function markOption(n){
+ const items=menu.querySelectorAll('button')
+ if(!items.length)return
+ highlight=(n+items.length)%items.length
+ items.forEach((b,i)=>b.classList.toggle('highlighted',i===highlight))
+ items[highlight].scrollIntoView({block:'nearest'})
+}
 function suggest(){
  if(active.parentElement.hidden)active=fields[current+1]
  const match=active.value.slice(0,active.selectionStart).match(/@[a-z0-9_-]*$/i)
- menu.replaceChildren()
- if(!match)return
+ closeMenu()
+ if(!match||active.selectionStart!==active.selectionEnd)return
  active.after(menu)
- for(const p of profiles().filter(p=>personaTag(p).toLowerCase().startsWith(match[0].toLowerCase())))menu.append(button(personaTag(p)+' · '+p.name,()=>{if(attach(p))insert({tag:personaTag(p)})},'tag'))
- for(const a of assets.filter(x=>x.tag.startsWith(match[0].toLowerCase())))menu.append(button(a.tag+' · '+a.role,()=>insert(a),'tag'))
+ const prefix=match[0].slice(1).toLowerCase()
+ for(const p of profiles().filter(p=>[p.handle,p.name,...String(p.aliases||'').split(',')].some(x=>x?.trim().toLowerCase().replace(/^@/,'').startsWith(prefix))))
+  menu.append(button(personaTag(p)+' · '+p.name,()=>{if(attach(p))insert({tag:personaTag(p)})},'tag'))
+ for(const a of assets.filter(x=>[x.tag.slice(1),x.role,x.file?.name].some(name=>name?.toLowerCase().startsWith(prefix))))
+  menu.append(button(a.tag+' · '+a.role,()=>insert(a),'tag'))
+ if(!menu.children.length)menu.append(node('small',prefix?'No matching references':'Add a reference to your prompt'))
+ for(const [id,name] of [['refs','Image'],['videos','Video'],['audio','Audio']]){
+  if(id!=='refs'&&imageMode())continue
+  menu.append(button('+ '+name,()=>{
+   mentionUpload={id,field:active,text:active.value,caret:active.selectionStart}
+   $(id).click()
+  },'mentionAdd'))
+ }
+ requestAnimationFrame(()=>{if(menu.children.length&&active===document.activeElement)markOption(0)})
 }
+menu.onmousedown=e=>e.preventDefault()
+document.addEventListener('pointerdown',e=>{
+ if(!menu.contains(e.target)&&e.target!==active&&e.target!==$('mention'))closeMenu()
+})
 for(const f of fields){
- f.onfocus=f.oninput=f.onclick=()=>{active=f;suggest()
+ f.setAttribute('aria-controls','mentionMenu')
+ f.onfocus=f.oninput=f.onclick=f.oncompositionend=()=>{active=f;suggest()
  if(f!==fields[0])$('shotTabs').children[current]?.classList.toggle('written',!!f.value.trim())
  }
- f.onkeydown=e=>{if(e.key==='Escape')menu.replaceChildren();if(e.key==='Enter'&&menu.firstChild){e.preventDefault();menu.firstChild.click()}}
+ f.onkeydown=e=>{
+  if(e.isComposing||!menu.children.length)return
+  if(e.key==='Escape')return closeMenu()
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();markOption(highlight+(e.key==='ArrowDown'?1:-1))}
+  if(e.key==='Enter'&&!e.shiftKey){
+   const item=menu.querySelectorAll('button')[highlight]
+   if(item?.classList.contains('tag')){e.preventDefault();item.click()}
+  }
+ }
+ f.onkeyup=e=>{if(['ArrowRight','ArrowLeft','End','Home'].includes(e.key))suggest()}
 }
 const control=()=>sequence()&&isControl($('model').value)
 const guideSettings=()=>control()?{name:$('guide').value,strength:+$('guideStrength').value,preserveAudio:$('keepAudio').checked}:undefined
@@ -316,6 +356,22 @@ function showMissingInputs(){
   box.append(label)
  }
 }
+$('closePurpose').onclick=()=>$('referencePurpose').close()
+function editPurpose(asset,trigger){
+ const roles=asset.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure']
+ $('purposeName').textContent='Use '+asset.tag+' as'
+ $('purposeOptions').replaceChildren(...roles.map(role=>{
+  const choice=button(role,()=>{
+   asset.role=role
+   trigger.textContent=role
+   $('referencePurpose').close()
+   suggest()
+  })
+  choice.setAttribute('aria-pressed',String(role===asset.role))
+  return choice
+ }))
+ $('referencePurpose').showModal()
+}
 function renderAssets(){
  showMissingInputs()
  sourceDisplay()
@@ -325,11 +381,16 @@ function renderAssets(){
  const el=node('div','','asset'),thumb=node(a.kind==='image'?'img':a.kind)
  thumb.src=a.url
  if(a.kind!=='image'){thumb.controls=true;thumb.muted=true;thumb.playsInline=true}
- const body=node('div'),role=node('select')
- role.setAttribute('aria-label',a.tag+' role')
- for(const x of a.kind==='audio'?['Audio']:a.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure'])role.add(new Option(x,x))
- role.value=a.role;role.onchange=()=>{a.role=role.value;suggest()}
- body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')),imageMode()&&a.kind==='image'?node('small','Photo '+(assets.filter(x=>x.kind==='image').indexOf(a)+1)):role)
+ if(a.kind==='image')thumb.alt='Reference '+a.tag
+ const body=node('div')
+ body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')))
+ if(imageMode()&&a.kind==='image')body.append(node('small','Photo '+(assets.filter(x=>x.kind==='image').indexOf(a)+1)))
+ if(sequence()&&a.kind!=='audio'){
+  const role=button(a.role,()=>editPurpose(a,role),'assetRole')
+  role.setAttribute('aria-haspopup','dialog')
+  role.title='Change how this reference is used'
+  body.append(role)
+ }
  const remove=button('×',()=>{assets.splice(assets.indexOf(a),1);URL.revokeObjectURL(a.url);renderAssets()})
  remove.ariaLabel='Remove '+a.tag
  el.append(thumb,body,remove);$('assets').append(el)
@@ -354,7 +415,9 @@ async function lock(fn){
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
 }
 for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
+ $(id).oncancel=()=>{mentionUpload=null}
  $(id).onchange=()=>lock(async()=>{
+ const pending=mentionUpload;mentionUpload=null
  const list=[...$(id).files];$(id).value=''
  const added=[]
  try{
@@ -394,6 +457,12 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
   showShot(current)
  }
  note('');renderAssets();status(assets.length+' references ready')
+ if(pending?.id===id&&added.length&&pending.field.value===pending.text&&!pending.field.parentElement.hidden){
+  active=pending.field
+  active.setSelectionRange(pending.caret,pending.caret)
+  insert({tag:added.map(a=>a.tag).join(' ')},false)
+  setTimeout(()=>pending.field.focus())
+ }
  })
 }
 function mentions(s){return s.match(/@[\w-]+/g)||[]}
@@ -462,7 +531,28 @@ function tune(p){
  tuning={p,skip,apply}
  panel.scrollIntoView({block:'center'})
 }
+function personaOptions(){
+ const select=$('personaPick')
+ const list=library?.list()||[]
+ select.replaceChildren(new Option('Add a persona…',''),...list.map(p=>new Option(p.name+' · '+personaTag(p),p.id)),
+  new Option('Create or manage personas…','manage'))
+}
+$('personaPick').onchange=()=>{
+ const id=$('personaPick').value
+ $('personaPick').value=''
+ if(id==='manage')return openPersonas()
+ const person=library?.list().find(p=>p.id===id)
+ if(person)usePersona(person)
+}
+function usePersona(p){
+ if(busy||!attach(p))return
+ tab('create')
+ if(!mentions(active.value).includes(personaTag(p)))insert({tag:personaTag(p)},false)
+ $('references').scrollIntoView({block:'center'})
+ flash('Attached '+personaTag(p)+' to the draft.')
+}
 function cast(){
+ personaOptions()
  clearTuning()
  covers.forEach(u=>URL.revokeObjectURL(u));covers=[]
  const root=$('cast');root.replaceChildren()
@@ -561,13 +651,7 @@ async function startLibrary(){
  try{
  library=await initPersonas({
   flash,generateSheet,onClose:()=>tab('create'),
-  onUse:p=>{
-   if(busy||!attach(p))return
-   tab('create')
-   if(!mentions(active.value).includes(personaTag(p)))insert({tag:personaTag(p)},false)
-   $('references').scrollIntoView({block:'center'})
-   flash('Attached '+personaTag(p)+' to the draft.')
-  },
+  onUse:usePersona,
   enhance:async(profile,includePhotos)=>enhancePersona({apiKey:key(),model:$('llm').value,profile,includePhotos})
  })
  }catch(e){flash('Persona storage unavailable · '+safe(e))}
@@ -620,7 +704,7 @@ $('mention').onclick=()=>{
  const pre=active.value.slice(0,active.selectionStart)
  if(!/@[\w-]*$/.test(pre))active.setRangeText((pre&&!/\s$/.test(pre)?' ':'')+'@',active.selectionStart,active.selectionEnd,'end')
  suggest()
- if(!menu.children.length){active.setRangeText('',active.selectionStart-1,active.selectionStart,'end');flash('Upload a file or create a persona first.')}
+ menu.scrollIntoView({block:'nearest'})
 }
 function improve(expand=false){
  return lock(async()=>{
@@ -647,7 +731,7 @@ function improve(expand=false){
    treatment:single?(expand?'expand':'whole'):undefined,task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
    includeVideoFrames:$('videoVision').checked,assets:files,personas,media,style:$('genre').value,
-   targetModel,instructions:$('writerNotes').value,includePhotos:$('vision').checked})
+   targetModel,workflow:$('workflow').value,segments:sequence()?plan():undefined,matchFrame:sequence()&&$('pin').checked&&!control()&&!textVideo(),instructions:$('writerNotes').value,includePhotos:$('vision').checked})
   if(apiKey!==account.value())return
   void learning.record({id:'draft/'+crypto.randomUUID(),kind:'prompt',model:targetModel,media,text:improved.join('\n')})
   account.generation(apiKey)
@@ -784,7 +868,7 @@ async function restore(){
  db=await new Promise((ok,no)=>{const r=indexedDB.open('Takechain03',1);r.onupgradeneeded=()=>r.result.createObjectStore('batch');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
  const list=await new Promise((ok,no)=>{const r=db.transaction('batch').objectStore('batch').get('queue');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})
  for(const j of list){
- if(!['Waiting','Done','Paused'].includes(j.state))j.state='Interrupted'
+ if(!['Waiting','Done','Paused'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
  jobs.push(j);seq=Math.max(seq,j.id)
  if(j.mode==='sequence')for(const [i,b] of j.files.entries())show(b,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
@@ -846,6 +930,16 @@ async function collectWorkflow(j,action){
  if(action!=='refresh'){j.approval=null;j.waitingReason=null;if(mobile)await store()}
  await batch(true,j)
 }
+function progressLabel(j){
+ const shot=j.shots.length>1?'Shot '+(j.completed+1)+' of '+j.shots.length+' · ':''
+ return j.phase?shot+j.phase+(Number.isFinite(j.percent)?' · '+Math.round(j.percent)+'%':''):j.state
+}
+function meter(bar,items){
+ bar.max=items.reduce((n,j)=>n+j.shots.length,0)||1
+ const value=items.reduce((n,j)=>n+j.completed+(j.phase&&Number.isFinite(j.percent)?j.percent/100:0),0)
+ if(!value&&items.some(j=>j.phase)&&(running||serverBusy))bar.removeAttribute('value')
+ else bar.value=value
+}
 function draw(){
  $('queue').replaceChildren()
  const waiting=jobs.filter(j=>j.state!=='Done')
@@ -853,6 +947,14 @@ function draw(){
  for(const j of jobs){
  const row=node('div','','job')
  row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
+ if(j.state!=='Done'){
+  const bar=node('progress')
+  bar.setAttribute('aria-label','Job '+j.id+' progress')
+  meter(bar,[j]);row.append(bar)
+  if(j.error)row.append(node('p',j.error,'jobError'))
+  else if(j.phase&&(running||serverBusy))row.append(node('small',progressLabel(j),'jobPhase'))
+  else if(j.state==='Waiting'&&!running&&!serverBusy)row.append(node('small','Ready · Tap Run batch to start'))
+ }
  const info=node('details');info.append(node('summary',j.model))
  if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
  if(j.mode==='workflow'&&j.remote&&j.state!=='Done'){
@@ -865,6 +967,7 @@ function draw(){
    action('Refresh workflow','refresh')
   }
  }
+ if(j.projectId&&['Interrupted','Stopped'].includes(j.state))row.append(node('small','Resume checks the existing Sogni project first.'))
  if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
  j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
@@ -889,8 +992,7 @@ function draw(){
  protection.controls()
  showDirectProgress()
  $('pause').hidden=mobile?!running:!serverBusy
- $('meter').max=jobs.reduce((n,j)=>n+j.shots.length,0)||1
- $('meter').value=jobs.reduce((n,j)=>n+j.completed,0)
+ meter($('meter'),jobs)
  $('statusLine').textContent=running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
@@ -977,12 +1079,13 @@ async function enqueue(direct=false){
  shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact'
  if(!confirm(action+'this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  refs=await cloudInputs.prepare(params)
+ if(JSON.stringify(params).includes('https://takechain.invalid/'))throw Error('Replace missing workflow media before submitting.')
  }
  await indexInputs(refs)
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  for(let i=0;i<n;i++){
- const j={mode,model,media,videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={mode,model,media,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
@@ -1009,12 +1112,14 @@ function showDirectProgress(){
  if(!directIds)return
  const selected=jobs.filter(j=>directIds.has(j.uid))
  if(selected.length!==directIds.size){directIds=null;panel.hidden=true;return}
+ meter($('directMeter'),selected)
+ const step=selected.find(j=>j.phase)
  const complete=selected.every(j=>j.state==='Done')
  const active=running||serverBusy
  const completed=selected.reduce((n,j)=>n+j.completed,0)
  const total=selected.reduce((n,j)=>n+j.shots.length,0)
  $('directMessage').textContent=complete?'Saved to Gallery':selected.some(j=>j.approval)?'Review the cost in Queue.':active?
-  (completed===total?'Saving…':'Generating · '+completed+' of '+total+' renders complete'):
+  (completed===total?'Saving…':step?progressLabel(step):'Generating · '+completed+' of '+total+' renders complete'):
   $('msg').textContent||'Check the job in Queue.'
  $('directLink').textContent=complete?'View gallery':'View queue'
  $('directLink').onclick=()=>tab(complete?'gallery':'queueTab')
@@ -1039,7 +1144,7 @@ async function batch(direct=false,collect=null){
   directIds=new Set(uids)
  }else{
   if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
-  if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Check Sogni first. An interrupted render may have finished remotely. Retry missing work?'))return
+  if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Resume this batch? Saved Sogni IDs will be checked first. Check History for any jobs without an ID before retrying.'))return
   if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
  }
  const work=direct?jobs.filter(j=>directIds.has(j.uid)):jobs
@@ -1057,8 +1162,11 @@ async function batch(direct=false,collect=null){
  Takechain.background(true,'Preparing your batch')
  let client,current
  try{
- paused=false;running=true;draw()
- if(work.some(j=>j.state!=='Done'&&j.mode!=='workflow'))client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
+ paused=false;running=true
+ current=work.find(j=>j.state!=='Done')
+ if(current){current.phase='Connecting to Sogni';current.error=null;current.percent=null}
+ draw()
+ if(work.some(j=>j.state!=='Done'&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}))
  for(const j of work){
  if(j.state==='Done')continue
  if(paused)break
@@ -1067,12 +1175,18 @@ async function batch(direct=false,collect=null){
  protection.check(j)
  if(protection.enabled()&&Date.now()-verifiedAt>=60000){await protection.verify(apiKey);verifiedAt=Date.now()}
  const i=j.completed
- j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
+ j.phase=null;j.error=null;j.percent=null;j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
  await store()
- const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference)
+ const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference,fetch,(phase,percent)=>{
+  if(j.phase===phase&&j.percent===percent)return
+  j.phase=phase;j.percent=percent
+  status('Job '+j.id+' · '+progressLabel(j))
+  Takechain.progress($('msg').textContent)
+  draw()
+ })
  account.generation(apiKey)
- j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
+ j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
  if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
@@ -1084,7 +1198,7 @@ async function batch(direct=false,collect=null){
  await store();pendingLearning();draw()
  }
  status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):'Paused · resume when ready')
- }catch(e){if(current){current.state='Stopped';await store()}throw e}
+ }catch(e){if(current){current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
  finally{running=false;Takechain.background(false,'');client?.dispose?.()}
 }
 $('run').onclick=()=>lock(batch)
@@ -1092,6 +1206,12 @@ $('join').onclick=()=>lock(async()=>{
  const blob=await join([...$('local').files].sort((a,b)=>a.name.localeCompare(b.name)))
  show(blob,'Local','output');if(mobile)await save(blob,'Local-'+Date.now()+'.mp4')
 })
+const filterKey='takechain.contentFilter.v1'
+try{$('contentFilter').checked=localStorage.getItem(filterKey)!=='off'}catch{}
+$('contentFilter').onchange=()=>{
+ try{localStorage.setItem(filterKey,$('contentFilter').checked?'on':'off')}
+ catch{flash('Preference changed for this session only.')}
+}
 async function init(){
  $('generateNow').disabled=$('add').disabled=$('run').disabled=true
  await account.ready
@@ -1100,7 +1220,8 @@ async function init(){
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
- pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]))
+ personaOptions()
+ pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]).then(personaOptions))
  if(mobile){await restore();pendingLearning();navigator.storage?.persist?.().catch(()=>{})}
  else{
  const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
@@ -1144,7 +1265,7 @@ function closeAllPreviews(){
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
 function tab(name){
- if(name!=='history'){restoring?.abort();closeAllPreviews()}
+ if(name!=='history'){restoring?.abort();closeAllPreviews();releaseHistoryUrls()}
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
   if(from&&from!=='settings')previousTab=from
@@ -1155,6 +1276,7 @@ function tab(name){
   historyView()
   if(account.value())void syncHistory()
  }
+ if(name==='create')personaOptions()
  if(name==='models')catalogUI.open()
  if(name!=='settings')pairing?.hide()
  backup?.visible(name)
@@ -1498,8 +1620,11 @@ async function loadResult(j,panel,signal){
  const c=await accountClient()
  if(signal.aborted)return
  await showMedia(c,j,panel,signal,
-  id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress),
-  (container,file)=>rate(container,j,file))
+  id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress,j.mode==='workflow'),
+  (container,file,index)=>{
+   rate(container,j,file)
+   if(file.id&&j.record?.jobs?.length>1)container.append(button('Reuse result '+(index+1),e=>reuse({...j,onlyRender:file.id},e.currentTarget),'link'))
+  })
 }
 function mountResult(container,j){
  if(j.origin){
@@ -1695,7 +1820,14 @@ function workflowRecord(x){
 }
 function mergeAccount(rows){
  const map=new Map(remote.map(j=>[j.uid,j]))
- for(const row of rows)map.set(row.uid,row)
+ for(const row of rows){
+  const merged=reconcile(map.get(row.uid),row)
+  if(merged.mode!=='workflow'){
+   const prompt=listedPrompt(merged.record)
+   if(prompt)merged.shots=[prompt]
+  }
+  map.set(row.uid,merged)
+ }
  remote=Array.from(map.values())
  if(!$('history').hidden)historyView()
 }
@@ -1707,6 +1839,13 @@ async function loadProjects(epoch,signal){
  if(!address||epoch!==historyGeneration)return 'Could not verify the account for project history.'
  const warnings=[]
  let index
+ if(backup?.hasRecipes()){
+  try{
+   const records=await snapshots(address,signal)
+   if(epoch!==historyGeneration)return
+   mergeAccount(recipeRows(records,projectRecord))
+  }catch{if(!signal.aborted)warnings.push('Saved settings unavailable.')}
+ }
  // A job can leave Sogni's recent list while this UI is closed. The
  // background worker retains minimal records for backed-up input sets.
  if(backup?.hasReferences()){
@@ -1759,7 +1898,7 @@ async function loadWorkflows(k,signal){
   if(status!=='success'||!Array.isArray(data?.workflows))throw Error()
   const rows=data.workflows.filter(x=>x?.workflowId&&!seen.has(x.workflowId)).map(workflowRecord)
   for(const row of rows)seen.add(row.id)
-  if(data.next==null)remote=remote.filter(j=>j.origin!=='workflow'||seen.has(j.id))
+  if(data.next==null)remote=remote.filter(j=>j.origin!=='workflow'||j.backed||seen.has(j.id))
   mergeAccount(rows)
   if(data.next==null)return
   if(!Number.isSafeInteger(data.next)||data.next<=offset||!rows.length)throw Error()
@@ -1964,7 +2103,62 @@ $('importResult').onchange=async event=>{
  }catch(e){flash(safe(e))}
 }
 function completedSnapshot(){return jobs.filter(j=>j.state==='Done').map(j=>j.uid).join(',')}
+let thumbController=new AbortController(),thumbObserver
+function historyThumbnail(head,j,id,link){
+ const signal=thumbController.signal
+ const img=node('img','','thumb')
+ img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy'
+ head.append(img)
+ const start=async()=>{
+  if(signal.aborted)return
+  async function fresh(){
+   img.onerror=()=>img.remove()
+   if(signal.aborted||j.mode==='workflow'||!id)return img.remove()
+   try{
+    const c=await accountClient()
+    if(signal.aborted)return
+    const next=await c.projects.downloadUrl({jobId:j.id,imageId:id,type:'complete'})
+    if(!signal.aborted&&outputLink({url:next})&&next!==link){img.src=next;return}
+   }catch{}
+   img.remove()
+  }
+  function fallback(){
+   if(!link)return fresh()
+   img.onerror=fresh
+   img.src=link
+  }
+  if(j.backed&&id)try{
+   const c=await accountClient()
+   if(signal.aborted)return
+   const blob=await getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress,j.mode==='workflow')
+   if(signal.aborted)return
+   if(blob?.size){
+    img.src=URL.createObjectURL(blob)
+    historyUrls.set(j.uid,img.src)
+    img.onerror=fallback
+    return
+   }
+  }catch{}
+  if(!signal.aborted)fallback()
+ }
+ // Debounce list merges and rapid scrolling before signing visible results.
+ function schedule(){
+  const timer=setTimeout(()=>{if(!signal.aborted&&img.isConnected)start()},250)
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true})
+ }
+ if(!window.IntersectionObserver)return void schedule()
+ thumbObserver??=new IntersectionObserver(entries=>{
+  for(const row of entries)if(row.isIntersecting){
+   thumbObserver?.unobserve(row.target)
+   row.target.startPreview?.()
+  }
+ },{rootMargin:'150px'})
+ img.startPreview=schedule
+ thumbObserver.observe(img)
+}
 function releaseHistoryUrls(){
+ thumbController.abort();thumbController=new AbortController()
+ thumbObserver?.disconnect();thumbObserver=null
  for(const url of historyUrls.values())URL.revokeObjectURL(url)
  historyUrls.clear()
 }
@@ -1986,6 +2180,14 @@ function historyView(){
  const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
  const local=!j.origin,time=j.finished||j.created
  meta.append(node('small',(local?'Takechain':j.origin==='workflow'?'Workflow':'Sogni')+' · '+j.state+(j.mode==='sequence'?' · '+(j.duration??j.shots.length*15)+'s':''),'stamp'),node('h3',labelOf(j)),node('p',j.shots[0]||'No prompt'),node('small',time?new Date(time).toLocaleString():'Earlier generation','stamp'))
+ if(!local&&j.media==='image'&&!restricted(j.record)){
+  const selected=renderIndex(j.record)[0]
+  const first=selected&&j.record.jobs.find(f=>renderId(f)===selected)
+  const artifact=j.artifacts?.find(f=>!restricted(f)&&!restricted(f.result)&&jobKind(f)==='image')
+  const direct=outputLink(first)||outputLink(artifact)
+  const id=first?renderId(first):artifact?.id|| (artifact?'#'+(artifact.index??0):null)
+  if(direct||id&&(j.backed||first?.parentRequest))historyThumbnail(head,j,id,direct)
+ }
  if(local&&j.output&&['mp4','webm','jpg','webp','png'].includes(j.ext)){
  const el=node(['mp4','webm'].includes(j.ext)?'video':'img','','thumb')
  el.muted=true;el.playsInline=true;el.preload='metadata';el.loading='lazy'

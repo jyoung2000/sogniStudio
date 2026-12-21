@@ -1,0 +1,17 @@
+[
+ "positivePrompt positive promptText textPrompt prompt originalPrompt expandedPrompt userPrompt caption",
+ "originalPrompt","expandedPrompt","userPrompt","negativePrompt negative negativeText","stylePrompt","width imageWidth outputWidth","height imageHeight outputHeight",
+ "steps stepCount numInferenceSteps samplingSteps","guidance guidanceScale cfgScale cfg","seedUsed","seed randomSeed",
+ "sampler comfySampler samplerName","scheduler comfyScheduler","timeStepSpacing","sizePreset sizePresetId","vae","outputFormat","ratio aspectRatio","network",
+ "startingImageStrength guideImageStrength","denoiseStrength strength","shift","teacacheThreshold","firstFrameStrength","lastFrameStrength",
+ "audioIdentityStrength","audioStart","audioDuration","videoStart","detailerStrength","upscaleResolution","targetResolution",
+ "gptImageOutputCompression","gptImageFrameCount","gptImageFrameDurationMs","bpm","creativity","promptStrength",
+ "extendOutput","referenceTaskType","seedanceTaskType","wan3TaskType","outpaintPosition","promptExtendModel","referenceVideoCompression",
+ "gptImageQuality","gptImageBackground","seedreamBackground","templateVariant","lyrics","language","keyscale","timesignature",
+ "generateAudio","smartDuration","trimEndFrame","returnLastFrame","watermark","transparentBackground","promptExtend","promptExpanded","embedPromptMetadata","referenceFidelity","seedreamLayerDecomposition",
+ "loras","loraStrengths","controlNet","currentControlNetsJob currentControlNets","keyframeFrameIndices","referenceVideoDurations",
+ "contextImageCount numContextImages","referenceVideoCount","referenceAudioCount","referenceVideo1DurationSeconds","referenceVideo2DurationSeconds","referenceVideo3DurationSeconds",
+ "hasContextImage1","hasContextImage2","hasContextImage3","hasContextImage4","hasContextImage5","hasContextImage6","hasContextImage7","hasContextImage8","hasContextImage9","hasContextImage10","hasContextImage11","hasContextImage12","hasContextImage13","hasContextImage14","hasContextImage15","hasContextImage16",
+ "hasReferenceVideo1","hasReferenceVideo2","hasReferenceVideo3","hasReferenceAudio1","hasReferenceAudio2","hasReferenceAudio3",
+ "sam3Prompt","hasStartingImage hasGuideImage","hasReferenceImage","hasReferenceImageEnd","hasReferenceMask","hasCnImage","hasReferenceVideo","hasReferenceAudio","hasReferenceAudioIdentity"
+]
