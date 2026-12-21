@@ -149,19 +149,24 @@ public class Main extends Activity {
      if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
      boolean thumbnail=trustedDocument&&path.matches("archive-thumb/[0-9a-f]{32}");
      boolean result=trustedDocument&&path.matches("archive-result/[0-9a-f]{64}");
-     String mime=thumbnail?"image/jpeg":result?"application/octet-stream":assetMime(path);
+     boolean inputs=trustedDocument&&path.matches("archive-(input|inputs|projects)/[0-9a-f]{64}");
+     String mime=thumbnail?"image/jpeg":result||inputs?"application/octet-stream":assetMime(path);
      if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      java.util.Map<String,String> headers=new java.util.HashMap<>();
      headers.put("Content-Security-Policy",POLICY);
      headers.put("X-Content-Type-Options","nosniff");
      headers.put("Referrer-Policy","no-referrer");
      headers.put("Cache-Control","no-store");
-     if(result){
+     if(result||inputs){
       boolean local=false;
       for(java.util.Map.Entry<String,String> e:r.getRequestHeaders().entrySet())
        if("X-Takechain".equalsIgnoreCase(e.getKey())&&"1".equals(e.getValue()))local=true;
       if(!local)return denied();
-      ArchiveStore.Result saved=ArchiveStore.result(getApplicationContext(),path.substring("archive-result/".length()));
+      String token=path.substring(path.indexOf('/')+1);
+      Context app=getApplicationContext();
+      ArchiveStore.Result saved=result?ArchiveStore.result(app,token):
+       path.startsWith("archive-inputs/")?ArchiveInputs.manifest(app,token):
+       path.startsWith("archive-projects/")?ArchiveInputs.projects(app,token):ArchiveInputs.read(app,token);
       headers.put("Content-Length",Long.toString(saved.size));
       return new WebResourceResponse(saved.mime,null,200,"OK",headers,saved.stream);
      }
@@ -192,6 +197,7 @@ public class Main extends Activity {
    }
   });
   if(!fresh)return;
+  ArchiveJob.resumeEnabled(this);
   w.addJavascriptInterface(new Export(),"Takechain");
   w.loadUrl(APP_URL);
  }
@@ -316,7 +322,11 @@ public class Main extends Activity {
    }
   }
   @JavascriptInterface public boolean saveApiKey(String value){
-   synchronized(Keys.class){return trustedDocument&&new Keys(Main.this).save(value);}
+   synchronized(Keys.class){
+    if(!trustedDocument||!new Keys(Main.this).save(value))return false;
+    ArchiveJob.resumeEnabled(Main.this);
+    return true;
+   }
   }
   @JavascriptInterface public String loadApiKey(){
    synchronized(Keys.class){return trustedDocument?new Keys(Main.this).load():null;}
@@ -356,7 +366,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.19 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.20 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

@@ -1,3 +1,26 @@
+// Some vendor models require URLs for loose references. Keep local tags
+// on disk. Materialize those particular links only at render time, after
+// the ordinary queue, account and spending checks, never while restoring.
+async function resolveLinks(job,params,key){
+ if(!/^(seedance|wan3|happywan|happyhorse)/i.test(job.model))return
+ const uploaded=new Map()
+ for(const [field,kind] of [['referenceImageUrls','image'],['referenceVideoUrls','video'],['referenceAudioUrls','audio']]){
+  const links=job.params[field]
+  if(!Array.isArray(links))continue
+  for(const [i,tag] of links.entries()){
+   if(typeof tag!=='string'||!tag.startsWith('@'))continue
+   const ref=job.refs.find(a=>a.kind===kind&&a.tag===tag)
+   if(!ref?.file)throw Error('Reattach '+tag+' before running this job.')
+   if(!uploaded.has(tag)){
+    const blob=ref.file instanceof Blob?ref.file:new Blob([ref.file],{type:ref.mimeType})
+    const {uploadCloudFile}=await import('./cloud-upload.mjs')
+    uploaded.set(tag,await uploadCloudFile(blob,kind,key))
+   }
+   params[field][i]=uploaded.get(tag)
+  }
+ }
+}
+
 // H3 accepts 124 + 17n frames at 24 fps. Always round up so export can
 // trim to the exact requested duration without dropping the last action.
 export function shotPlan(seconds){
@@ -449,6 +472,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fet
  }
  if(j.mode==='workflow')return renderWorkflow(j,apiKey?workflowClient(apiKey):client.workflows,checkpoint,download)
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
+ if(j.mode==='single')await resolveLinks(j,p,apiKey)
  if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]

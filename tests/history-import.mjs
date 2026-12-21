@@ -363,3 +363,37 @@ test('rate limit stops further signed lookups but remaining exact local copies c
  assert.match(item.warnings.join(' '),/limited/)
  assert.deepEqual(calls,[])
 })
+
+test('URL-only references stay local through reuse and get fresh links only upon rendering',async t=>{
+ const trace=[],rows=[]
+ const input={...j,media:'video',model:'wan3.0-video'}
+ const cli=client({positivePrompt:'Image 1 moves',referenceImageUrls:['https://example.org/expired?signature=no']})
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  trace.push(options.method)
+  if(options.method==='PUT'){
+   assert.equal(options.body.type,'image/png')
+   assert.equal(url,link('upload'))
+   return new Response()
+  }
+  assert.equal(options.headers['api-key'],'offline')
+  return Response.json({status:'success',data:{uploadUrl:link('upload'),downloadUrl:link('new')}})
+ })
+ const slot='referenceImageUrls:0',file=new File([image],'photo.png',{type:'image/png'})
+ const archive=()=>({slots:new Map([[slot,{kind:'image'}]]),read:async(kind,key)=>key===slot&&kind==='image'?file:null})
+ const result=await importProject({client:cli,j:input,archive})
+ assert.equal(trace.length,0)
+ assert.deepEqual(result.params.referenceImageUrls,['@image1'])
+ assert.equal(result.refs[0].file,file)
+ assert.doesNotMatch(JSON.stringify(result),/signature|expired/)
+ const worker={projects:{create:async p=>{
+  rows.push(p)
+  return {id:'new',waitForCompletion:async()=>{},jobs:[{getResultData:async()=>new Blob([video])}]}
+ }}}
+ for(const contents of [file,image]){
+  const local={...result,refs:[{...result.refs[0],file:contents,mimeType:'image/png'}]}
+  await render(local,0,worker,null,async()=>{},'offline')
+  assert.deepEqual(local.params.referenceImageUrls,['@image1'])
+  assert.deepEqual(rows.at(-1).referenceImageUrls,[link('new')])
+ }
+ assert.deepEqual(trace,['GET','PUT','GET','GET','PUT','GET'])
+})

@@ -15,16 +15,21 @@ import org.json.JSONObject;
 /** Device-local output hashes. No prompts, account identifiers or network URLs. */
 final class ArchiveStore extends SQLiteOpenHelper {
     private static ArchiveStore helper;
-    private static synchronized SQLiteDatabase db(Context c){
+    static synchronized SQLiteDatabase db(Context c){
         if(helper==null)helper=new ArchiveStore(c.getApplicationContext());
         return helper.getWritableDatabase();
     }
-    private ArchiveStore(Context c){super(c,"archive.db",null,1);}
+    private ArchiveStore(Context c){super(c,"archive.db",null,2);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE outputs(hash TEXT PRIMARY KEY, uri TEXT NOT NULL, token TEXT UNIQUE, name TEXT, mime TEXT, created INTEGER, bytes INTEGER, project TEXT, workflow TEXT)");
         db.execSQL("CREATE TABLE sources(source TEXT PRIMARY KEY, hash TEXT NOT NULL)");
+        ArchiveInputs.create(db);
     }
-    @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){throw new IllegalStateException();}
+    @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
+        // Preserve all output aliases, including hashes pointing to local exports.
+        if(oldVersion==1&&newVersion==2)ArchiveInputs.create(db);
+        else throw new IllegalStateException();
+    }
     static MessageDigest digest(){
         try{return MessageDigest.getInstance("SHA-256");}
         catch(NoSuchAlgorithmException e){throw new IllegalStateException();}

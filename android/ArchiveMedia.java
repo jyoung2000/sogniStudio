@@ -74,7 +74,13 @@ final class ArchiveMedia {
         if(n<16)throw new IOException();
         String s=new String(b,0,n,StandardCharsets.ISO_8859_1);
         String mime;
-        if((b[0]&255)==255&&(b[1]&255)==216&&(b[2]&255)==255)mime="image/jpeg";
+        if("audio".equals(expected)){
+            if(s.startsWith("RIFF")&&s.startsWith("WAVE",8))mime="audio/wav";
+            else if(s.startsWith("fLaC"))mime="audio/flac";
+            else if(s.startsWith("ID3")||((b[0]&255)==255&&(b[1]&224)==224))mime="audio/mpeg";
+            else if(s.startsWith("ftyp",4)&&s.substring(8,12).matches("iso[a-z0-9]|mp4[12]|M4A |M4B "))mime="audio/mp4";
+            else throw new IOException();
+        }else if((b[0]&255)==255&&(b[1]&255)==216&&(b[2]&255)==255)mime="image/jpeg";
         else if(s.startsWith("\u0089PNG\r\n\032\n")&&s.startsWith("IHDR",12))mime="image/png";
         else if(s.startsWith("GIF89a")||s.startsWith("GIF87a"))mime="image/gif";
         else if(s.startsWith("RIFF")&&s.startsWith("WEBPVP8",8))mime="image/webp";
@@ -89,6 +95,9 @@ final class ArchiveMedia {
         if(declared!=null){
             String type=declared.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
             if(type.equals("image/jpg"))type="image/jpeg";
+            if(type.matches("audio/(x-wav|wave)"))type="audio/wav";
+            if(type.matches("audio/(x-m4a|m4a)"))type="audio/mp4";
+            if(type.equals("audio/mp3"))type="audio/mpeg";
             if(!type.equals(mime)&&!type.equals("application/octet-stream")&&!type.equals("binary/octet-stream"))throw new IOException();
         }
         if(!expected.isEmpty()&&!mime.startsWith(expected+"/"))throw new IOException();

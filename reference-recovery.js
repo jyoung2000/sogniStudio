@@ -81,6 +81,9 @@ function bindings(job){
  }else{
   for(const key of ['referenceImage','startingImage','referenceImageEnd','referenceVideo','referenceAudio','referenceAudioIdentity','referenceMask','gptImageMask','controlVideo','referenceMaskVideo'])add(key,p[key])
   add('cnImage',p.controlNet?.image)
+  for(const key of ['referenceImageUrls','referenceAudioUrls','referenceVideoUrls']){
+   if(Array.isArray(p[key]))p[key].forEach((tag,i)=>add(key+':'+i,tag))
+  }
   for(const key of ['contextImages','referenceVideos','referenceAudios','keyframes']){
    const items=p[key]
    if(!Array.isArray(items))continue
@@ -136,18 +139,51 @@ export async function clearCopies(){
  revision++
  await storage('readwrite',(files,sizes)=>{files.clear();sizes.clear()})
 }
-function retain(id,file){
+// Keep the short-term fallback cache deduplicated even when backup is off.
+// The existing v19 database used the binding key as its file key. Read
+// those rows unchanged and age them out through the same eviction path.
+const fileKey=row=>row.content||row.id
+async function contentKey(file){
+ if(file.size<=large)return 'file:'+await digest(await file.arrayBuffer())
+ const parts=[]
+ for(let i=0;i<file.size;i+=large)parts.push(await digest(await file.slice(i,i+large).arrayBuffer()))
+ return 'chunks:'+await digest(new TextEncoder().encode(parts.join('')))
+}
+function storedFile(id){
+ return storage('readonly',(files,sizes)=>{
+  const meta=sizes.get(id),out={}
+  meta.onsuccess=()=>{
+   if(!meta.result)return
+   const read=files.get(fileKey(meta.result))
+   read.onsuccess=()=>{out.result=read.result}
+  }
+  return out
+ })
+}
+async function retain(id,file,version){
+ const content=await contentKey(file)
+ if(version!==revision)return
  return storage('readwrite',(files,sizes)=>{
-  // Keep the index small. Reading it should never materialize the media.
   const index=sizes.getAll()
   index.onsuccess=()=>{
    const rows=index.result.filter(row=>row.id!==id).sort((a,b)=>a.saved-b.saved)
-   let bytes=rows.reduce((n,row)=>n+row.size,file.size)
-   while(rows.length&&(bytes>cap||rows.length>=256)){
-    const oldest=rows.shift()
-    files.delete(oldest.id);sizes.delete(oldest.id);bytes-=oldest.size
+   rows.push({id,content,size:file.size,saved:Date.now()})
+   const used=new Map()
+   let bytes=0
+   for(const row of rows){
+    const k=fileKey(row)
+    if(!used.has(k))bytes+=row.size
+    used.set(k,(used.get(k)||0)+1)
    }
-   files.put(file,id);sizes.put({id,size:file.size,saved:Date.now()},id)
+   while(rows.length>1&&(bytes>cap||rows.length>256)){
+    const oldest=rows.shift(),k=fileKey(oldest)
+    sizes.delete(oldest.id)
+    if(used.get(k)===1){used.delete(k);bytes-=oldest.size}
+    else used.set(k,used.get(k)-1)
+   }
+   for(const old of index.result)if(!used.has(fileKey(old)))files.delete(fileKey(old))
+   if(used.get(content)===1)files.put(file,content)
+   sizes.put(rows.at(-1),id)
   }
  })
 }
@@ -158,12 +194,12 @@ export function remoteCopies(wallet,signal){
   if(!projectId||!renderId||!slot)return read()
   const id=await digest(new TextEncoder().encode(JSON.stringify([wallet.toLowerCase(),projectId,renderId,kind,slot])))
   let cached
-  try{cached=await storage('readonly',files=>files.get(id))}catch{}
+  try{cached=await storedFile(id)}catch{}
   signal?.throwIfAborted()
   if(cached instanceof Blob&&cached.size&&version===revision)return cached
   const file=await read()
   signal?.throwIfAborted()
-  if(version===revision&&file?.size&&file.size<=cap)try{await retain(id,file)}catch{}
+  if(version===revision&&file?.size&&file.size<=cap)try{await retain(id,file,version)}catch{}
   return file
  }
 }

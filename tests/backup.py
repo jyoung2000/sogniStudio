@@ -34,7 +34,7 @@ with sync_playwright() as p:
     if(verb==='resume')store.removeItem('restarted')
     if(verb==='sync'||verb==='enable')store.imported='yes'
     const result={enabled:!!store.auto,running:false,needsResume:!!(store.auto&&store.restarted),
-     added:store.imported?2:0,skipped:42,failed:0,saved:store.imported?2:0,lastSync:store.imported?Date.now():0}
+     referenceCount:store.imported?3:0,added:store.imported?2:0,skipped:42,failed:0,saved:store.imported?2:0,lastSync:store.imported?Date.now():0}
     if(store.imported){
      const image={media:'image',file:'Takechain-a.png',name:'Takechain-a.png',token:'a'.repeat(32),mime:'image/png',time:1}
      const movie={media:'video',file:'Takechain-b.mp4',name:'Takechain-b.mp4',token:'b'.repeat(32),mime:'video/mp4',time:2}
@@ -110,6 +110,7 @@ with sync_playwright() as p:
   t.wait_for_selector('#backupToggle[aria-checked=false]:disabled')
   assert t.evaluate("!sessionStorage.auto")
   assert t.inner_text('#backupTotal')=='2'
+  assert t.inner_text('#backupReferences')=='3'
   assert 'backup-test-only' not in t.inner_text('body')
   assert not errors,errors
   print('PASS · opt in, manual transfer, re-open, local files, filters and stop on forget', 'Android' if mobile else 'Docker')

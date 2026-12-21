@@ -247,7 +247,9 @@ async function upload(req){
    }else{
     const input=form.get('asset'+i)
     if(!(input instanceof Blob)||!input.size)throw Error('Missing input '+(i+1))
-    write(root+'/asset'+i,Buffer.from(await input.arrayBuffer()))
+    const bytes=Buffer.from(await input.arrayBuffer())
+    const hash=require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+    if(!archive.link(hash,root+'/asset'+i))write(root+'/asset'+i,bytes)
     a.mimeType=input.type
    }
   }
@@ -299,6 +301,18 @@ http.createServer(async(req,res)=>{
  if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
   throw Error('Unlimited-only settings changed. Refresh and try again.')
  if((p==='/style-test'||p==='/sheet')&&req.method==='POST')return await preview(req,res,p,k)
+ const reference=req.method==='GET'&&p.match(/^\/archive-(input|inputs|projects)\/([0-9a-f]{64})$/)
+ if(reference){
+  const [,action,id]=reference
+  if(action==='input'){
+   const ref=archive.input(id)
+   if(!ref){res.writeHead(404);return res.end()}
+   res.setHeader('Content-Disposition','attachment')
+   return file(req,res,ref.path,ref.type)
+  }
+  res.setHeader('Content-Type','application/json')
+  return res.end(JSON.stringify(action==='projects'?archive.projects(id):archive.manifest(id)))
+ }
  const output=req.method==='GET'&&p.match(/^\/archive-result\/([0-9a-f]{64})$/)
  if(output){
   const name=archive.result(output[1])
@@ -346,7 +360,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.19'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.20'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

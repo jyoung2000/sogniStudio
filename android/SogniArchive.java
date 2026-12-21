@@ -48,7 +48,7 @@ final class SogniArchive {
         h.setUseCaches(false);h.setInstanceFollowRedirects(false);
         h.setConnectTimeout(15000);h.setReadTimeout(30000);
         h.setRequestProperty("Accept-Encoding","identity");
-        h.setRequestProperty("User-Agent","Takechain/0.19 Android");
+        h.setRequestProperty("User-Agent","Takechain/0.20 Android");
         return h.getResponseCode();
     }
     private void close(HttpsURLConnection h){
@@ -95,9 +95,11 @@ final class SogniArchive {
         return value.matches("[a-zA-Z0-9_-]{1,160}")?value:"";
     }
     private static boolean withheld(JSONObject o){
-        return o!=null&&(o.optBoolean("sensitiveContentWithheld")||o.optBoolean("userCanceled")
-            ||"sensitiveContent".equals(o.optString("urlUnavailable"))
-            ||(o.optBoolean("triggeredNSFWFilter")&&!o.optBoolean("nsfwDetected")));
+        return o!=null&&(o.optBoolean("mediaEncrypted")||o.optBoolean("media_encrypted")||o.optBoolean("sensitiveContentWithheld")
+            ||o.optBoolean("sensitive_content_withheld")||o.optBoolean("userCanceled")
+            ||"sensitiveContent".equals(o.optString("urlUnavailable"))||"sensitiveContent".equals(o.optString("url_unavailable"))
+            ||(o.optBoolean("triggeredNSFWFilter")&&!o.optBoolean("nsfwDetected"))
+            ||(o.optBoolean("triggered_nsfw_filter")&&!o.optBoolean("nsfw_detected")));
     }
     private static String kind(JSONObject item){
         if(item==null)return "";
@@ -128,8 +130,11 @@ final class SogniArchive {
         return ArchiveStore.id(scope+":"+group+":"+render);
     }
     private static String renderId(JSONObject row){
-        String id=identifier(row,"imgID");
-        return id.isEmpty()?identifier(row,"id"):id;
+        for(String key:new String[]{"imgID","imgId","img_id","imageId","image_id","id"}){
+            String id=identifier(row,key);
+            if(!id.isEmpty())return id;
+        }
+        return "";
     }
     private static boolean completed(JSONObject job){
         return string(job,"status").matches("jobCompleted|completed");
@@ -137,6 +142,115 @@ final class SogniArchive {
     private String modelKind(JSONObject model){
         String type=kind(model);
         return type.isEmpty()?models.getOrDefault(identifier(model,"id"),""):type;
+    }
+    // This map lives for one sync pass. It skips repeated downloads of the
+    // exact same signed input in batches. Distinct URLs still deduplicate by
+    // content after streaming. The persisted source key contains no URL.
+    private final Map<String,String> downloaded=new HashMap<>();
+    private final Set<String> absent=new HashSet<>();
+    private String prefix;
+    private static final class Missing extends IOException {
+        private static final long serialVersionUID=1L;
+    }
+    private boolean inputDownload(String url,ArchiveInputs.Binding binding)throws Exception{
+        check();
+        if(url.startsWith("data:")){
+            int split=url.indexOf(',');
+            if(split<1||split>64||url.length()>8*1024*1024||
+               !url.substring(0,split).matches("data:"+binding.kind+"/[A-Za-z0-9.+_-]+;base64"))throw new IOException();
+            byte[] data;
+            try{data=java.util.Base64.getDecoder().decode(url.substring(split+1));}
+            catch(IllegalArgumentException e){throw new IOException();}
+            return ArchiveInputs.save(run,binding,new ByteArrayInputStream(data),data.length,url.substring(5,split-7));
+        }
+        HttpsURLConnection h=ArchiveMedia.download(url);
+        try{
+            int status=request(h);
+            if(status==429)rateLimited=true;
+            if(status==400||status==403||status==404||status==410)throw new Missing();
+            if(status!=200)throw new IOException();
+            try(InputStream in=h.getInputStream()){
+                return ArchiveInputs.save(run,binding,in,h.getContentLengthLong(),h.getContentType());
+            }
+        }finally{close(h);}
+    }
+    private boolean transfer(ReferenceSlots.Input input,ArchiveInputs.Binding binding)throws Exception{
+        if(!input.sourceProject.isEmpty()&&!input.sourceRender.isEmpty()){
+            // Only an explicit, complete source coordinate permits using an
+            // earlier render. Never treat this project's output as an input.
+            String origin=source("project:"+input.sourceProject,input.sourceRender);
+            try{
+                ArchiveStore.Result prior=ArchiveStore.result(context,origin);
+                try(InputStream in=prior.stream){
+                    return ArchiveInputs.save(run,binding,in,prior.size,prior.mime);
+                }
+            }catch(IOException ignored){check();}
+        }
+        if(!input.url.isEmpty()){
+            try{return inputDownload(input.url,binding);}
+            catch(IOException e){check();if(input.endpoint.isEmpty())throw e;}
+        }
+        if(!(input.endpoint.startsWith("/v1/image/downloadUrl?")||input.endpoint.startsWith("/v1/media/downloadUrl?")))
+            throw new Missing();
+        JSONObject signed=api(input.endpoint);
+        if(withheld(signed))throw new Missing();
+        return inputDownload(string(signed,"downloadUrl"),binding);
+    }
+    private final class SaveInputs implements ReferenceSlots.Consumer {
+        final String bucket,render;
+        boolean retry;
+        SaveInputs(String bucket,String render){this.bucket=bucket;this.render=render;}
+        @Override public boolean accept(ReferenceSlots.Input input)throws Exception{
+            check();
+            ArchiveInputs.Binding binding=new ArchiveInputs.Binding(bucket,render,input.kind,input.slot);
+            String upload=ArchiveStore.id(input.kind+"\n"+input.endpoint+"\n"+input.url);
+            if(absent.contains(upload)&&input.optional)return false;
+            try{
+                String prior=downloaded.get(upload);
+                if(ArchiveInputs.reuse(run,binding,binding.source)||
+                   (prior!=null&&ArchiveInputs.reuse(run,binding,prior))){
+                    run.skipped++;
+                }else if(!transfer(input,binding))run.skipped++;
+                downloaded.put(upload,binding.source);
+                return true;
+            }catch(Exception e){
+                check(); // Cancellation and rate limits must stop the entire pass.
+                int status=e instanceof ApiError?((ApiError)e).status:0;
+                if(input.optional&&(e instanceof Missing||status==400||status==404||status==410||status==422)){
+                    absent.add(upload);
+                }else{retry=true;run.failed++;}
+                return false;
+            }
+        }
+    }
+    private static Double positive(JSONObject timing,String key){
+        double value=timing.optDouble(key,0);
+        return value>0&&Double.isFinite(value)?value:null;
+    }
+    private boolean result(JSONObject job,String project,String output,String source,String type)throws Exception{
+        if(skip(source,type))return true;
+        String direct=string(job,"resultUrl");
+        if(!direct.isEmpty()){
+            try{download(direct,type,source,project,null);return true;}
+            catch(IOException e){check();if(type.isEmpty())throw e;}
+        }
+        if(type.isEmpty())throw new IOException();
+        String path="video".equals(type)?"/v1/media/downloadUrl?jobId="+project+"&id="+output:
+            "/v1/image/downloadUrl?jobId="+project+"&imageId="+output;
+        JSONObject signed=api(path+"&type=complete");
+        if(withheld(signed)){run.skipped++;return false;}
+        download(string(signed,"downloadUrl"),type,source,project,null);
+        return true;
+    }
+    // Examine the matching saved result once during discovery. If storage
+    // access or parsing fails, API-provided input hints are still sufficient.
+    private JSONObject metadata(String source){
+        try{
+            ArchiveStore.Result output=ArchiveStore.result(context,source);
+            try(InputStream in=output.stream){
+                return EmbeddedInputMetadata.read(in,output.size,output.mime);
+            }
+        }catch(Exception e){return null;}
     }
     private void project(List<JSONObject> rows)throws Exception{
         JSONObject parent=rows.get(0).getJSONObject("parentRequest");
@@ -148,26 +262,55 @@ final class SogniArchive {
             ids.add(id);
         }
         if(blocked.containsAll(ids)){run.skipped+=rows.size();return;}
-        String version=source("projects:"+project,ids.toString());
+        // New completion keys revisit v1 output-only groups without saving
+        // the outputs again. The original per-render keys remain unchanged.
+        String version=source("projects-with-inputs:"+project,ids.toString());
+        String bucket=ArchiveStore.id(prefix+"/project/"+project);
         if(ArchiveStore.known(context,version)){run.skipped+=rows.size();return;}
         // One snapshot can contain more completed outputs than fit in the
         // 100-render listing. Merge duplicate IDs before deciding eligibility.
-        JSONObject snapshot=api("/v2/projects/"+project).getJSONObject("project");
-        if(withheld(snapshot)||snapshot.optBoolean("mediaEncrypted")||!project.equals(identifier(snapshot,"id"))){run.skipped++;return;}
+        JSONObject snapshot;
+        boolean listedOnly=false;
+        try{snapshot=api("/v2/projects/"+project).getJSONObject("project");}
+        catch(ApiError e){
+            // The artist listing can outlive project details. Never fall back
+            // on a denied request. Retry full details next pass if unavailable.
+            if(e.status!=404&&e.status!=410)throw e;
+            snapshot=parent;
+            listedOnly=true;
+        }
+        if(withheld(snapshot)||withheld(snapshot.optJSONObject("result"))||!project.equals(identifier(snapshot,"id"))){run.skipped++;return;}
         Map<String,JSONObject> found=new LinkedHashMap<>();
-        for(String field:new String[]{"completedWorkerJobs","workerJobs"}){
+        Map<String,List<JSONObject>> details=new HashMap<>();
+        for(String field:new String[]{"completedWorkerJobs","completed_worker_jobs","workerJobs","worker_jobs","jobs"}){
             JSONArray jobs=snapshot.optJSONArray(field);
             for(int i=0;jobs!=null&&i<jobs.length();i++){
                 JSONObject job=jobs.optJSONObject(i);
                 String id=renderId(job);
                 if(id.isEmpty())continue;
-                if(withheld(job)||withheld(job.optJSONObject("result")))blocked.add(id);
-                if(completed(job))found.putIfAbsent(id,job);
+                if(withheld(job)||withheld(job.optJSONObject("result"))||withheld(job.optJSONObject("parentRequest")))blocked.add(id);
+                if(completed(job)){
+                    if(found.putIfAbsent(id,job)==null)details.put(id,new ArrayList<JSONObject>());
+                    else details.get(id).add(job);
+                }
             }
         }
-        for(JSONObject row:rows)found.putIfAbsent(renderId(row),row);
+        for(JSONObject row:rows){
+            String id=renderId(row);
+            if(found.putIfAbsent(id,row)==null)details.put(id,new ArrayList<JSONObject>());
+            else details.get(id).add(row);
+        }
         String model=modelKind(snapshot.optJSONObject("model"));
         if(model.isEmpty())model=modelKind(parent.optJSONObject("model"));
+        String modelId=string(snapshot.optJSONObject("model"),"id");
+        if(modelId.isEmpty())modelId=string(parent.optJSONObject("model"),"id");
+        if(modelId.isEmpty())modelId=string(snapshot,"modelId");
+        if(modelId.isEmpty())modelId=string(parent,"modelId");
+        if(model.isEmpty())model=models.getOrDefault(modelId,"");
+        JSONObject timing=null;
+        long finished=snapshot.optLong("endTime",rows.get(0).optLong("endTime",0));
+        if(finished>0&&finished<100000000000L)finished*=1000;
+        if(finished<=0)finished=System.currentTimeMillis();
         boolean complete=true;
         for(Map.Entry<String,JSONObject> entry:found.entrySet()){
             check();
@@ -177,22 +320,23 @@ final class SogniArchive {
             String source=source("project:"+project,output);
             String type=kind(job);
             if(type.isEmpty())type=model;
-            if(skip(source,type))continue;
+            // A v1 gallery hit must not skip the input migration. Even if a
+            // result is gone, its original references may still be available.
             try{
-                String direct=string(job,"resultUrl");
-                if(!direct.isEmpty()){
-                    try{download(direct,type,source,project,null);continue;}
-                    catch(IOException e){check();if(type.isEmpty())throw e;}
-                }
-                if(type.isEmpty()){run.skipped++;complete=false;continue;}
-                String path="video".equals(type)?"/v1/media/downloadUrl?jobId="+project+"&id="+output:
-                    "/v1/image/downloadUrl?jobId="+project+"&imageId="+output;
-                JSONObject signed=api(path+"&type=complete");
-                if(withheld(signed)){run.skipped++;continue;}
-                download(string(signed,"downloadUrl"),type,source,project,null);
+                if(!result(job,project,output,source,type))continue;
+            }catch(Exception e){check();run.failed++;complete=false;}
+            check();
+            try{
+                JSONObject hints=metadata(source);
+                List<JSONObject> matching=details.get(output);
+                SaveInputs inputs=new SaveInputs(bucket,output);
+                if(!ReferenceSlots.project(snapshot,job,matching,hints,modelId,type,inputs)||inputs.retry)complete=false;
+                if(timing==null||timing.length()==0)timing=ReferenceSlots.timing(snapshot,job,matching,hints);
+                ArchiveInputs.remember(context,bucket,ArchiveStore.id(prefix),project,modelId,type,finished,
+                    positive(timing,"duration"),positive(timing,"frames"),positive(timing,"fps"));
             }catch(Exception e){check();run.failed++;complete=false;}
         }
-        if(complete)ArchiveStore.markComplete(context,version);
+        if(complete&&!listedOnly)ArchiveStore.markComplete(context,version);
     }
     private static String artifactId(JSONObject file,int index){
         String id=identifier(file,"id");
@@ -203,13 +347,18 @@ final class SogniArchive {
         String workflow=identifier(row,"workflowId");
         if(workflow.isEmpty()||!visited.add(workflow)||withheld(row)||!string(row,"status").matches("completed|partial_failure|succeeded"))return;
         String group="workflow:"+workflow;
-        String version=source(group,"complete:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
+        String version=source(group,"with-inputs:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
         if(ArchiveStore.known(context,version)){run.skipped++;return;}
         JSONObject detail=api(FLOWS+"/"+workflow).getJSONObject("workflow");
         if(!workflow.equals(identifier(detail,"workflowId"))||withheld(detail)){run.skipped++;return;}
         JSONArray summary=row.optJSONArray("artifacts"),files=detail.optJSONArray("artifacts");
         if(files==null)files=summary;
-        if(files==null||files.length()==0)return;
+        boolean complete=true;
+        try{
+            SaveInputs inputs=new SaveInputs(ArchiveStore.id(prefix+"/workflow/"+workflow),"workflow");
+            if(!ReferenceSlots.workflow(detail,row,inputs)||inputs.retry)complete=false;
+        }catch(Exception e){check();run.failed++;complete=false;}
+        if(files==null)files=new JSONArray();
         Set<String> blocked=new HashSet<>();
         for(JSONArray groupFiles:new JSONArray[]{summary,files}){
             for(int i=0;groupFiles!=null&&i<groupFiles.length();i++){
@@ -217,7 +366,6 @@ final class SogniArchive {
                 if(withheld(file))blocked.add(artifactId(file,i));
             }
         }
-        boolean complete=true;
         for(int i=0;i<files.length();i++){
             check();
             JSONObject artifact=files.optJSONObject(i);
@@ -245,6 +393,8 @@ final class SogniArchive {
         if(wallet.isEmpty())wallet=identifier(account.optJSONObject("account"),"walletAddress");
         if(wallet.isEmpty())throw new IOException();
         scope=ArchiveStore.id(wallet.toLowerCase(Locale.ROOT));
+        prefix="inputs/v1/"+wallet.toLowerCase(Locale.ROOT);
+        ArchiveInputs.prepare(context);
         try(InputStream in=context.getAssets().open("models.json")){
             JSONArray catalog=new JSONArray(read(in,1024*1024));
             for(int i=0;i<catalog.length();i++){

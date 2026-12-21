@@ -50,8 +50,8 @@ export async function readStorage(value,kind,signal,remaining=limit[kind]){
  }
 }
 
-async function asFile(blob,kind,name){
- if(!blob?.size||blob.size>limit[kind])throw Error('Invalid file size.')
+export async function asFile(blob,kind,name,local=false){
+ if(!blob?.size||blob.size>(local&&kind==='video'?512*MiB:limit[kind]))throw Error('Invalid file size.')
  const b=new Uint8Array(await blob.slice(0,16).arrayBuffer())
  const header=String.fromCharCode(...b)
  const formats={
@@ -85,12 +85,13 @@ function address(value){
  return typeof value==='string'?value:data.downloadurl||data.signedurl||data.url||data.src||data.datauri||data.data
 }
 
-async function inputFile({client,projectId,signal,kind,slot,value,max,getSourceResult}){
+export async function inputFile({client,projectId,signal,kind,slot,value,max,getSourceResult,archiveRead}){
  const url=address(value),d=descriptor(value)
  const contentType=d.contenttype||d.mimetype
  const hint=typeof contentType==='string'&&contentType.startsWith(kind+'/')&&contentType.length<60?{contentType}:{}
  const read=async u=>{
   if(typeof u!=='string')throw Error('Invalid reference link.')
+  if(archiveRead)return archiveRead(u)
   return asFile(u.startsWith('data:')?inline(u,kind,max):await readStorage(u,kind,signal,max),kind,slot)
  }
  // Use an explicit source upload's coordinates when present. Never use a
@@ -156,16 +157,41 @@ function inputFields(get){
  }
  return {field,grouped}
 }
-export async function restoreInputs({client,projectId,renderId,recoverInput,getSourceResult,get,model='',media,signal,restricted,params,prompt,warnings}){
- const {field,grouped}=inputFields(get),refs=[],missing=[],counts={image:0,video:0,audio:0}
+export async function restoreInputs({client,projectId,renderId,archived,archiveInput,recoverInput,getSourceResult,get,model='',media,signal,restricted,params,prompt,warnings}){
+ const {field:provided,grouped}=inputFields(get),refs=[],missing=[],counts={image:0,video:0,audio:0}
+ const field=name=>provided(name)||(!restricted&&archived?.slots.get(name)?true:undefined)
  const h3=/minimax-h3.*_r2v/.test(model),control=/minimax-h3.*_v2v_controlnet/.test(model)
  const spec=media==='image'?imageReferenceSpec(model):undefined
  const edit=spec?.field==='contextImages'||/qwen.*image.*edit/i.test(model)
  // Vendor URL-only context is a different API from uploaded image anchors.
  // Keep public stable URLs. Do not cache expiring signatures in job options.
  const vendor=/^(?:seedance|wan3|happywan|happyhorse)/i.test(model)
+ let budget=192*MiB,rateLimited=false
  if(vendor)for(const key of ['referenceImageUrls','referenceAudioUrls','referenceVideoUrls']){
   const urls=array(get(key))
+  const kind=key.slice(9,-4).toLowerCase()
+  if(archiveInput){
+   for(const [i,url] of urls.slice(0,50).entries()){
+    if(!restricted&&typeof url==='string'&&/^https:\/\//i.test(url))
+     await archiveInput({projectId,renderId,kind,slot:key+':'+i,value:url,optional:false})
+   }
+   continue
+  }
+  const indices=[...archived?.slots.keys()||[]].filter(slot=>slot.startsWith(key+':')).map(slot=>Number(slot.split(':')[1]))
+   .filter(i=>Number.isSafeInteger(i)&&i>=0&&i<50)
+  if(indices.length&&!restricted){
+   const tags=[]
+   for(let i=0;i<Math.max(Math.min(urls.length,50),Math.max(...indices)+1);i++){
+    const slot=key+':'+i
+    if(!indices.includes(i)&&typeof urls[i]==='string'&&!/[?#]/.test(urls[i])){
+     try{tags.push(storageAddress(urls[i]));continue}catch{}
+    }
+    tags.push(await attach(kind,slot,urls[i]||true))
+   }
+   params[key]=tags
+   warnings.push('Sogni will receive the restored files when you run this job.')
+   continue
+  }
   if(!urls.length)continue
   try{
    if(urls.length>50||urls.some(u=>typeof u!=='string'||/[?#]/.test(storageAddress(u))))throw Error()
@@ -173,17 +199,25 @@ export async function restoreInputs({client,projectId,renderId,recoverInput,getS
    warnings.push('Review the original public '+key+' in advanced settings.')
   }catch{warnings.push('Replace expired or private '+key+' in advanced settings.')}
  }
- let budget=192*MiB,rateLimited=false
  async function attach(kind,slot,value,optional=false){
   if(!value&&!optional)return
   signal?.throwIfAborted()
-  let file
-  if(!restricted&&!blocked(value)&&!blocked(value?.result)&&budget>0){
+  const allowed=!restricted&&!blocked(value)&&!blocked(value?.result)
+  // A background worker streams to private storage. Only emit the tag
+  // needed to preserve SDK slot order here, never load the file into the UI.
+  if(archiveInput){
+   const hit=allowed&&await archiveInput({projectId,renderId,kind,slot,value,optional})
+   if(!hit&&optional)return
+   return '@'+kind+(++counts[kind])
+  }
+  let file=allowed&&archived?await archived.read(kind,slot):null
+  if(!file&&allowed&&budget>0){
    try{
     const max=Math.min(limit[kind],budget)
     const read=async()=>{
      signal?.throwIfAborted()
      if(rateLimited)throw Error('Further remote lookups disabled.')
+     if(slot.includes(':'))return asFile(await readStorage(value,kind,signal,max),kind,slot.replace(':','-'))
      return inputFile({client,projectId,signal,kind,slot,value,max,getSourceResult})
     }
     const blob=recoverInput?await recoverInput({projectId,renderId,kind,slot,value,read}):await read()

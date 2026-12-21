@@ -66,6 +66,22 @@ public final class ArchiveJob extends JobService {
             return "Archive sync is queued.";
         }
     }
+    // Upgrading an installation with backup already on should backfill the
+    // existing window immediately. Never start on a new or changed key.
+    static void resumeEnabled(Context c){
+        final Context app=c.getApplicationContext();
+        THREAD.execute(new Runnable(){public void run(){
+            synchronized(Main.Keys.class){
+                try{
+                    SharedPreferences p=prefs(app);
+                    if(!p.getBoolean("enabled",false))return;
+                    if(scheduler(app).getPendingJob(PERIODIC)==null)schedule(app,true,p.getLong("generation",0));
+                    if(!p.getBoolean("inputsChecked",false)||System.currentTimeMillis()-p.getLong("lastSync",0)>=INTERVAL)
+                        request(app,false);
+                }catch(RuntimeException ignored){}
+            }
+        }});
+    }
     static String command(Context c,String action){
         JSONObject out=new JSONObject();
         try{
@@ -83,6 +99,7 @@ public final class ArchiveJob extends JobService {
             if(msg==null)msg=busy?"Syncing Sogni media…":waiting?"Waiting for network or Android scheduling.":p.getString("message","Ready to sync.");
             out.put("enabled",p.getBoolean("enabled",false)).put("running",busy||waiting)
                .put("queued",waiting).put("saved",ArchiveStore.count(c)).put("lastSync",p.getLong("lastSync",0))
+               .put("referenceCount",ArchiveInputs.count(c))
                .put("added",busy?r.added:p.getInt("added",0)).put("skipped",busy?r.skipped:p.getInt("skipped",0))
                .put("failed",busy?r.failed:p.getInt("failed",0)).put("message",msg);
         }catch(Exception e){
@@ -135,7 +152,7 @@ public final class ArchiveJob extends JobService {
                 }else{
                     try{
                         new SogniArchive(this,key).sync();
-                        msg=failed>0?"Some results could not be saved. Try syncing again.":"Archive sync complete.";
+                        msg=failed>0?"Some files could not be saved. Try syncing again.":"Archive sync complete.";
                     }catch(InterruptedIOException limit){
                         msg="Sync paused at a time or transfer limit. Sync again to continue.";
                     }catch(Exception e){
@@ -144,7 +161,7 @@ public final class ArchiveJob extends JobService {
                     }
                 }
                 synchronized(Main.Keys.class){
-                    if(valid())prefs(context).edit().putLong("lastSync",System.currentTimeMillis())
+                    if(valid())prefs(context).edit().putLong("lastSync",System.currentTimeMillis()).putBoolean("inputsChecked",true)
                         .putInt("added",added).putInt("skipped",skipped).putInt("failed",failed)
                         .putString("message",msg).commit();
                 }

@@ -3,6 +3,7 @@
 // embedded in that render. Keep signed links and raw request data out of drafts.
 import {jobKind,mediaKind,renderId as renderID,restricted as blocked,validID} from './history-media.js'
 import {readMetadata} from './history-metadata.js'
+import {timingParams,restoreMovieSeconds} from './history-seconds.mjs'
 import {readStorage,restoreInputs} from './history-inputs.js'
 
 const array=x=>Array.isArray(x)?x:[]
@@ -22,7 +23,7 @@ function object(x){
 
 // Known envelopes only. Never recurse into arbitrary metadata, prompt text,
 // receipts or output artifacts. Earlier records take precedence field by field.
-function sources(...roots){
+export function sources(...roots){
  const rows=[]
  const visit=(x,depth)=>{
   const o=object(x)
@@ -75,8 +76,7 @@ export function listedPrompt(record,renderId){
 }
 const scalarKeys={
  width:['imageWidth','outputWidth'],height:['imageHeight','outputHeight'],steps:['stepCount','numInferenceSteps','samplingSteps'],
- guidance:['guidanceScale','cfgScale','cfg'],seed:['randomSeed'],frames:['frameCount','numFrames'],
- fps:['frameRate'],duration:['durationSeconds','videoDuration','seconds'],
+ guidance:['guidanceScale','cfgScale','cfg'],seed:['randomSeed'],
  startingImageStrength:['guideImageStrength'],shift:[],teacacheThreshold:[],firstFrameStrength:[],lastFrameStrength:[],
  audioIdentityStrength:[],audioStart:[],audioDuration:[],videoStart:[],detailerStrength:[],upscaleResolution:[],
  gptImageOutputCompression:[],gptImageFrameCount:[],gptImageFrameDurationMs:[],bpm:[],creativity:[],promptStrength:[]
@@ -89,7 +89,7 @@ const textKeys={
  seedreamBackground:[],templateVariant:[],lyrics:[],language:[],keyscale:[],timesignature:[]
 }
 function settings(get,seed){
- const p={}
+ const p=timingParams(get)
  for(const [key,aka] of Object.entries(scalarKeys)){
   const n=number(get(key,...aka))
   if(n!=null)p[key]=n
@@ -161,7 +161,7 @@ async function embedded({client,projectId,job,media,signal,getArchivedResult,loc
  return {}
 }
 
-export async function importProject({client,j,signal,getArchivedResult,withReferences=true,renderId,recoverInput,getSourceResult}){
+export async function importProject({client,j,signal,archive,getArchivedResult,withReferences=true,renderId,recoverInput,getSourceResult}){
  if(!id(j?.id))throw Error('Invalid Sogni project ID.')
  if(renderId!==undefined&&!validID(renderId))throw Error('Invalid Sogni render ID.')
  signal?.throwIfAborted()
@@ -189,7 +189,9 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
  let extra={}
  // Some complete summaries omit all input flags. Check the matching local
  // result as well, without downloading a second full-size result in that case.
- const complete=!!(rawPrompt&&raw('width')&&raw('height')&&raw('steps','stepCount'))
+ const timing=timingParams(raw)
+ const complete=!!(rawPrompt&&raw('width')&&raw('height')&&raw('steps','stepCount')&&
+  (media!=='video'||timing.frames||timing.duration))
  if(!restricted&&job&&['image','video'].includes(media)&&(!complete||withReferences&&getArchivedResult)){
   extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult,localOnly:complete})
  }
@@ -198,10 +200,11 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
  const prompt=rawPrompt||positive(sources(extra))||''
  model=string(model)||string(extra.modelId)
  const params=settings(get,number(raw('seedUsed')))
+ if(media==='video')restoreMovieSeconds(params,model,extra.movieSeconds)
  if(!prompt)warnings.push('No original prompt was available in the project or its media.')
  if(restricted)warnings.push('Encrypted or withheld media could not be restored.')
  if(renderId===undefined&&batch)warnings.push('Using the first available render from this batch.')
- const inputs=withReferences?await restoreInputs({client,projectId:j.id,renderId:renderID(job),get,model,media,params,signal,restricted,prompt,warnings,recoverInput,getSourceResult}):{refs:[],missing:[]}
+ const inputs=withReferences?await restoreInputs({client,projectId:j.id,renderId:renderID(job),archived:!restricted?archive?.(renderID(job)):undefined,get,model,media,params,signal,restricted,prompt,warnings,recoverInput,getSourceResult}):{refs:[],missing:[]}
  signal?.throwIfAborted()
  const {record:omit,statusRecord:skip,...summary}=j
  return {...summary,model,media,mode:'single',shots:[prompt],params,...inputs,warnings}
@@ -217,6 +220,7 @@ export async function importFile(file){
  if(!prompt&&!model&&!Object.keys(params).length)
   throw Error('No generation settings found. Try the original image or video before it was edited or re-encoded.')
  const media=file.type.startsWith('video/')||/\.(?:mp4|mov|m4v)$/i.test(file.name||'')?'video':'image'
+ if(media==='video')restoreMovieSeconds(params,model,notes.movieSeconds)
  const warnings=[]
  if(!prompt)warnings.push('The original prompt was unavailable in this file.')
  const inputs=await restoreInputs({get,model,media,params,restricted:true,prompt,warnings})

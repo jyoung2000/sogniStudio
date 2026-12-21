@@ -7,6 +7,8 @@ export TEST_DIR="$tmp"
 if command -v javac >/dev/null; then
  javac -d "$tmp" android/SogniHeaders.java tests/SogniHeadersTest.java
  java -cp "$tmp" studio.takechain.queue.SogniHeadersTest
+ javac -d "$tmp" android/ReferenceInputs.java android/MediaNotes.java tests/ReferenceInputsTest.java
+ java -cp "$tmp" studio.takechain.queue.ReferenceInputsTest
 fi
 node_modules/.bin/esbuild client.js --bundle --alias:@sogni-ai/sogni-client=./tests/mockclient.js --outfile="$tmp/mockapp.js"
 ffmpeg -loglevel error -f lavfi -i testsrc2=s=320x180:r=24 -f lavfi -i sine=frequency=440 -t 15.083 -c:v libx264 -c:a aac "$tmp/test.mp4"
@@ -30,6 +32,9 @@ python -u tests/persona-preview.py
 python -u tests/character-sheet.py
 python -u tests/sheet-request.py
 python -u tests/reuse.py
+python -u tests/reuse-seconds.py
+python -u tests/archive-ui.py
+python -u tests/create-reset.py
 python -u tests/recover-references.py
 python -u tests/remote-copies.py
 python -u tests/styles.py
@@ -41,7 +46,7 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
-node --test tests/reference-recovery.mjs tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/video-sizes.mjs tests/style-test.mjs
+node --test tests/reuse-seconds.mjs tests/reference-recovery.mjs tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/video-sizes.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
 python -u tests/create-order.py
 python -u tests/default-workflows.py
@@ -62,6 +67,7 @@ python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
+node --test tests/reference-archive.cjs
 node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/history-media.mjs tests/archived-result.mjs tests/docker-inputs.cjs tests/run-selection.cjs tests/server-guard.cjs
 python -u tests/sync-cross.py
 python -u tests/sourcecuts.py

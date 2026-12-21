@@ -1,6 +1,7 @@
 // Recover editable values from embedded generation notes. Treat every byte as
 // untrusted: no external lookups, file references, workflow execution or raw
 // object merges. Skip encoded pixels/frames and bound all metadata decoding.
+import {timingFields} from './history-seconds.mjs'
 const limit=512*1024
 const utf8=new TextDecoder()
 function text(bytes){
@@ -14,7 +15,7 @@ for(const [name,...aliases] of [
  ['negativePrompt','negative','negativeText'],['stylePrompt'],['modelId','model'],
  ['width','imageWidth','outputWidth'],['height','imageHeight','outputHeight'],['steps','stepCount','samplingSteps','numInferenceSteps'],
  ['guidance','guidanceScale','cfg','cfgScale'],['seed','seedUsed','noiseSeed','randomSeed'],
- ['frames','numFrames','frameCount'],['fps','frameRate'],['duration','durationSeconds','videoDuration'],
+ ...Object.entries(timingFields).map(([key,aliases])=>[key,...aliases]),
  ['sampler','samplerName','comfySampler'],['scheduler','comfyScheduler'],['network'],['sizePreset','sizePresetId'],
  ['startingImageStrength','guideImageStrength'],['denoiseStrength','denoisingStrength'],['controlNet'],['shift'],['loras'],['loraStrengths'],
  ['generateAudio'],['outputFormat'],['ratio','aspectRatio'],['upscaleResolution'],['keyframeFrameIndices'],
@@ -66,7 +67,7 @@ function put(out,k,v){
   if(typeof v==='string'&&/^-?\d{1,16}(?:\.\d+)?$/.test(v.trim()))v=Number(v)
   if(!Number.isFinite(v)||v<0||v>Number.MAX_SAFE_INTEGER)return
   if(['steps','width','height','frames','seed'].includes(key)&&!Number.isInteger(v))return
-  if(key!=='seed'&&v>65536)return
+  if(key!=='seed'&&v>(key==='durationMs'?65536000:65536))return
   out[key]=v
  }
 }
@@ -289,7 +290,16 @@ export async function readMetadata(blob){
    if(size<p-pos||size>end-pos)return
    pos+=size
    const name=String.fromCharCode(...b.subarray(4))
-   if(name==='keys'&&parent==='meta'&&pos-p<=limit){
+   if(name==='mvhd'&&parent==='moov'&&pos-p>=20){
+    // ISO BMFF movie duration uses a movie-wide timescale in both versions.
+    const movie=view(await bytes(p,Math.min(32,pos-p))),version=movie.getUint8(0)
+    if(version===0||version===1&&movie.byteLength>=32){
+     const scale=movie.getUint32(version?20:12)
+     const ticks=version?Number(movie.getBigUint64(24)):movie.getUint32(16)
+     if(scale&&Number.isSafeInteger(ticks)&&ticks!==0xffffffff&&ticks/scale>=.001&&ticks/scale<=65536)
+      out.movieSeconds=ticks/scale
+    }
+   }else if(name==='keys'&&parent==='meta'&&pos-p<=limit){
     const data=await bytes(p,pos-p),k=view(data)
     for(let a=8;a+8<=data.length&&keys.length<128;){
      const n=k.getUint32(a)

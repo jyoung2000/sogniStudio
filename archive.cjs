@@ -6,19 +6,21 @@ const crypto = require('node:crypto')
 const dns = require('node:dns')
 const net = require('node:net')
 const https = require('node:https')
-const {Transform} = require('node:stream')
+const {Transform,Readable} = require('node:stream')
+const {referenceArchive}=require('./reference-archive.cjs')
+const {renderId,restricted}=require('./history-media.js')
 const {pipeline} = require('node:stream/promises')
 
 const sha = value => crypto.createHash('sha256').update(value).digest('hex')
 const validId = id => typeof id === 'string' && /^[\w-]{1,150}$/.test(id)
-const withheld = item => !!(item?.sensitiveContentWithheld || item?.urlUnavailable === 'sensitiveContent' ||
-  item?.triggeredNSFWFilter === true && item?.nsfwDetected !== true)
+const withheld = item => !!(restricted(item)||restricted(item?.result)||item?.userCanceled)
 const completed = item => ['completed', 'jobCompleted'].includes(item?.status)
 const picture = /^(?:image|video)$/
 const allowedFile = /^Takechain-[\w-]+\.(png|jpe?g|gif|webp|avif|mp4|webm|mov)$/i
 const archiveFile = /^Takechain-archive-[a-f0-9]{64}\./
 const mimeTypes = {jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', gif:'image/gif',
-  webp:'image/webp', avif:'image/avif', mp4:'video/mp4', webm:'video/webm', mov:'video/quicktime'}
+  webp:'image/webp', avif:'image/avif', mp4:'video/mp4', webm:'video/webm', mov:'video/quicktime',
+  wav:'audio/wav', mp3:'audio/mpeg', flac:'audio/flac', m4a:'audio/mp4'}
 
 function timestamp(value) {
   const ms = Number(value) || Date.parse(value)
@@ -81,9 +83,15 @@ async function storage(url, signal, request = storageRequest) {
   }
   throw Error('Media unavailable')
 }
-function detect(bytes) {
+function detect(bytes,expected) {
   const magic = bytes.subarray(0, 16).toString('hex')
   const tag = bytes.toString('latin1')
+  if(expected==='audio'){
+    if(tag.startsWith('RIFF')&&tag.slice(8,12)==='WAVE')return 'wav'
+    if(tag.startsWith('fLaC'))return 'flac'
+    if(tag.startsWith('ID3')||bytes[0]===255&&(bytes[1]&224)===224)return 'mp3'
+    if(tag.slice(4,8)==='ftyp')return 'm4a'
+  }
   if (magic.startsWith('89504e470d0a1a0a')) return 'png'
   if (magic.startsWith('ffd8ff')) return 'jpg'
   if (/^GIF8[79]a/.test(tag)) return 'gif'
@@ -97,26 +105,37 @@ function detect(bytes) {
   }
   throw Error('Unknown media signature')
 }
-async function download(url, target, expected, cancel, request) {
+async function download(url, target, expected, cancel, request, limit=Infinity) {
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(10*60*1000)])
-  const response = await storage(url, signal, request)
+  let response
+  if(typeof url==='string'&&url.startsWith('data:')&&limit!==Infinity){
+    const prefix=url.slice(0,64).match(/^data:(image|audio|video)\/[\w+.-]+;base64,/i)
+    if(!prefix||prefix[1]!==expected||url.length>45*1024*1024)throw Error('Invalid inline reference')
+    response=Object.assign(Readable.from([Buffer.from(url.slice(prefix[0].length),'base64')]),{headers:{}})
+  }else response=await storage(url, signal, request)
+  if(Number(response.headers['content-length'])>limit){
+    response.destroy()
+    throw Error('File too large')
+  }
   const mime = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
   const hash = crypto.createHash('sha256')
   let prefix = Buffer.alloc(0), size = 0
   const check = new Transform({
     transform(chunk, encoding, callback) {
       size += chunk.length
+      if(size>limit)return callback(Error('File too large'))
       hash.update(chunk)
       if (prefix.length < 16) prefix = Buffer.concat([prefix,chunk.subarray(0,16-prefix.length)])
       callback(null, chunk)
     }
   })
   await pipeline(response, check, fs.createWriteStream(target, {flags:'wx',mode:0o600}), {signal})
-  const ext = detect(prefix), media = mimeTypes[ext].split('/')[0]
+  const ext = detect(prefix,expected), media = mimeTypes[ext].split('/')[0]
   const length = response.headers['content-length']
   if (size < 16 || (length !== undefined && Number(length) !== size) || (expected && expected !== media) ||
       (mime && !['application/octet-stream','binary/octet-stream'].includes(mime) &&
-       mime.replace(/^image\/jpg$/,'image/jpeg') !== mimeTypes[ext]))
+       ({'image/jpg':'image/jpeg','audio/x-wav':'audio/wav','audio/wave':'audio/wav','audio/mp3':'audio/mpeg',
+        'audio/m4a':'audio/mp4','audio/x-m4a':'audio/mp4'}[mime]||mime) !== mimeTypes[ext]))
     throw Error('Media check failed')
   return {hash:hash.digest('hex'), ext, media}
 }
@@ -124,7 +143,7 @@ async function download(url, target, expected, cancel, request) {
 async function readAPI(endpoint, key, signal) {
   const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.19'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.20'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -138,10 +157,7 @@ async function readAPI(endpoint, key, signal) {
   return data
 }
 
-async function recent(get, processGroup, catalog) {
-  const account = await get('/v1/account/me')
-  const address = account.walletAddress || account.account?.walletAddress
-  if (!address) throw Error('Missing account')
+async function recent(get, processGroup, catalog, address) {
   // Like projects.listRecent, allow a minute for transport and clock skew.
   // If the server rejects the time window, make one shorter request.
   const list = since => get('/v1/jobs/list?'+new URLSearchParams({
@@ -162,22 +178,35 @@ async function recent(get, processGroup, catalog) {
     groups.get(id).push(row)
   }
   for (const [projectId, rows] of groups) {
-    const resultId = x => x?.imgID || x?.id
-    const blocked = new Set(rows.filter(withheld).map(resultId))
-    const group = sha('project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
+    const resultId = renderId
+    const blocked = new Set(rows.filter(x=>withheld(x)||withheld(x.parentRequest)).map(resultId))
+    const group = sha('inputs/v1/'+address.toLowerCase()+'/project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
     await processGroup(group, async () => {
-      if (rows.every(withheld)) return []
-      const {project} = await get('/v2/projects/'+projectId)
-      if (!project || project.id !== projectId || withheld(project) || project.mediaEncrypted) return []
+      if (rows.every(x=>blocked.has(resultId(x)))) return []
+      let project, listedOnly=false
+      try{({project}=await get('/v2/projects/'+projectId))}
+      catch(e){
+        // The artist listing can outlive the richer project endpoint.
+        // Never use this fallback for auth failures or a withheld response.
+        if(![404,410].includes(e.status))throw e
+        project=rows[0].parentRequest
+        listedOnly=true
+      }
+      if (!project || project.id !== projectId || withheld(project)) return []
       const model = project.model || rows[0].parentRequest.model
-      const found = new Map()
-      for (const job of [...(project.completedWorkerJobs||[]), ...(project.workerJobs||[]), ...rows]) {
+      const modelId=model?.id||rows[0].parentRequest?.model?.id||project.modelId||rows[0].parentRequest.modelId
+      const found = new Map(), records = new Map()
+      for (const job of [...(project.completedWorkerJobs||project.completed_worker_jobs||[]),
+          ...(project.workerJobs||project.worker_jobs||[]), ...(project.jobs||[]), ...rows]) {
         const id = resultId(job)
-        if (withheld(job)) blocked.add(id)
-        if (validId(id) && completed(job) && !found.has(id)) found.set(id,job)
+        if (withheld(job)||withheld(job?.parentRequest)) blocked.add(id)
+        if (validId(id) && completed(job)){
+          if(!found.has(id)){found.set(id,job);records.set(id,[])}
+          records.get(id).push(job)
+        }
       }
       return [...found].map(([id, job]) => {
-        const media = kind(job) || kind(model) || catalog.get(model?.id) ||
+        const media = kind(job) || kind(model) || catalog.get(modelId) ||
           kind(rows[0].parentRequest.model) || catalog.get(rows[0].parentRequest.model?.id)
         const key = sha('render/'+projectId+'/'+id)
         const time = timestamp(job.endTime || project.endTime || rows[0].endTime)
@@ -190,7 +219,10 @@ async function recent(get, processGroup, catalog) {
         }
         // A direct result URL can be used even if a newer model hasn't reached
         // the catalog. Don't guess a signing endpoint for unknown media.
-        return {key, projectId, time, media, blocked:blocked.has(id) || (!job.resultUrl && !media),
+        const same=records.get(id)
+        return {key, projectId, time, media, blocked:blocked.has(id),renderId:id,noOutput:!job.resultUrl&&!media,
+          records:[...same,...same.map(r=>r.parentRequest),project,rows[0].parentRequest],
+          modelId,listedOnly,
           url:job.resultUrl ? async()=>job.resultUrl : mint,
           refresh:job.resultUrl && picture.test(media) ? mint : null}
       })
@@ -198,7 +230,7 @@ async function recent(get, processGroup, catalog) {
   }
 }
 
-async function workflows(get, processGroup) {
+async function workflows(get, processGroup, address) {
   let offset = 0
   const seen = new Set()
   for (;;) {
@@ -209,19 +241,19 @@ async function workflows(get, processGroup) {
       const workflowId = summary?.workflowId
       if (!validId(workflowId) || seen.has(workflowId)) continue
       seen.add(workflowId)
-      if (!['completed','partial_failure'].includes(summary.status) || withheld(summary)) continue
-      const group = sha('workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
+      if (!['completed','partial_failure','succeeded'].includes(summary.status) || withheld(summary)) continue
+      const group = sha('inputs/v1/'+address.toLowerCase()+'/workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
       await processGroup(group, async () => {
         const {workflow} = await get('/v1/creative-agent/workflows/'+workflowId)
         if (!workflow || workflow.workflowId !== workflowId || withheld(workflow)) return []
         const time = timestamp(workflow.updateTime || workflow.updatedAt || workflow.createTime || workflow.createdAt ||
           summary.updateTime || summary.createTime || summary.createdAt)
         const artifacts = workflow.artifacts || summary.artifacts || []
-        return artifacts.map((item,i) => ({
+        return [...artifacts.map((item,i) => ({
           key:sha('artifact/'+workflowId+'/'+(item.id || '#'+i)), workflowId, time,
           media:kind(item), blocked:withheld(item) || withheld(summary.artifacts?.find((x,j)=>item.id?x.id===item.id:j===i)),
           url:async () => item.url
-        }))
+        })), {workflowId,renderId:'workflow',flow:workflow,summary}]
       })
     }
     if (data.next == null) break
@@ -273,6 +305,14 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
     if (allowedFile.test(name) && fs.existsSync(disk(name))) hashes.set(record.hash,name)
     else forget(name)
   }
+  const refs=referenceArchive({dir,index,persist,download,hashFile,mimeTypes,request,
+    gallery(hash){
+      const name=hashes.get(hash)
+      if(!name)return
+      const stat=fs.lstatSync(disk(name),{throwIfNoEntry:false})
+      if(stat?.isFile()&&stat.size===index.files[name]?.size&&stat.mtimeMs===index.files[name]?.mtimeMs)return disk(name)
+    }
+  })
   function note(name, hash, meta) {
     const {size,mtimeMs} = fs.statSync(disk(name))
     index.files[name] = {...meta,hash,size,mtimeMs}
@@ -311,7 +351,8 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       persist()
       return existing
     }
-    fs.renameSync(source,disk(name))
+    if(refs.link(hash,disk(name)))fs.rmSync(source)
+    else fs.renameSync(source,disk(name))
     note(name,hash,{})
     persist()
     return name
@@ -323,7 +364,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       file,media:r.media,size:r.size,time:r.time,projectId:r.projectId,workflowId:r.workflowId
     })).sort((a,b)=>b.time-a.time)
     return {enabled:!!index.verifier, needsResume:!!index.verifier&&!session, running:!!active,
-      saved:index.saved,lastSync:index.lastSync,added,skipped,failed,message,items}
+      saved:index.saved,referenceCount:refs.count(),lastSync:index.lastSync,added,skipped,failed,message,items}
   }
   async function sync(key, signal) {
     added=skipped=failed=0
@@ -334,7 +375,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       return read(endpoint,key,signal)
     }
     async function save(item) {
-      if (item.blocked || (item.media && !picture.test(item.media)) || Object.hasOwn(index.ids,item.key)) {
+      if (item.blocked || item.noOutput || (item.media && !picture.test(item.media)) || Object.hasOwn(index.ids,item.key)) {
         skipped++
         return
       }
@@ -363,7 +404,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
         if (name && fs.existsSync(disk(name))) skipped++
         else {
           name='Takechain-archive-'+hash+'.'+ext
-          fs.renameSync(tmp,disk(name))
+          if(!refs.link(hash,disk(name)))fs.renameSync(tmp,disk(name))
           note(name,hash,{media,time:item.time,projectId:item.projectId,workflowId:item.workflowId})
           added++
           index.saved++
@@ -377,23 +418,34 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       if ([401,403,429].includes(e.status) || e.code==='ENOSPC') throw e
       failed++
     }
+    const account=await get('/v1/account/me')
+    const address=account.walletAddress||account.account?.walletAddress
+    if(!validId(address))throw Error('Missing account')
+    const collect=await refs.pass(get,signal,fail,address)
     async function processGroup(id, contents) {
       signal.throwIfAborted()
       const previous=index.groups[id]
-      if (previous && previous.every(k=>Object.hasOwn(index.ids,k))) {skipped+=previous.length; return}
+      if (previous && previous.every(k=>k.startsWith('ref:')?refs.input(k.slice(4)):Object.hasOwn(index.ids,k))) {skipped+=previous.length; return}
       try {
-        const items=await contents(), before=failed
+        const items=await contents(), before=failed, keys=[]
         for (const item of items) {
           signal.throwIfAborted()
-          try { await save(item) } catch (e) { fail(e) }
+          if(item.key){
+            try { await save(item) } catch (e) { fail(e) }
+            if(Object.hasOwn(index.ids,item.key))keys.push(item.key)
+          }
+          if(item.renderId&&!item.blocked){
+            const name=item.key&&result(item.key)
+            try{await collect(item,keys,name&&disk(name))}catch(e){fail(e)}
+          }
         }
-        if (failed===before && items.length) index.groups[id]=items.filter(i=>Object.hasOwn(index.ids,i.key)).map(i=>i.key)
+        if (failed===before && items.length && !items.some(i=>i.listedOnly)) index.groups[id]=keys
       } catch (e) { fail(e) }
     }
     message='Checking recent renders…'
-    try { await recent(get,processGroup,catalog) } catch(e) { fail(e) }
+    try { await recent(get,processGroup,catalog,address) } catch(e) { fail(e) }
     message='Checking workflow results…'
-    try { await workflows(get,processGroup) } catch(e) { fail(e) }
+    try { await workflows(get,processGroup,address) } catch(e) { fail(e) }
     signal.throwIfAborted()
     index.lastSync=Date.now()
     persist()
@@ -471,7 +523,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       if (stat.isFile() && stat.size===record.size && stat.mtimeMs===record.mtimeMs) return name
     } catch {} // A gallery file can be removed outside the app.
   }
-  return {action, status, exportLocal, result}
+  return {action, status, exportLocal, result, input:refs.input, manifest:refs.manifest, projects:refs.projects, link:refs.link}
 }
 
 module.exports={createArchive, publicIP, mimeTypes, storage}

@@ -1,4 +1,6 @@
+import {setupCreateReset} from './create-reset.js'
 import {setupVideoControls} from './video-controls.js'
+import {timedStep,videoSeconds} from './history-seconds.mjs'
 import {indexInputs,findCopies,restoreShotFiles,remoteCopies,clearCopies,sameInput} from './reference-recovery.js'
 import {cloudModelKey,cloudOptions} from './cloud-models.mjs'
 import {setupCloudInputs,startingArgs,validateCloud,selectCloudModel} from './cloud-inputs.js'
@@ -19,6 +21,7 @@ import {setupReverse} from './reverse-ui.js'
 import {reverseEngineer} from './reverse-engine.js'
 import {mediaKind,jobKind,showMedia,renderIndex} from './history-media.js'
 import {originalFiles,readOriginal,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
+import {privateInputs,referenceProjects,attachHosted} from './archived-inputs.js'
 import {getArchivedResult} from './archived-result.js'
 import {importProject,importFile} from './history-import.js'
 import {createSheet} from './character-sheet.mjs'
@@ -117,6 +120,7 @@ function showShot(i){
 }
 function timing(){
  const seconds=+$('length').value,p=shotPlan(seconds)
+ $('minutes').value=Math.floor(seconds/60);$('sec').value=seconds%60
  $('clock').textContent=fmt(seconds)+' ⌄'
  $('ruler').replaceChildren(...p.map(n=>{const e=node('i');e.style.flex=n;return e}))
  $('timingSummary').textContent=p.length+(p.length===1?' shot · ':' shots · ')+[...new Set(p)].map(s=>p.filter(n=>n===s).length+' × '+s+'s').join(' + ')
@@ -932,12 +936,12 @@ async function enqueue(direct=false){
  if(media==='video'&&!isSequence(model)){
   const images=refs.filter(a=>a.kind==='image'),video=refs.find(a=>a.kind==='video'),audio=refs.find(a=>a.kind==='audio')
   const last=/_(flf2v|flfa2v)(_|$)/.test(model)
-  if((last||/_(i2v|ia2v)(_|$)/.test(model))&&images[0]&&!params.referenceImage&&!params.startingImage)
+  if(!params.referenceImageUrls?.length&&(last||/_(i2v|ia2v)(_|$)/.test(model))&&images[0]&&!params.referenceImage&&!params.startingImage)
    params.referenceImage=images[0].tag
-  if(last&&images[1]&&!params.referenceImageEnd)params.referenceImageEnd=images[1].tag
-  if(/_(a2v|ia2v|flfa2v)(_|$)/.test(model)&&audio&&!params.referenceAudio&&!params.referenceAudioIdentity)
+  if(!params.referenceImageUrls?.length&&last&&images[1]&&!params.referenceImageEnd)params.referenceImageEnd=images[1].tag
+  if(!params.referenceAudioUrls?.length&&/_(a2v|ia2v|flfa2v)(_|$)/.test(model)&&audio&&!params.referenceAudio&&!params.referenceAudioIdentity)
    params.referenceAudio=audio.tag
-  if(/vsr|_v2v_/.test(model)&&video&&!params.referenceVideo)params.referenceVideo=video.tag
+  if(!params.referenceVideoUrls?.length&&/vsr|_v2v_/.test(model)&&video&&!params.referenceVideo)params.referenceVideo=video.tag
   if(/vsr/.test(model)){
    if(!params.referenceVideo)throw Error('Choose a source video to upscale.')
    delete params.duration;delete params.fps
@@ -1171,7 +1175,12 @@ function modelFields(){
  const type=catalog.find(m=>m.id===$('pick').value)?.mediaType
  $('dimensions').hidden=type!=='image';$('timing').hidden=!['audio','video'].includes(type)||/vsr/.test($('pick').value)
  let v;try{v=JSON.parse($('options').value)}catch{return}
- for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).value=v?.[k]??''
+ for(const id of ['width','height'])$(id).value=v?.[id]??''
+ const seconds=type==='video'?videoSeconds($('pick').value,v):v?.duration
+ $('seconds').value=seconds??''
+ const hint=$('frameHint')
+ hint.hidden=type!=='video'||!v?.frames||!!v?.duration
+ if(!hint.hidden)hint.textContent=seconds?'Using '+v.frames+' frames. Edit seconds to change the length.':'The original frame rate is unknown. The saved frame count will be used.'
  if(type==='image')syncImageSize()
  videoControls?.sync()
 }
@@ -1221,6 +1230,10 @@ function cloudFields(){
  $('cloudModel').disabled=!options.length&&!m
  $('brief').value=hostedText?args[key]:''
  syncHostedSize(p)
+ const timed=timedStep(p)
+ $('cloudTiming').hidden=!timed
+ $('cloudTiming').querySelector('label').textContent=timed?.toolName==='extend_video'?'Seconds to add':'Seconds'
+ $('cloudSeconds').value=timed?videoSeconds(timed.arguments.videoModel,timed.arguments)??'':''
  cloudInputs(p,template)
  videoControls?.sync()
  $('advancedPlan').open=!!(p.input?.steps?.length>1||!template&&(!step||!options.length&&!$('cloudInputs').childElementCount))
@@ -1520,7 +1533,42 @@ function pendingLearning(jobsToRun=[]){
  }catch{} // Optional device storage must never prevent a render.
 }
 
+// Reset the active medium in place. Reloading the WebView would interrupt
+// active work and discard session-only credentials.
+function resetCreate(){
+ const medium=$('choices').querySelector('.selected')?.dataset.medium||'video'
+ links.reset()
+ for(const a of assets)URL.revokeObjectURL(a.url)
+ assets.length=attached.length=0
+ ids={image:0,video:0,audio:0}
+ missingInputs=[];literalTags=[]
+ // Detach the hosted file bindings and release any thumbnail URLs.
+ cloudInputs.restore({},[])
+ cloudInputs({})
+ hostedText=false
+ for(const id of ['refs','videos','audio','shotSeeds','writerNotes','brief','plan','cloudSeconds'])$(id).value=''
+ for(const f of fields)f.value=''
+ for(const el of $('create').querySelectorAll('details'))el.open=false
+ for(const id of ['pin','keepAudio','vision','videoVision'])$(id).checked=$(id).defaultChecked
+ for(const id of ['guide','guideStrength','genre','llm','style','shape'])$(id).selectedIndex=0
+ for(const id of ['copies','sourceStart','seconds','width','height','options'])$(id).value=$(id).defaultValue
+ for(const id of ['assetmsg','writerStatus','notice','note','timeHint','cutSummary'])$(id).textContent=''
+ $('frameHint').hidden=true
+ current=0;previous=null;$('undo').disabled=true
+ restoreMode('whole')
+ $('length').value=30;customDuration=false
+ $('minutes').value=0;$('sec').value=30
+ videoControls.restore()
+ visual.restore()
+ directIds=null;showDirectProgress()
+ // Rebuild only after clearing references so saved defaults take priority
+ // over automatic edit and reference modes.
+ catalogUI.useDefault(medium)
+ window.scrollTo(0,0)
+ flash('Create form reset.')
+}
 function installUI(){
+ setupCreateReset({reset:resetCreate,flash,locked:()=>!initialized||busy||running||serverBusy||makingSheet||previewing||!!restoring})
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
  catalogUI=modelBrowser({flash,imageCount:()=>assets.filter(a=>a.kind==='image').length+
@@ -1529,8 +1577,8 @@ function installUI(){
  setupImageSize(flash,writeHostedSize)
  videoControls=setupVideoControls(flash,id=>catalog.find(m=>m.id===id&&coverage(m)==='included'),choose)
  $('clearCopies').onclick=async()=>{
-  if(!confirm('Clear recovered Sogni reference copies on this device for all accounts? Expired files might be unavailable next time.'))return
-  try{await clearCopies();flash('Cleared recovered references.')}catch{flash('Could not clear recovered references.')}
+  if(!confirm('Clear the temporary reference cache for all accounts on this device? Private background backups stay in place.'))return
+  try{await clearCopies();flash('Cleared the temporary reference cache.')}catch{flash('Could not clear recovered references.')}
  }
  protection=spendingProtection({mobile,catalogUI,redraw:draw,account:()=>account,flash,locked:()=>busy||serverBusy||makingSheet||previewing||running})
  $('protectedMode').onclick=()=>{tab('settings');$('spendingPanel').scrollIntoView({block:'center'})}
@@ -1586,7 +1634,23 @@ function installUI(){
  $('options').oninput=modelFields
  for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).oninput=()=>{
  if($('mode').value==='workflow'&&id!=='seconds')return writeHostedSize({[k]:$(id).value?+$(id).value:undefined},false)
- try{const obj=JSON.parse($('options').value);if(id!=='seconds')delete obj.sizePreset;if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
+ try{
+  const obj=JSON.parse($('options').value)
+  if(id!=='seconds')delete obj.sizePreset
+  else if($('kind').value==='video'){delete obj.frames;$('frameHint').hidden=true}
+  if($(id).value)obj[k]=+$(id).value;else delete obj[k]
+  $('options').value=JSON.stringify(obj,null,2)
+ }catch{flash('Correct the advanced options first.')}
+ }
+ $('cloudSeconds').oninput=()=>{
+  try{
+   const plan=JSON.parse($('plan').value),args=timedStep(plan)?.arguments
+   if(!args)return
+   if($('cloudSeconds').value)args.duration=$('cloudSeconds').valueAsNumber
+   else delete args.duration
+   delete args.frames
+   $('plan').value=JSON.stringify(plan,null,2)
+  }catch{flash('Correct the workflow JSON first.')}
  }
  $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
  $('sync').onclick=()=>account.value()?syncHistory():openKey()
@@ -1643,6 +1707,15 @@ async function loadProjects(epoch,signal){
  if(!address||epoch!==historyGeneration)return 'Could not verify the account for project history.'
  const warnings=[]
  let index
+ // A job can leave Sogni's recent list while this UI is closed. The
+ // background worker retains minimal records for backed-up input sets.
+ if(backup?.hasReferences()){
+  const saved=await referenceProjects(address,signal)
+  if(epoch!==historyGeneration)return
+  const known=new Set(remote.map(j=>j.uid))
+  const rows=saved.map(projectRecord).filter(row=>!known.has(row.uid))
+  if(rows.length)mergeAccount(rows)
+ }
  // Read this wallet's saved IDs independently of the recent-jobs request.
  // Refreshes must not overwrite a richer in-memory project with an index row.
  try{
@@ -1734,17 +1807,19 @@ async function findById(){
 }
 async function remoteSettings(j,signal,withReferences=true){
  const c=await accountClient()
+ const wallet=c.account?.currentAccount?.walletAddress
+ const archive=withReferences?await privateInputs(wallet,j.mode==='workflow'?'workflow':'project',j.id,signal):undefined
  if(j.mode==='workflow'){
   let live
   try{live=workflowRecord(await c.workflows.get(j.id))}catch{}
   if(live?.params){
    live.params.mediaReferences??=j.params?.mediaReferences
-   return live
+   return attachHosted(live,archive)
   }
-  if(j.params)return j
+  if(j.params)return attachHosted(j,archive)
   throw Error('Sogni did not return a reusable plan for this workflow.')
  }
- return importProject({client:c,j,signal,withReferences,renderId:j.onlyRender,
+ return importProject({client:c,j,signal,archive,withReferences,renderId:j.onlyRender,
   recoverInput:remoteCopies(c.account?.currentAccount?.walletAddress,signal),
   getSourceResult:(projectId,renderId)=>getArchivedResult(projectId,renderId,signal,c.account?.currentAccount?.walletAddress),
   getArchivedResult:jobId=>getArchivedResult(j.id,jobId,signal,c.account?.currentAccount?.walletAddress)})
@@ -1755,6 +1830,13 @@ async function restoredJob(j,signal){
  const item=await originalFiles(local,mobile,signal,sameInput)
  if(item.refs.some(a=>!a.file)){
   await findCopies(item,jobs,library?.list()||[],(job,i)=>readOriginal(job,i,mobile,signal),signal)
+ }
+ if(account.value()&&item.mode==='workflow'&&item.remote&&item.params&&(!item.refs.length||item.refs.some(a=>!a.file))){
+  try{
+   const c=await accountClient()
+   const saved=await privateInputs(c.account?.currentAccount?.walletAddress,'workflow',item.remote,signal)
+   return await attachHosted(item,saved)
+  }catch{signal.throwIfAborted()}
  }
  // Each shot has its own Sogni project. Never replace a long timeline
  // with a short excerpt, or shift a later input into an earlier gap.
@@ -1837,6 +1919,11 @@ async function reuse(j,trigger){
  catalogUI.restoreFlow(model,item.workflowName)
  $('find').value='';$('kind').value=model.mediaType;populate();$('pick').value=model.id;describe()
  const params={...item.params}
+ // Older local single renders may have kept seconds on the job itself.
+ if(model.mediaType==='video'&&!params.frames&&!params.duration){
+  const seconds=videoSeconds(model.id,item)
+  if(seconds)params.duration=seconds
+ }
  if(Number.isSafeInteger(item.seeds?.[0]))params.seed=item.seeds[0]
  $('options').closest('details').open=!!(item.origin||item.fromFile)&&Object.keys(params).length>0
  $('options').value=JSON.stringify(params,null,2)

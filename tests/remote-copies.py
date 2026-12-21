@@ -22,8 +22,8 @@ function reply(url,method,key){
  const walletAddress='0x'+(key==='demo'?'1':'2').repeat(40)
  const model={id:'qwen_image_edit_2511_fp8',name:'Qwen Image Edit',mediaType:'image'}
  const project={id:'external',model,positivePrompt:'Keep the original coat',width:1024,height:1024,
-  steps:20,hasContextImage1:true,completedWorkerJobs:[{id:'selected',status:'jobCompleted'}]}
- const jobs=[{id:'selected',status:'jobCompleted',parentRequest:{id:'external',model,appSource:'web'}}]
+  steps:20,hasContextImage1:true,completedWorkerJobs:[{id:sessionStorage.alternate?'second':'selected',status:'jobCompleted'}]}
+ const jobs=[{id:sessionStorage.alternate?'second':'selected',status:'jobCompleted',parentRequest:{id:'external',model,appSource:'web'}}]
  const data={
   '/v1/account/me':{walletAddress},'/v2/account/me':{walletAddress},
   '/v1/jobs/list':{jobs},'/v2/projects/external':{project},'/v1/creative-agent/workflows':{workflows:[]},
@@ -48,6 +48,7 @@ window.fetch=async(url,init)=>{
   return new Response(await new Promise(ok=>canvas.toBlob(ok)))
  }
  if(u.origin===location.origin){
+  if(u.pathname.startsWith('/archive-inputs/'))return Response.json({items:[]})
   if(u.pathname.startsWith('/archive-result/'))return new Response(null,{status:404})
   if(u.pathname==='/archive/status')return Response.json({enabled:false,items:[]})
   if(u.pathname==='/status')return Response.json({running:false,jobs:[],message:'Ready'})
@@ -132,7 +133,13 @@ def exercise(page, bundle, mobile):
     assert cache['files'][0] == cache['sizes'][0]['size'] > 0
     assert not any(secret in json.dumps(cache) for secret in ['?signature', 'storage.test', 'original coat', 'demo'])
     assert page.evaluate('reads') == ['/contextImage1.png']
-    page.evaluate("sessionStorage.expired='yes'")
+    # A second render with the identical photo needs a new binding only.
+    page.evaluate("sessionStorage.alternate='yes'")
+    page.reload()
+    reuse('demo', True)
+    cache = page.evaluate(CACHE)
+    assert len(cache['files']) == 1 and len(cache['sizes']) == 2, cache
+    page.evaluate("delete sessionStorage.alternate;sessionStorage.expired='yes'")
     page.reload()
     reuse('demo', True)
     assert not page.evaluate('reads'), 'A previously recovered copy should work without a storage request'

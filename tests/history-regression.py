@@ -51,6 +51,7 @@ const network=window.fetch.bind(window)
 window.fetch=async(url,init)=>{
  const u=new URL(url,location.href)
  if(u.origin!==location.origin){problems.push('unexpected host');throw Error('Unexpected host')}
+ if(u.pathname.startsWith('/archive-inputs/'))return Response.json({items:[]})
  if(u.pathname.startsWith('/archive-result/')){
   if(new Headers(init.headers).get('x-takechain')!=='1')problems.push('missing backup header')
   await new Promise(ok=>window.releasePreview=ok)
