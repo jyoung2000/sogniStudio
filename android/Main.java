@@ -480,7 +480,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.25 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.26 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

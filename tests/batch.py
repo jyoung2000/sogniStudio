@@ -73,8 +73,14 @@ with sync_playwright() as p:
  t.fill('#s0','Camera follows @video1');t.click('[data-secs="60"]');t.locator('#shotTabs button').nth(1).click();t.fill('#s1','Continue')
  t.click('#add');t.wait_for_selector('.job:nth-child(2)');assert t.locator('.job').count()==2
  assert t.evaluate('document.body.scrollWidth<=innerWidth')
- t.click('#run');t.click('#pause')
+ t.click('#run')
+ t.wait_for_selector('.job:first-child .shotState.live')
+ t.click('#pause')
  t.wait_for_selector('#pause',state='hidden');print(t.inner_text('#msg'))
+ t.wait_for_selector('.job:first-child .shotList .queueThumb img')
+ assert t.locator('.job:first-child .shotList .queueThumb').count()==1
+ assert t.locator('.job:first-child .shotState').count()==1
+ assert t.locator('#output video, #preview video').count()==0
  t.click('#run')
  t.wait_for_selector('#msg:text-matches("Stopped|Batch complete")',state="attached",timeout=180000)
  print(t.inner_text('#msg'))
@@ -84,6 +90,10 @@ with sync_playwright() as p:
  assert [c['photo'] for c in calls]==[True,True,False,False,False,False]
  assert t.locator('#output > div').count()==2
  assert t.evaluate('saves.length')==2
+ assert t.locator('.shotList .queueThumb').count()==6
+ assert t.locator('#output video').count()==2
+ assert t.locator('#output .movieLabel').all_inner_texts()==['Full video · 1:00 · 4 shots','Full video · 0:30 · 2 shots']
+ assert all(abs(a-b)<.05 for a,b in zip(t.locator('#output video').evaluate_all('vs=>vs.map(v=>v.duration)'),[60,30]))
  # Check the automatic refresh before navigation can trigger a new lookup.
  # Coalesced requests need only reflect the last successful render.
  assert t.evaluate('completedRenders')==6

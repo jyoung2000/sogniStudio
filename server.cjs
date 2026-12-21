@@ -83,8 +83,9 @@ function status(){return {unlimitedOnly,running,message,activeUids:activeRun?.jo
 // exported results only. Never copy a large source timeline on completion.
 function finishFiles(j){
  const root=locationOf(j)
- if(!j.refs.length)return fs.rmSync(root,{recursive:true,force:true})
  const keep=new Set(j.refs.map((_,i)=>'asset'+i))
+ if(j.shotFiles)for(let i=0;i<j.completed;i++)keep.add(i+'.mp4')
+ if(!keep.size)return fs.rmSync(root,{recursive:true,force:true})
  for(const name of fs.readdirSync(root))if(!keep.has(name))fs.rmSync(path.join(root,name),{force:true})
 }
 // A long video streams directly to disk, separate from the small FormData
@@ -117,16 +118,17 @@ async function cutVideo(input,start,seconds){
  finally{fs.rmSync(output,{force:true})}
 }
 
-async function stitch(root,plan,signal){
+async function stitch(root,plan,signal,smooth){
  const parts=[]
  try{
   let list=''
   for(const [i,duration] of plan.entries()){
    const input=root+'/'+i+'.mp4',name='part'+i+'.mov',output=root+'/'+name
+   const options={previous:smooth?parts[i-1]:null,previousSeconds:plan[i-1]}
    parts.push(output)
-   try{await exec(ff,['-y',...prepareShot(input,duration,output)],{signal})}catch(e){
+   try{await exec(ff,['-y',...prepareShot(input,duration,output,options)],{signal})}catch(e){
     if(signal.aborted||!needsSilence(e.stderr))throw e
-    await exec(ff,['-y',...prepareShot(input,duration,output,{silent:true})],{signal})
+    await exec(ff,['-y',...prepareShot(input,duration,output,{...options,silent:true})],{signal})
    }
    list+='file '+name+'\nduration '+duration+'\n'
   }
@@ -244,7 +246,7 @@ async function processQueue(apiKey,queue){
  }
  if(j.completed<j.shots.length){j.state='Paused';break}
  j.state='Exporting';message='Saving job '+j.id;persist()
- if(j.mode==='sequence')await stitch(root,plan,signal)
+ if(j.mode==='sequence')await stitch(root,plan,signal,j.smooth!==false)
  signal.throwIfAborted()
  j.state='Saving'
  let dest='Takechain-'+j.id+'-'+j.uid.slice(0,8)+'.'+j.ext
@@ -255,6 +257,7 @@ async function processQueue(apiKey,queue){
   if(saved)dest=saved
   else if(!fs.existsSync(target))fs.renameSync(source,target)
  }
+ j.shotFiles=j.mode==='sequence'&&plan.length>1
  j.output=dest;j.finished=Date.now();j.state='Done';persist()
  finishFiles(j)
  }catch(e){if(!signal.aborted)throw e}
@@ -300,6 +303,21 @@ async function upload(req){
  persist();message='Queue saved'
 }
 const types={...mimeTypes,css:'text/css',mjs:'application/javascript',html:'text/html',js:'application/javascript',wasm:'application/wasm',json:'application/json',mp3:'audio/mpeg',wav:'audio/wav'}
+// Only completed shots belonging to this local job can be played. Keep
+// them out of the public exports directory, including after cancellation.
+function shotFile(req,res,p){
+ const match=p.match(/^\/shot\/([a-f0-9-]{36})\/(0|[1-9]\d?)$/)
+ const j=match&&jobs.find(row=>row.uid===match[1])
+ const i=Number(match?.[2])
+ if(j?.mode==='sequence'&&i<j.completed&&i<j.shots.length&&i<40){
+  const root=locationOf(j),clip=root+'/'+i+'.mp4'
+  if(fs.lstatSync(root,{throwIfNoEntry:false})?.isDirectory()&&fs.lstatSync(clip,{throwIfNoEntry:false})?.isFile()){
+   res.setHeader('Cross-Origin-Resource-Policy','same-origin')
+   return file(req,res,clip,'video/mp4')
+  }
+ }
+ res.writeHead(404);res.end()
+}
 function inputFile(req,res,p){
  const match=p.match(/^\/input\/([a-f0-9-]{36})\/(0|[1-9]\d{0,8})$/)
  const job=match&&jobs.find(j=>j.uid===match[1])
@@ -336,6 +354,7 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|mjs|css|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
  if(req.method==='GET'&&['/style-stock.webp','/style-bikes.webp'].includes(p))return file(req,res,'web'+p)
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
+ if(req.method==='GET'&&p.startsWith('/shot/'))return shotFile(req,res,p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
  if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
  if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
@@ -405,7 +424,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.25'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.26'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

@@ -28,5 +28,12 @@ with sync_playwright() as p:
  t.wait_for_selector('#msg:text-matches("Stopped|Batch complete")',state="attached",timeout=60000)
  print(t.inner_text('#msg'))
  assert t.locator('#output a').count()==2
+ t.click('[data-tab=queueTab]')
+ t.click('.job .imageThumb')
+ t.wait_for_selector('#queuePlayer img:visible')
+ assert t.locator('#queuePlayer img').evaluate('img=>img.naturalWidth>0')
+ assert t.is_hidden('#queuePlayer video')
+ t.click('#queuePlayer button')
+ assert t.is_visible('#queueTab')
  assert 'dummy-never-stored' not in open(os.environ['DATA_DIR']+'/queue.json').read()
  print('PASS')

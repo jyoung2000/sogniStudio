@@ -57,6 +57,8 @@ def exercise(browser,mobile):
         t.fill('#key','dummy-never-stored')
         t.click('#closeKey')
         t.click('[data-tab=queueTab]')
+    latest=t.locator('.job').last
+    expect(latest.locator('.shotState')).to_have_count(2)
     t.click('#run')
     t.wait_for_selector('#msg:text-matches("Stopped|Batch complete")',state='attached',timeout=100000)
     assert 'Batch complete' in t.inner_text('#msg'), t.inner_text('#msg')
@@ -70,6 +72,31 @@ def exercise(browser,mobile):
             pix=subprocess.check_output(['ffmpeg','-loglevel','error','-i',str(file),'-vf','scale=1:1',
                                          '-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'])
             assert pix[color]>200 and pix[2-color]<40,pix
+    for reopen in (False,True):
+        if reopen:
+            t.reload()
+            t.wait_for_selector('#add:enabled')
+            t.click('[data-tab=queueTab]')
+        expect(latest.locator('.shotList li')).to_have_count(2)
+        expect(latest.locator('.shotList .queueThumb')).to_have_count(2)
+        for index in (0,1):
+            tile=latest.locator('.shotList .queueThumb').nth(index)
+            tile.scroll_into_view_if_needed()
+            expect(tile.locator('img')).to_be_visible()
+            tile.click()
+            expect(t.locator('#queuePlayerTitle')).to_contain_text('Shot '+str(index+1)+' of 2')
+            expect(t.locator('#queuePlayer video')).not_to_have_js_property('currentTime',0)
+            expect(t.locator('#queueSave')).to_be_visible()
+            t.click('#queuePlayer button')
+        assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        latest.locator('.fullMovie').click()
+        expect(t.locator('#gallery')).to_be_visible()
+        movie=t.locator('#output > div').first
+        expect(movie.locator('.movieLabel')).to_contain_text('0:30 · 2 shots')
+        expect(movie.locator('video')).to_have_count(1)
+        expect(movie.locator('video')).not_to_have_js_property('currentTime',0)
+        assert abs(movie.locator('video').evaluate('v=>v.duration')-30)<.05
+        assert not t.locator('#preview video,#clips').count()
     assert not errors,errors
     t.close()
     print('PASS ·','Android' if mobile else 'Docker','10:00 timeline, 40-shot save, source offset, H3 Control and export')

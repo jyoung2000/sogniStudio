@@ -257,3 +257,23 @@
 #queuePlayer button { width:auto; min-height:44px; margin:0; color:#0565d8; background:#eef5ff; }
 #queuePlayer video { display:block; background:black; width:100%; max-height:calc(90dvh - 64px); object-fit:contain; }
 #queuePlayer p { padding:0 14px 14px; }
+
+/* Each video keeps its own numbered shot list. */
+#queue .shotList {
+ display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,118px),1fr));gap:12px 10px;
+ list-style:none;padding:0;margin:14px 0;width:100%;
+}
+#queue .shotList li {min-width:0;display:grid;gap:5px;text-align:center;font-size:12px;font-weight:560;color:#345471}
+#queue .job .shotList .queueThumb,#queue .shotState {
+ width:100%;aspect-ratio:16/10;min-height:54px;display:grid;place-items:center;border-radius:12px;
+}
+.shotState {color:#60738a;background:#edf3fa}
+.shotState.live {color:#0059c1;background:#dfedff;box-shadow:inset 0 0 0 1px #adcefc}
+#queue .job .fullMovie {margin:0 0 12px;min-height:44px;color:#005bb9;background:#eaf3ff;font-size:14px}
+#queue .imageThumb::before,#queue .imageThumb::after {display:none}
+#queue .imageThumb {color:white;font-size:13px}
+#queuePlayer img {display:block;object-fit:contain;width:100%;max-height:74dvh}
+#queuePlayer video:not([hidden]) {max-height:calc(90dvh - 120px)}
+#queueSave {margin:6px 14px}
+#output .movieLabel {display:block;font-size:16px;color:#102e50;margin:4px 0 6px}
+@media(max-width:390px){#queue .shotList {grid-template-columns:repeat(2,minmax(0,1fr))}}

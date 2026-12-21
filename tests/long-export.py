@@ -62,6 +62,12 @@ def verify(movie):
     for media, codec in [('video', 'h264'), ('audio', 'aac')]:
         assert streams[media]['codec_name'] == codec
         assert abs(float(streams[media]['duration']) - 600) < 0.05
+    # The first four frames of the next shot mix both sources in place.
+    # No black frame, skipped time, or accumulated overlap.
+    frames = subprocess.check_output(['ffmpeg','-loglevel','error','-ss','15','-i',movie,
+        '-vf','scale=1:1','-frames:v','5','-pix_fmt','rgb24','-f','rawvideo','-'])
+    assert len(frames)==15 and frames[0]>170 and 20<frames[1]<90
+    assert frames[0]>frames[3]>frames[6]>frames[9]>frames[12] and frames[13]>230
     # Check the midpoint of every shot, including fallback silence on the green shots.
     ffmpeg = ['ffmpeg', '-v', 'error', '-i', movie]
     rgb = subprocess.check_output(ffmpeg + ['-map', '0:v', '-vf', 'fps=1/15,scale=1:1:flags=area',

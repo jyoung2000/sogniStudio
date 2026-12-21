@@ -97,6 +97,7 @@
 <div id=sequenceOptions>
 <label for=identity>Continuity notes</label><textarea id=identity rows=2 placeholder="Keep the same wardrobe and lighting"></textarea>
 <label class=spread>Match the previous closing frame<input type=checkbox id=pin checked></label>
+<label class=spread>Smooth shot transitions<input type=checkbox id=smooth checked></label>
 <details><summary>Shot seeds</summary><label for=shotSeeds>Seeds in shot order</label><input id=shotSeeds autocomplete=off placeholder="Random by default"><small>Separate seeds with commas. Clear them for a fresh take.</small></details>
 </div></details>
 <div id=director>
@@ -163,8 +164,9 @@
 <section id=personas hidden></section>
 <dialog id=queuePlayer aria-labelledby=queuePlayerTitle>
 <form method=dialog><strong id=queuePlayerTitle></strong><button class=mini autofocus>Close</button></form>
-<video controls playsinline></video>
-<p role=status hidden>This video could not be opened. Check the saved file in Gallery.</p>
+<video controls playsinline></video><img alt="" hidden>
+<p role=status hidden>This result could not be opened. Check the saved file in Gallery.</p>
+<button id=queueSave type=button hidden>Save shot</button>
 </dialog>
 <section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter aria-label="Queue progress" value=0 max=2></progress><p id=summary></p><p id=backgroundState hidden role=status></p><button id=cancelBatch class=cancelJob hidden>Cancel batch</button><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
 <section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=historyBackup>Set up backup</button></div><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
@@ -175,13 +177,13 @@
 <div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
 <div id=historyList></div></section>
 <section id=gallery hidden><h1 class=pageTitle>Gallery</h1>
+<article><h2>Studio exports</h2><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div></article>
 <article id=backupGallery>
 <div class=spread><div class="row backupHeading" data-icon=backup><h2>Saved from Sogni</h2></div><button id=manageBackup class=link>Manage</button></div>
 <p id=backupGalleryStatus></p>
 <div class=backupFilters hidden><button data-saved=all aria-pressed=true>All</button><button data-saved=image aria-pressed=false>Images</button><button data-saved=video aria-pressed=false>Videos</button></div>
 <div id=backupFiles></div><button id=moreFiles hidden>Show more</button>
 </article>
-<article><h2>Studio exports</h2><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div><details><summary>Individual shots</summary><div id=clips></div></details></article>
 <article><div class=cardtitle data-icon=film><h2>Join local clips</h2></div><p>Pick up to forty 15-second MP4s with audio. Files are joined in filename order.</p><input id=local type=file accept=video/mp4 multiple><button id=join>Join clips</button></article></section><section id=settings hidden>
 <div class="spread pageTitle"><h1>Settings</h1><button id=closeKey class=link>Done</button></div>
 <article id=keyPanel>

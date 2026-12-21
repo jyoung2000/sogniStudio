@@ -1,4 +1,4 @@
-import {videoTile,releaseTile} from './queue-preview.js'
+import {videoTile,imageTile,releaseTile,shotList,releaseShots} from './queue-preview.js'
 import {setupCreateReset} from './create-reset.js'
 import {setupVideoControls} from './video-controls.js'
 import {timedStep,videoSeconds} from './history-seconds.mjs'
@@ -207,7 +207,7 @@ async function frame(blob,seconds){
  v.src=src
  })
 }
-async function join(files,durations=files.map(()=>15),signal){
+async function join(files,durations=files.map(()=>15),signal,smooth=true){
  if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
  for(const [i,file] of files.entries()){
  signal?.throwIfAborted()
@@ -230,7 +230,7 @@ async function join(files,durations=files.map(()=>15),signal){
  signal?.addEventListener('abort',stop,{once:true})
  w.onerror=e=>no(Error(e.message||'Encoder unavailable'))
  w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?status(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
- w.postMessage({files,durations})
+ w.postMessage({files,durations,smooth})
  })
  return blob
  }finally{signal?.removeEventListener('abort',stop);w.terminate()}
@@ -441,7 +441,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#cancelBatch,.queueThumb,#queuePlayer button,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -910,7 +910,6 @@ async function restore(){
  for(const j of list){
  if(!['Waiting','Done','Paused','Canceled'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
  jobs.push(j);seq=Math.max(seq,j.id)
- if(j.mode==='sequence')for(const [i,b] of j.files.entries())show(b,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
  status(list.length?'Queue restored · review before resuming':'Ready for references')
 }
@@ -922,9 +921,13 @@ function gallery(j){
  displayed.set(j.uid,entry)
  row.dataset.uid=j.uid
  const ext=j.ext,filename=mobile?'Takechain-'+j.uid+'.'+ext:j.output
+ if(j.mode==='sequence'){
+  const duration=j.duration??j.shots.length*15
+  row.append(node('strong','Full video · '+fmt(duration)+' · '+j.shots.length+(j.shots.length===1?' shot':' shots'),'movieLabel'))
+ }
  const title=node('small','Job '+j.id+' · '+filename);row.append(title)
- const tag=['mp4','webm','mov'].includes(ext)?'video':['jpg','png','webp'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
- entry.video=tag==='video'
+ const tag=['mp4','webm','mov'].includes(ext)?'video':['jpg','jpeg','png','webp','gif','avif'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
+ entry.video=tag==='video';entry.image=tag==='img'
  if(tag){const media=node(tag);media.controls=true;media.src=url;media.preload='metadata';row.append(media)}
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
@@ -941,6 +944,9 @@ function gallery(j){
    reverse.open(new File([blob],filename,{type:blob.type||({mp4:'video/mp4',jpg:'image/jpeg',png:'image/png',webp:'image/webp'})[ext]}))
   }catch(e){flash(safe(e))}
  }))
+ if(entry.video)row.querySelector('video').onplay=event=>{
+  for(const video of $('gallery').querySelectorAll('video'))if(video!==event.target&&!video.paused)video.pause()
+ }
  $('output').prepend(row)
  return entry
 }
@@ -1011,6 +1017,7 @@ function meter(bar,items){
 function draw(){
  $('queue').replaceChildren()
  const present=new Set(jobs.map(j=>j.uid))
+ releaseShots(present)
  for(const [uid,entry] of displayed)if(!present.has(uid)){
   releaseTile(entry.tile)
   entry.row.remove()
@@ -1037,10 +1044,11 @@ function draw(){
  const row=node('div','','job')
  const result=gallery(j)
  let heading=row
- if(result?.video&&j.state==='Done'){
+ const multi=j.mode==='sequence'&&j.shots.length>1
+ if(!multi&&(result?.video||result?.image)&&j.state==='Done'){
   const summary=node('div','','queueVideo')
   heading=node('div')
-  result.tile??=videoTile(j.id,result.url)
+  result.tile??=result.image?imageTile(j.id,result.url):videoTile(j.id,result.url)
   summary.append(result.tile,heading)
   row.append(summary)
  }
@@ -1052,6 +1060,14 @@ function draw(){
   if(j.error)row.append(node('p',j.error,'jobError'))
   else if(j.phase&&(running||serverBusy))row.append(node('small',progressLabel(j),'jobPhase'))
   else if(j.state==='Waiting'&&!running&&!serverBusy)row.append(node('small','Ready · Tap Run batch to start'))
+ }
+ if(multi){
+  row.append(shotList(j,sequencePlan(j),result?.url,mobile,save))
+  if(result)row.append(button('Watch full video · '+fmt(j.duration??j.shots.length*15),()=>{
+   tab('gallery')
+   result.row.scrollIntoView({block:'center'})
+   result.row.querySelector('video')?.play().catch(()=>{})
+  },'fullMovie'))
  }
  const info=node('details');info.append(node('summary',j.model))
  if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
@@ -1085,11 +1101,11 @@ function draw(){
   row.append(actions)
  }
  if(!busy&&!serverBusy&&mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
- if(!confirm('Remove this result and queue record from Takechain? Published gallery videos stay on the phone.'))return
+ if(!confirm('Remove this job, its shots and the local result from Takechain? Published gallery videos stay on the phone.'))return
  jobs.splice(jobs.indexOf(j),1);await store();location.reload()
  })))
  if(!busy&&!serverBusy&&!mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
-  if(!confirm('Remove this job and its saved references from Docker? The finished export stays in the gallery folder.'))return
+  if(!confirm('Remove this job, its shots and saved references from Docker? The finished export stays in the gallery folder.'))return
   await server('remove/'+j.uid)
  })))
  if(!busy&&!serverBusy&&j.state!=='Done')row.append(button('Remove',()=>lock(async()=>{
@@ -1202,7 +1218,7 @@ async function enqueue(direct=false){
  const batchId=crypto.randomUUID()
  for(let i=0;i<n;i++){
  const j={batchId,mode,model,media,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
- square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
@@ -1338,17 +1354,25 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  account.generation(apiKey)
  j.pendingSubmission=false;j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
  signal.throwIfAborted()
- if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
+ if(j.mode==='sequence')draw()
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
  j.state='Exporting';draw();Takechain.progress('Saving job '+j.id)
- const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal):j.files[0]
+ const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal,j.smooth!==false):j.files[0]
  signal.throwIfAborted()
  j.state='Saving';draw()
  j.ext=extension(result.type,j.media)
  if(['mp4','webm'].includes(j.ext)&&!await save(result,'Takechain-'+j.uid+'.'+j.ext))throw Error('Gallery save failed. Free space and resume.')
- j.output=result;j.files=[];j.finished=Date.now();j.state='Done'
- await store();pendingLearning();draw()
+ j.output=result
+ if(j.mode!=='sequence'||j.shots.length===1)j.files=[]
+ j.finished=Date.now();j.state='Done'
+ try{await store()}catch(e){
+  if(e.name!=='QuotaExceededError'||!j.files.length)throw e
+  // The final movie takes priority. Queue can still play its shot ranges.
+  j.files=[]
+  await store()
+ }
+ pendingLearning();draw()
  }catch(e){if(!signal.aborted)throw e}
  }
  status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):batchResult(work))
@@ -1445,6 +1469,7 @@ function closeAllPreviews(){
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
 function tab(name){
+ if(name!=='gallery')for(const video of $('gallery').querySelectorAll('video'))if(!video.paused)video.pause()
  if(name!=='history'){restoring?.abort();closeAllPreviews();releaseHistoryUrls()}
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
@@ -1855,7 +1880,7 @@ function resetCreate(){
  for(const id of ['refs','videos','audio','shotSeeds','writerNotes','brief','plan','cloudSeconds'])$(id).value=''
  for(const f of fields)f.value=''
  for(const el of $('create').querySelectorAll('details'))el.open=false
- for(const id of ['pin','keepAudio','vision','videoVision'])$(id).checked=$(id).defaultChecked
+ for(const id of ['pin','smooth','keepAudio','vision','videoVision'])$(id).checked=$(id).defaultChecked
  for(const id of ['guide','guideStrength','genre','llm','style','shape'])$(id).selectedIndex=0
  for(const id of ['copies','sourceStart','seconds','width','height','options'])$(id).value=$(id).defaultValue
  for(const id of ['assetmsg','writerStatus','notice','note','timeHint','cutSummary'])$(id).textContent=''
@@ -2228,6 +2253,7 @@ async function reuse(j,trigger){
  $('guideStrength').value=String(item.controlNet?.strength??1).replace(/^0\./,'.')
  $('keepAudio').checked=item.controlNet?.preserveAudio??true
  $('pin').checked=!!item.pin
+ $('smooth').checked=item.smooth!==false
  $('identity').value=item.identity||'';$('copies').value='1'
  fields.slice(1).forEach((f,i)=>f.value=item.shots[i]||'')
  if(item.assistantModel)$('llm').value=item.assistantModel

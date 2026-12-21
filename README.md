@@ -1,4 +1,4 @@
-# Takechain Studio 0.25
+# Takechain Studio 0.26
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -108,7 +108,11 @@ Screenwriter uses the selected workflow, model, framing and shot lengths. When e
 
 **Add to queue** saves a waiting draft. Tap **Run batch** in Queue to start it. **Generate now** starts only the new copies. Create and Queue show submission, worker availability, reported progress, download and export. A moving bar without a percentage means the service has not provided a measurement yet. The queue bar counts completed shots plus reported progress for the current shot.
 
-Completed videos that your device can play show a thumbnail from the finished video. Tap it to play the result in Queue, then close the player to return to the same spot. Thumbnails load as you scroll, including for existing saved videos.
+**Queue** shows a numbered tile for every shot. Each tile displays its planned duration and waiting or rendering status. Tap a finished shot to play it, even while later shots are still rendering. **Save shot** saves that individual render. Tap a finished image to enlarge it. For older videos whose original clips have been removed, Queue plays the corresponding time ranges from the full export.
+
+**Gallery → Studio exports** shows one full video per copy. **Watch full video** in Queue jumps to that export. Takechain trims each render to its planned length, normalizes it to 24 fps, joins the stereo audio and encodes one AAC track. **More options → Smooth shot transitions** blends the closing frame into the first four frames of the next shot without reducing the requested duration. Switch it off for hard cuts. **Match the previous closing frame** guides compatible models during generation. A dissolve cannot guarantee consistent faces, voices or movement between independent renders.
+
+New multi-shot jobs keep the original render files in private queue storage. Those files can run slightly longer than their planned durations because the model generates fixed frame counts. They use extra storage until you remove the job. Android can fall back to the joined movie for previews if it runs out of space while saving both. The separate **Saved from Sogni** archive still lists individual account results.
 
 If updates stop, the worker checks the same Sogni project for a result or waiting reason. **Resume batch** checks a saved project ID before starting a new submission for that shot. Review History before retrying any interrupted job without an ID. A submission may have reached Sogni before the connection dropped.
 
@@ -267,7 +271,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.24 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.25 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -288,8 +292,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.25-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.25
+    docker load -i Takechain-0.26-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.26
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

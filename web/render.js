@@ -48,12 +48,15 @@ async function encoder(wasm,path,blobs){
  }
  return {fs,run}
 }
-async function prepare(wasm,file,duration){
- const {fs,run}=await encoder(wasm,'/raw',[{name:'input.mp4',data:file}])
+async function prepare(wasm,file,duration,last,previousSeconds){
+ const inputs=[{name:'input.mp4',data:file}]
+ if(last)inputs.push({name:'previous.mov',data:last.data})
+ const options={mobile:true,previous:last&&'/raw/previous.mov',previousSeconds}
+ const {fs,run}=await encoder(wasm,'/raw',inputs)
  const input='/raw/input.mp4',name='part.mov',output=blobOutput(fs,name)
- try{run(prepareShot(input,duration,name,{mobile:true}))}catch(e){
+ try{run(prepareShot(input,duration,name,options))}catch(e){
   if(!needsSilence(e.message))throw e
-  run(prepareShot(input,duration,name,{mobile:true,silent:true}))
+  run(prepareShot(input,duration,name,{...options,silent:true}))
  }
  return output()
 }
@@ -85,7 +88,7 @@ onmessage=async ({data})=>{
   for(const [i,duration] of durations.entries()){
    postMessage({status:'Preparing shot '+(i+1)+' of '+files.length})
    const name='part'+i+'.mov'
-   parts.push({name,data:await prepare(wasm,files[i],duration)})
+   parts.push({name,data:await prepare(wasm,files[i],duration,data.smooth===false?null:parts[i-1],durations[i-1])})
    files[i]=null // Drop the worker's input reference once its part is ready.
    list+='file /parts/'+name+'\nduration '+duration+'\n'
   }

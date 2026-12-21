@@ -74,7 +74,12 @@ test('Docker reuses original media after rendering and restart, then removes it 
  }
  assert.equal(status.jobs[0].state,'Done',status.message)
  assert.equal(fs.statSync(root+'/asset0').ino,inode)
- assert.deepEqual(fs.readdirSync(root).sort(),['asset0','asset1','asset2'])
+ assert.deepEqual(fs.readdirSync(root).sort(),['0.mp4','1.mp4','asset0','asset1','asset2'])
+ const movie=tmp+'/gallery/'+status.jobs[0].output
+ const meta=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',movie]))
+ const video=meta.streams.find(s=>s.codec_type==='video')
+ assert.equal(+video.nb_frames,16*24)
+ for(const stream of meta.streams)assert.ok(Math.abs(+stream.duration-16)<.05)
  await stop()
  await start()
  const {jobs:[j]}=await (await get('/status')).json()
@@ -82,6 +87,18 @@ test('Docker reuses original media after rendering and restart, then removes it 
  assert.deepEqual(j.seeds,[0,1])
  assert.equal(j.refs[0].start,1)
  assert.equal(j.refs[1].sheet,true)
+ const shots='/shot/'+uid+'/'
+ assert.equal(j.shotFiles,true)
+ for(const i of [0,1]){
+  const clip=await fetch(url+shots+i,{headers:{range:'bytes=4-19'}})
+  assert.equal(clip.status,206)
+  assert.equal(clip.headers.get('content-type'),'video/mp4')
+  assert.deepEqual(Buffer.from(await clip.arrayBuffer()),fs.readFileSync(root+'/'+i+'.mp4').subarray(4,20))
+ }
+ for(const tail of ['-1','01','2','0.mp4','asset1','0?file=queue.json'])assert.equal((await get(shots+tail)).status,404)
+ fs.unlinkSync(root+'/0.mp4')
+ fs.symlinkSync(tmp+'/queue.json',root+'/0.mp4')
+ assert.equal((await get(shots+'0')).status,404)
  const prefix='/input/'+uid+'/'
  assert.equal((await fetch(url+prefix+'0')).status,400)
  assert.equal((await get(prefix+'0',{origin:'https://other.example'})).status,400)
@@ -102,6 +119,7 @@ test('Docker reuses original media after rendering and restart, then removes it 
  assert.equal((await get(prefix+'1')).status,404)
  assert.deepEqual((await post('/remove/'+uid)).jobs,[])
  assert.equal((await get(prefix+'0')).status,404)
+ assert.equal((await get(shots+'1')).status,404)
  assert.equal(fs.existsSync(root),false)
  assert.equal(fs.existsSync(tmp+'/gallery/'+j.output),true)
 })
