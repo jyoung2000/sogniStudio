@@ -163,10 +163,7 @@ export function setupAccount(onChange,{stopBackup,onStored,onPlan=()=>{}}){
     read('v4/account/balance',key,signal)
    ])
    if(!isCurrent())return false
-   onPlan(plan.value?.subscription)
-   const [title,detail]=describePlan(plan.value?.subscription)
-   $('planName').textContent=title
-   $('planStatus').textContent=detail
+   const title=updatePlan(plan.value?.subscription)
    showBalance(balance.value)
    const partial=[name||missing,title,$('sparkBalance').textContent,$('premiumSpark').textContent].includes(missing)
    verified=true
@@ -234,5 +231,12 @@ export function setupAccount(onChange,{stopBackup,onStored,onPlan=()=>{}}){
    notice.textContent='Could not unlock saved credentials. Forget the key or enter it again.'
   }finally{loading=false;controls()}
  }
- return {value,ready:restore(),forget,generation,controls,savedKey:()=>writing?'':restored}
+ function updatePlan(subscription){
+  onPlan(subscription)
+  const [title,detail]=describePlan(subscription)
+  $('planName').textContent=title
+  $('planStatus').textContent=detail
+  return title
+ }
+ return {value,ready:restore(),forget,generation,controls,updatePlan,savedKey:()=>writing?'':restored}
 }

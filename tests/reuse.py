@@ -276,7 +276,8 @@ def exercise(browser, url, mobile):
         expect(loc('.asset')).to_have_count(0)
         page.set_input_files('#missingInputs input', photo(page, 'rooftop', 'red'))
         expect(loc('#missingInputs input')).to_have_count(0)
-        expect(loc('.asset select')).to_have_value('Setting')
+        # Images label the input order. The original role must survive requeue (checked below).
+        expect(loc('.asset')).to_contain_text('Photo 1')
         expect(loc('.asset .tag')).to_have_text('@image1')
         add(7)
         repaired = page.evaluate(SNAPSHOT)[-1]

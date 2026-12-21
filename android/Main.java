@@ -341,18 +341,23 @@ public class Main extends Activity {
   }
 
   @JavascriptInterface public void rest(final String id,final String url,final String method,final String key,final String mime,final String body){
+   restWithIdempotency(id,url,method,key,mime,body,null);
+  }
+  @JavascriptInterface public void restWithIdempotency(final String id,final String url,final String method,final String key,final String mime,final String body,final String idempotencyKey){
+   if(!trustedDocument)return;
    new Thread(new Runnable(){public void run(){
     int code=0;String payload="";
+    java.net.HttpURLConnection h=null;
     try{
      java.net.URL u=new java.net.URL(url);
      if(!"https".equals(u.getProtocol())||!"api.sogni.ai".equals(u.getAuthority()))throw new IOException();
-     java.net.HttpURLConnection h=(java.net.HttpURLConnection)u.openConnection();
+     h=(java.net.HttpURLConnection)u.openConnection();
      boolean chat=u.getPath().equals("/v1/chat/completions");
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.17 Android");
-     if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
+     h.setRequestProperty("User-Agent","Takechain/0.18 Android");
+     SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
       h.setDoOutput(true);h.setFixedLengthStreamingMode(data.length);
@@ -363,8 +368,8 @@ public class Main extends Activity {
       if(s!=null){ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] bytes=new byte[8192];int n;
        while((n=s.read(bytes))!=-1)o.write(bytes,0,n);
        payload=android.util.Base64.encodeToString(o.toByteArray(),2);}
-     }finally{h.disconnect();}
-    }catch(Exception e){code=0;}
+     }
+    }catch(Exception e){code=0;}finally{if(h!=null)h.disconnect();}
     final String script="window.tcResponse("+org.json.JSONObject.quote(id)+","+code+",'"+payload+"')";
     runOnUiThread(new Runnable(){public void run(){if(trustedDocument)web.evaluateJavascript(script,null);}});
    }}).start();

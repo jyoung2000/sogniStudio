@@ -1,4 +1,4 @@
-# Takechain Studio 0.17
+# Takechain Studio 0.18
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -11,11 +11,21 @@ Open **Settings** or tap the header account indicator. Enter your Sogni develope
 
 The account card shows your username, subscription tier and status, net Spark balance and Premium Spark credit. The credit is already classified by Sogni and is shown separately. The balance refreshes after each completed render, including each shot in a sequence. Docker checks for new completions when the queue updates. Simultaneous completions can share a refresh. A network error leaves rendering running. Use **Refresh account** to retry.
 
-### Default workflows
+### Workflow and model defaults
 
 Choose **Settings → Default workflows**. Video starts on **Reference to video** and Image starts on **Text to image**. Choose **Text to video** if you usually create clips from a description alone. Changes apply at launch and when switching between Image and Video. They leave your current draft intact. **Reset** restores the original defaults.
 
 Preferences are local to each Android installation or browser profile. If you have references attached when you return to Video, Takechain can open Reference to video to keep those files usable. Image uses Edit image for an attached persona. An unavailable preference falls back to an available workflow.
+
+Tap the star beside a model in **Create** or **Models** to use it whenever you select that workflow. Tap the filled star again to clear it. A model can have separate defaults for **Text to image** and **Reference to image**. Hosted tools with a model selector also support **Set default**. Switching a default leaves queued jobs and History unchanged. Workflow reset leaves your starred models in place.
+
+### Protect your Spark balance
+
+Open **Settings → Unlimited only**. This switch starts off. Turn it on separately on Android and Docker. The Docker setting applies to every browser using that worker and persists in the data volume. A green shield on Create shows when protection is active.
+
+- Only models marked as included are available. Takechain checks for active Unlimited or Unlimited Pro access before generation. Failed verification, unknown coverage, paid jobs, token overrides and hosted workflows block submission. There is no automatic fallback to paid billing. Sogni still applies capacity and fair-use limits.
+- Existing jobs stay in the queue. If one of them would require separate billing, **Run batch** stops before the first job. Remove that job or use **Generate now** for a new eligible draft. Turning protection on leaves a previously selected paid draft visible for review.
+- The filter in **Models** only changes the list when protection is off. The Settings switch enforces the spending restriction. Finish active requests before changing it. A change cannot cancel work already submitted to Sogni.
 
 ### Saving your key
 
@@ -64,7 +74,30 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 6. Optionally open **Screenwriter → Improve prompt**. **Write 4 shot prompts** turns a one-minute brief into an editable timeline. Review the result or tap **Undo**. Screenwriter runs only on request and can use Sparks.
 7. Review the copy count, duration and render count. Tap **Generate now** to run this draft, or **Add to queue** to save it for later. Takechain renders up to 15 seconds at a time and joins the results into one video per copy. A minute uses four requests. A 2:01 video uses seven 15-second shots and two 8-second shots. At 10:00 there are 40 requests per copy. Plan limits, GPU availability and charges apply per request.
 
-For hosted tools, open **Workflow** and select from the Sogni cloud group. Choose the hosted model, load a template or inspect the steps near the top. Hosted tools use hosted references and may need their own workflow input values. When the tool accepts a prompt, **Instructions** appears above the two action buttons.
+### Image size and reference photos
+
+<img alt="Reference to image, selected FLUX 3 Klein and portrait preset" src="docs/image.png" width="290">
+
+On **Image**, tap a shape for square, landscape, portrait, widescreen or vertical output. Pick a resolution below it. The exact width × height appears in pixels. **Custom** opens the two number fields. Switching presets preserves other options such as seed and guidance. Some models offer fewer sizes or use the dimensions of their source. The hosted **generate image** tool supports the same size controls. Templates define their own inputs.
+
+Select **Reference to image** and add photos under **References → Images**. Use the tags in your prompt, for example `Keep the coat from @image1 and the garden from @image2`. Photos are numbered in upload order. Selected persona views also count toward the total.
+
+| Model | Reference input |
+| --- | --- |
+| [FLUX 3 Image Klein](https://docs.sogni.ai/models/flux-3-image-klein/) | Up to 10 photos |
+| Qwen Image Edit 2511 | 1–3 photos |
+| [Krea 2 Edit](https://docs.sogni.ai/models/krea-2-edit-v2/) | 1–2 photos. For identity edits put the scene first and the person second. |
+| Ming Image 02 Design | One photo for an opaque edit |
+
+**Text to image** models such as Z-Image Turbo can use a single guide image. Takechain maps supported guides and edit references into the model’s inputs and checks for missing or unused photos before queueing. Review the model badge separately for billing.
+
+### Sogni Cloud workflows
+
+Open **Workflow** and scroll to **Sogni cloud workflows**. These tools are hidden while **Unlimited only** is on because individual steps can incur separate charges. Choose a model, supply the requested files or HTTPS links, and write the instructions last. Use **Workflow steps and inputs** for specialized options or a dependency graph. **Load my Sogni templates** adds your saved templates to the menu. Select one and complete its required fields.
+
+Files selected in a Cloud upload field go to Sogni immediately. The job stores a signed read link. [Sogni links expire after 48 hours](https://docs.sogni.ai/api-reference/media/), so replace old references before starting a delayed job or reusing a previous one. Keep signed URLs private.
+
+If a template pauses for approval, open **Queue → Review and approve**. Check the estimate before confirming. Takechain resumes the same workflow ID and collects its result without running neighboring jobs. **Refresh workflow** checks for updated status or a fresh estimate. Some interactions require a visit to Sogni. Use the existing workflow ID before considering a new submission.
 
 ### Generate now or queue for later
 
@@ -161,7 +194,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.16 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.17 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -176,8 +209,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.17-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.17
+    docker load -i Takechain-0.18-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.18
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 
@@ -189,7 +222,7 @@ The server cannot write into an unrelated phone's Gallery. To survive replacemen
 
 ## Model and workflow coverage
 
-<img alt="Models with an Unlimited-only filter and coverage badges" src="docs/coverage.png" width="290">
+<img alt="Star models per workflow or filter by plan" src="docs/coverage.png" width="290"> <img alt="Unlimited only switch and default workflows in Settings" src="docs/protection.png" width="290">
 
 Use **Settings → Test API key** or reconnect your saved key to verify the plan. Open **Models** and turn on the plan filter, or use the shortcut on the account card. The filter combines with search, media type and workflow. Choose **All video models** or **All image models** to see every matching workflow for that media type.
 
@@ -213,6 +246,6 @@ The bundled public model catalog was fetched December 19, 2026. It has 532 entri
 
 Build the web assets and Node worker before packaging. Use Node 22+, npm ci, then bash bundle.sh. The APK script expects Java, Android SDK build tools 35, android.jar, Eclipse ECJ 3.39.0, Java-WebSocket 1.5.7, SLF4J API 1.7.36 and your own signing key. Set BUILD_TOOLS, ANDROID_JAR, ECJ, WS, LOG, KEYSTORE and KPASS before running bash build.sh. No signing key or API key is included.
 
-Run `bash tests/check.sh` with FFmpeg, ffprobe, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It checks the Create layout on phone and desktop, workflow defaults, account-specific model labels, plan filtering and immediate rendering while older work stays queued. It covers one-minute text sequences, format icons, switching and restoring drafts, Screenwriter expansion and undo, style analysis, preview approval and paired saves, saved prompt results, per-render voting, consent and model isolation, variable-frame-rate decoding against ffprobe, reverse prompt review, source offsets, automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, saved sequences and custom styles, multi-tab editing conflicts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, the seven-day history window under network delay, clock skew, preview recovery, rate limits, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, full-size previews, character sheet requests, retry and explicit acceptance, byte-for-byte reference restoration, external metadata import, file replacement, photo selection through queue submission, optional vision requests, Qwen inputs, remote history with simulated responses, all 596 whole-second lengths and SDK request shapes for H3 Control and all nine bundled H3 Reference variants. Additional tests cover TLS and code revocation, cross-profile library edits and media, offline conflicts, automatic pairing UI, precise long-source cuts, 40-shot vision prompts and 600-second synthetic exports. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
+Run `bash tests/check.sh` with FFmpeg, ffprobe, Python Playwright and Chromium on a free port 8080. This uses synthetic media and simulated Sogni responses and Android bridge calls. It checks per-workflow stars, icon selectors, image sizes, image upload order, subscription checks, protected batch preflight, hosted reference bindings, template approval and resuming the same remote job. It checks the Create layout on phone and desktop, workflow defaults, account-specific model labels, plan filtering and immediate rendering while older work stays queued. It covers one-minute text sequences, format icons, switching and restoring drafts, Screenwriter expansion and undo, style analysis, preview approval and paired saves, saved prompt results, per-render voting, consent and model isolation, variable-frame-rate decoding against ffprobe, reverse prompt review, source offsets, automatic backup and manual controls, duplicate IDs and content, restart handling, partial or invalid downloads, style selection and render-time prompts, saved sequences and custom styles, multi-tab editing conflicts, browser closure, queue restoration, batch rendering, prompts, pause and resume, and gallery calls. tests/archive.py checks both distribution packages in the parent directory. The packaged server was run directly. The suite also covers key checks on both transports, encrypted browser storage, automatic reconnection, failed key replacement, per-account history, the seven-day history window under network delay, clock skew, preview recovery, rate limits, workflow pagination, stale account responses, automatic Spark updates, Spark precision, persona storage, full-size previews, character sheet requests, retry and explicit acceptance, byte-for-byte reference restoration, external metadata import, file replacement, photo selection through queue submission, optional vision requests, Qwen inputs, remote history with simulated responses, all 596 whole-second lengths and SDK request shapes for H3 Control and all nine bundled H3 Reference variants. Additional tests cover TLS and code revocation, cross-profile library edits and media, offline conflicts, automatic pairing UI, precise long-source cuts, 40-shot vision prompts and 600-second synthetic exports. Use `CHROMIUM` to specify a local executable. No Docker daemon, physical Android installation or live paid generation was tested.
 
 Components include node-forge (BSD-3-Clause), Sogni JS SDK 5.110.0 (ISC), Java-WebSocket (MIT), SLF4J (MIT), Node.js 22.22.0, @ffmpeg/core 0.12.10, and FFmpeg 7.0.2 static for Linux x64 from imageio-ffmpeg 0.6.0. See notices, https://github.com/ffmpegwasm/ffmpeg.wasm, https://johnvansickle.com/ffmpeg/ and https://github.com/FFmpeg/FFmpeg for component sources and build information.

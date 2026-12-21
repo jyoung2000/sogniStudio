@@ -1,3 +1,11 @@
+import {cloudModelKey,cloudOptions} from './cloud-models.mjs'
+import {setupCloudInputs,startingArgs,validateCloud,selectCloudModel} from './cloud-inputs.js'
+import {setupImageSize,syncImageSize} from './image-size.js'
+import {spendingProtection} from './spending.js'
+import {setupWorkflowIcons} from './workflow-icons.js'
+import {imageReferenceSpec,bindImageReferences} from './image-references.mjs'
+import {referenceImageModel} from './image-flow.mjs'
+let protection,cloudInputs,initialized=false
 import {coverage,hostedCoverage,badgeText} from './coverage.mjs'
 import {setupStyleCapture} from './style-capture.js'
 import {analyzeStyle} from './style-vision.js'
@@ -19,7 +27,7 @@ import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
-import {render,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
+import {render,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
@@ -27,6 +35,8 @@ import {styleControls} from './styles.js'
 import './transport.js'
 import {SogniClient} from '@sogni-ai/sogni-client'
 const $=id=>document.getElementById(id), status=t=>$('msg').textContent=t
+const imageMode=()=>$('mode').value==='single'&&$('kind').value==='image'
+const currentImageSpec=()=>imageMode()&&imageReferenceSpec($('pick').value)
 const sequence=()=>$('mode').value==='sequence'
 const plan=()=>sequence()?shotPlan(+$('length').value):[+$('seconds').value||0]
 const count=()=>plan().length
@@ -235,7 +245,9 @@ function sourceDisplay(){
  const a=sourceAsset()
  $('controlGuide').hidden=!control()
  $('pin').parentElement.hidden=control()||textVideo()
- $('audio').parentElement.hidden=control()
+ $('videos').parentElement.hidden=imageMode()
+ $('audio').parentElement.hidden=control()||imageMode()
+ $('refs').parentElement.parentElement.classList.toggle('imageUpload',imageMode())
  $('audio').parentElement.parentElement.classList.toggle('controlUpload',control())
  $('sourceRange').hidden=!a
  if(!a)return
@@ -319,7 +331,7 @@ function renderAssets(){
  role.setAttribute('aria-label',a.tag+' role')
  for(const x of a.kind==='audio'?['Audio']:a.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure'])role.add(new Option(x,x))
  role.value=a.role;role.onchange=()=>{a.role=role.value;suggest()}
- body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')),role)
+ body.append(button(a.tag,()=>insert(a),'tag'),node('small',a.file.name+(a.seconds?' · '+a.seconds.toFixed(2)+'s':'')),imageMode()&&a.kind==='image'?node('small','Photo '+(assets.filter(x=>x.kind==='image').indexOf(a)+1)):role)
  const remove=button('×',()=>{assets.splice(assets.indexOf(a),1);URL.revokeObjectURL(a.url);renderAssets()})
  remove.ariaLabel='Remove '+a.tag
  el.append(thumb,body,remove);$('assets').append(el)
@@ -343,15 +355,16 @@ async function lock(fn){
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
 }
-for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
+for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
  $(id).onchange=()=>lock(async()=>{
  const list=[...$(id).files];$(id).value=''
  const added=[]
  try{
+ const max=kind==='image'&&imageMode()?(currentImageSpec()?.max||16):limit
  if(assets.filter(a=>a.kind===kind).length+list.length>max)throw Error('Maximum '+max+' '+kind+' files.')
  let sum=assets.filter(a=>a.kind==='video').reduce((n,a)=>n+(a.seconds||0),0)
  for(const file of list){
- if(!(kind==='audio'?file.type.startsWith('audio/'):kind==='video'?file.type==='video/mp4':['image/jpeg','image/png'].includes(file.type)))throw Error('Choose JPEG, PNG or MP4.')
+ if(!(kind==='audio'?file.type.startsWith('audio/'):kind==='video'?file.type==='video/mp4':['image/jpeg','image/png','image/webp'].includes(file.type)))throw Error('Choose JPEG, PNG, WebP or MP4.')
  if(kind==='video'&&file.size>=(mobile?2:4)*1024**3)throw Error('Choose a source MP4 under '+(mobile?2:4)+' GiB.')
  if(mobile&&file.size>64*1024**2)$('assetmsg').textContent='Copying media into the app…'
  const stored=await keepFile(file)
@@ -371,6 +384,11 @@ for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','au
  }catch(e){added.forEach(a=>URL.revokeObjectURL(a.url));$('assetmsg').textContent=safe(e);throw e}
  $('assetmsg').textContent=''
  if(added.length&&textVideo())switchToReference()
+ if(added.length&&imageMode()&&!currentImageSpec()&&kind==='image'){
+  const count=added.length+assets.filter(a=>a.kind==='image').length
+  const target=catalogUI.reference(id=>imageReferenceSpec(id)?.max>=count&&coverage(catalog.find(m=>m.id===id))==='included')
+  if(target){choose(target);flash('Switched to '+target.name+' for reference photos.')}
+ }
  for(const a of added){a.tag='@'+kind+(++ids[kind]);assets.push(a)}
  if(kind==='video'&&sourceAsset()){
   setSourceLength()
@@ -482,8 +500,8 @@ function switchToReference(){
 }
 function attach(p){
  if(textVideo())switchToReference()
- if(!sequence()&&!isEdit($('pick').value)){
-  const target=$('kind').value==='image'?catalog.find(m=>m.id==='qwen_image_edit_2511_fp8_lightning'):catalogUI.initial()
+ if(!sequence()&&!referenceImageModel($('pick').value)){
+  const target=$('kind').value==='image'?catalogUI.edit():catalogUI.initial()
   if(!target||!confirm('Use '+(target?.name||'a reference workflow')+' to attach character photos?'))return false
   choose(target)
  }
@@ -505,6 +523,8 @@ async function generateSheet({photos,...profile}){
  const currentAccount=()=>historyGeneration===epoch&&account.value()===apiKey
  makingSheet=true
  try{
+  protection.controls()
+  await protection.preview(apiKey)
   let blob
   if(mobile){
    Takechain.background?.(true,'Generating a character sheet')
@@ -513,7 +533,7 @@ async function generateSheet({photos,...profile}){
    const data=new FormData()
    data.append('profile',JSON.stringify(profile))
    for(const photo of photos)data.append('photo',photo)
-   const response=await fetch('/sheet',{method:'POST',headers:{'x-takechain':'1','api-key':apiKey},body:data,redirect:'error',cache:'no-store'})
+   const response=await fetch('/sheet',{method:'POST',headers:{'x-takechain':'1',...protection.headers(),'api-key':apiKey},body:data,redirect:'error',cache:'no-store'})
    if(!response.ok)throw Error()
    blob=await response.blob()
   }
@@ -535,6 +555,7 @@ async function generateSheet({photos,...profile}){
   throw Error('Could not open a new sheet. Check your Sogni key, plan and History before retrying.')
  }finally{
   makingSheet=false
+  protection.controls()
   if(mobile)Takechain.background?.(false,'')
  }
 }
@@ -569,7 +590,7 @@ function prepareCast(raw,continuity,files){
   for(const p of implicit)attached.push({...p})
   cast()
  }
- if(selected.length&&!sequence()&&!isEdit($('pick').value))throw Error('Use Reference to video or Qwen Image Edit for a persona, or detach the character and remove its mentions.')
+ if(selected.length&&!sequence()&&!referenceImageModel($('pick').value))throw Error('Use Reference to video or Reference to image for a persona, or detach the character and remove its mentions.')
  const personas=[],lines=[]
  let im=ids.image,au=ids.audio
  for(const p of selected){
@@ -688,6 +709,7 @@ function catalogLoaded(list){
  const old=picked()
  catalog=list.filter(m=>m.id&&m.name&&m.mediaType)
  if(old&&!catalog.some(m=>m.id===old.id))catalog.push(old)
+ protection.load(catalog)
  for(const m of catalog){
  if(m.mediaType==='text'&&![...$('llm').options].some(o=>o.value===m.id))$('llm').add(new Option(m.name,m.id))
  if(longModel(m.id)&&![...$('model').options].some(o=>o.value===m.id))$('model').add(new Option(m.name,m.id))
@@ -707,32 +729,44 @@ $('refresh').onclick=async()=>{
 function selectTool(){
  const t=templates.find(x=>x.id===$('tool').value)
  const name=$('tool').value
- $('explain').textContent=t?[t.description,JSON.stringify(t.inputs)].join(' '):'Edit the tool arguments or paste a multi-step request.'
- $('plan').value=JSON.stringify(t?{workflowId:t.id,inputs:{}}:{input:{title:'Takechain',steps:[{id:'step1',toolName:name,arguments:{prompt:$('brief').value}}]}},null,2)
+ $('explain').textContent=t?t.description||'Fill in the template inputs.':'Use Workflow steps and inputs for advanced settings.'
+ $('plan').value=JSON.stringify(t?{workflowId:t.id,inputs:{}}:{input:{title:'Takechain',steps:[{id:'step1',toolName:name,arguments:startingArgs(name,$('brief').value,catalogUI.cloudDefault(name))}]}},null,2)
  cloudFields();visual.sync();headline()
 }
 $('tool').onchange=selectTool
 $('templates').onclick=()=>lock(async()=>{
- let offset=0;const found=[]
+ const apiKey=key();let offset=0;const found=[]
  do{
- const r=await fetch(api+'creative-agent/workflows/templates?limit=100&offset='+offset,{headers:{'api-key':key()}})
+ const r=await fetch(api+'creative-agent/workflows/templates?visibility=own&limit=100&offset='+offset,{headers:{'api-key':apiKey},cache:'no-store'})
  const x=await r.json(),d=x.data||x
  if(!r.ok||!Array.isArray(d.templates))throw Error('Could not load templates')
  found.push(...d.templates);if(!Number.isInteger(d.next)||d.next<=offset)break
  offset=d.next
  }while(true)
+ if(apiKey!==account.value())throw Error('Account changed. Reload your templates.')
+ const selected=$('tool').value
  templates=found
  $('tool').replaceChildren(...templates.map(t=>new Option(t.name,t.id)),...tools.map(n=>new Option(n,n)))
- $('catalogStatus').textContent=templates.length+' templates loaded';loadBrowser();selectTool();flash(templates.length+' templates loaded in Workflow')
+ $('tool').value=selected
+ $('catalogStatus').textContent=templates.length+' templates loaded'
+ loadBrowser()
+ if(!$('tool').value){$('tool').selectedIndex=0;selectTool()}
+ else headline()
+ flash(templates.length?templates.length+' templates loaded in Workflow':'No saved templates on this account.')
 })
 $('mode').onchange=()=>{
  const m=$('mode').value
+ if(m!=='workflow'&&$('dimensions').parentElement!==$('browser'))$('timing').before($('dimensions'))
  $('browser').hidden=m!=='single';$('cloud').hidden=m!=='workflow'
  showPromptFields()
  $('h3').hidden=m!=='sequence'
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
  $('refHint').textContent=textVideo()?'Adding a reference switches to H3 Reference.':control()?'Add your MP4 with Videos. Select one image at most. Separate audio and keyframes are unavailable.':m==='sequence'?'Use one long MP4 for a timeline up to 10 minutes, or up to 3 clips totaling 15s. Up to 9 images, 3 audio clips and 12 files total.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
+ if(imageMode()){
+  const spec=currentImageSpec()
+  $('refHint').textContent=spec?('Up to '+spec.max+' photo'+(spec.max===1?'':'s')+(spec.field==='contextImages'?' including persona photos':'')+'. '+spec.hint):'For photo references, choose Reference to image. Advanced inputs can also use exact file tags.'
+ }
  if(m==='single'&&isSequence($('pick').value))$('refHint').textContent='Single H3 render from History. Review frame count and tagged inputs in Advanced model options. Uploaded media fills empty input types.'
  $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
@@ -780,9 +814,10 @@ function gallery(j){
  $('output').prepend(row)
 }
 async function server(action,body,k){
- const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...(k?{'api-key':k}:{}),...(action==='run-selected'?{'Content-Type':'application/json'}:{})},body})
+ const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(action==='run-selected'?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()
  if(!r.ok)throw Error(d.error)
+ protection.status(d)
  const prior=new Map(jobs.map(j=>[j.uid,j.completed]))
  const advanced=d.jobs.some(j=>prior.has(j.uid)&&j.completed>prior.get(j.uid))
  jobs.splice(0,jobs.length,...d.jobs)
@@ -790,6 +825,22 @@ async function server(action,body,k){
  if(advanced)account.generation(account.value())
  serverBusy=d.running;status(d.message);draw()
  return d
+}
+async function collectWorkflow(j,action){
+ protection.check(j)
+ const apiKey=key(),api=workflowClient(apiKey)
+ if(makingSheet||previewing||running||serverBusy)throw Error('Finish the current operation first.')
+ if(action==='confirm'){
+  if(!confirm('Approve '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units for job '+j.id+'? Paid usage may apply.'))return
+  await api.confirm(j.remote,j.approval)
+ }else if(action==='resume'){
+  if(!confirm('Resume this Sogni workflow? Its remaining steps may incur charges.'))return
+  await api.resume(j.remote)
+ }
+ if(account.value()!==apiKey)throw Error('Account changed. Return to the original account to refresh this workflow.')
+ // The worker polls the same remote ID. Never re-submit or start neighbors.
+ if(action!=='refresh'){j.approval=null;j.waitingReason=null;if(mobile)await store()}
+ await batch(true,j)
 }
 function draw(){
  $('queue').replaceChildren()
@@ -800,15 +851,15 @@ function draw(){
  row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
  const info=node('details');info.append(node('summary',j.model))
  if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
- if(j.approval){
- row.append(node('p','Sogni estimate · '+JSON.stringify(j.approval)))
- if(!busy&&!serverBusy)row.append(button('Review and approve',()=>lock(async()=>{
- if(!confirm('Approve '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units for job '+j.id+'? Paid usage may apply.'))return
- const r=await fetch(api+'creative-agent/workflows/'+encodeURIComponent(j.remote)+'/confirm-cost',{method:'POST',headers:{'Content-Type':'application/json','api-key':key()},body:JSON.stringify({decision:'confirm',acceptedCostPreview:j.approval})})
- if(!r.ok)throw Error('Approval failed. Resume to refresh the estimate.')
- j.approval=null;if(mobile)await store()
- status('Approved. Resume the batch to collect results.')
- })))
+ if(j.mode==='workflow'&&j.remote&&j.state!=='Done'){
+  if(j.approval)row.append(node('p','Sogni estimate · '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units'))
+  else if(j.waitingReason)row.append(node('p',j.waitingReason.replaceAll('_',' ')))
+  if(!busy&&!serverBusy&&!protection.enabled()){
+   const action=(label,op)=>row.append(button(label,()=>lock(()=>collectWorkflow(j,op))))
+   if(j.approval)action('Review and approve','confirm')
+   else if(j.waitingReason&&!j.waitingReason.startsWith('cost_'))action('Resume workflow','resume')
+   action('Refresh workflow','refresh')
+  }
  }
  if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
@@ -830,7 +881,8 @@ function draw(){
  $('queue').append(row);gallery(j)
  }
  $('run').textContent=serverBusy?'Running in Docker':!waiting.length?'Run current draft':waiting.some(j=>j.completed||j.state!=='Waiting')?'Resume batch':'Run batch'
- $('generateNow').disabled=$('run').disabled=$('add').disabled=busy||serverBusy
+ $('generateNow').disabled=$('run').disabled=$('add').disabled=!initialized||busy||serverBusy
+ protection.controls()
  showDirectProgress()
  $('pause').hidden=mobile?!running:!serverBusy
  $('meter').max=jobs.reduce((n,j)=>n+j.shots.length,0)||1
@@ -846,6 +898,11 @@ function draftSeeds(){
  if(values.length>count()||values.some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0)))throw Error('Use one whole seed per shot, separated by commas. Leave a slot blank for a fresh seed.')
  return values
 }
+function validateSize(params){
+ if(!params||params.sizePreset||params.width==null&&params.height==null)return
+ if(![params.width,params.height].every(v=>Number.isSafeInteger(v)&&v>0))
+  throw Error('Choose a resolution or enter positive whole numbers for both width and height.')
+}
 async function enqueue(direct=false){
  const uids=[]
  const action=direct?'Run now · ':'Queue '
@@ -856,6 +913,7 @@ async function enqueue(direct=false){
  let params={},model,media='video',singlePrompt
  let refs=referenceDraft().map(({tag,file,seconds,kind,role,timeline,start})=>({tag,file,name:file.name,seconds,kind,role,...(timeline?{timeline,start}:{})}))
  const {shots,identity,personas,personaText}=mode==='workflow'?{shots:[''],identity:'',personas:[],personaText:''}:prepareCast(texts(),sequence()?$('identity').value.trim():'',refs)
+ protection.check({mode,model:picked()?.id,media:picked()?.mediaType})
  if(mode==='sequence'){
  model=$('model').value
  if(picked()?.tags?.includes('premium')&&!confirm(action+(shots.length*n)+' H3 renders with subscription billing? These use plan capacity.'))return false
@@ -869,6 +927,7 @@ async function enqueue(direct=false){
  if(!m)throw Error('Choose a model')
  media=m.mediaType;model=m.id;params=JSON.parse($('options').value)
  if(!params||typeof params!=='object'||Array.isArray(params))throw Error('Enter a JSON object')
+ protection.check({mode,model,media,params})
  if(coverage(m)==='premium'&&!confirm('Paid model · '+m.name+' × '+n+'. Running this job can spend Premium Spark at Sogni rates. '+(direct?'Generate now?':'Add this paid job to the queue?')))return false
  if(isSequence(model)){
   // An imported H3 job is one SDK request. Preserve its full prompt, frame
@@ -885,28 +944,27 @@ async function enqueue(direct=false){
   if(!isControl(model)&&!params.referenceImage&&!params.contextImages?.length&&!params.referenceVideo)
    throw Error('Reattach the original photos or video for this H3 render.')
  }
- if(isEdit(model)){
- const pictures=refs.filter(r=>r.kind==='image')
- if(pictures.length>3)throw Error('Qwen Image Edit supports up to three photos. Tap a character portrait to select fewer views.')
- if(pictures.length&&(!params.contextImages||personas.length))params.contextImages=pictures.map(r=>r.tag)
- if(personas.length){
- const names=new Map(personas.map(p=>['@'+p.handle,p.name+' (reference '+pictures.flatMap((a,i)=>a.persona==='@'+p.handle?[i+1]:[]).join(', ')+')']))
- singlePrompt=[shots[0],personaText].join('\n').replace(/@[\w-]+/g,t=>names.get(t)||t)
- }
+ if(media==='image'){
+  validateSize(params)
+  if($('workflow').value==='Reference to image'&&!refs.some(a=>a.kind==='image'))throw Error('Add a reference photo or choose Text to image.')
+  const bound=bindImageReferences(model,params,refs,shots[0],personaText,personas)
+  params=bound.params;singlePrompt=bound.prompt
  }
  verify(JSON.stringify(params),refs)
  refs=refs.filter(a=>JSON.stringify(params).includes('"'+a.tag+'"'))
  }else{
  params=JSON.parse($('plan').value)
- if(!params.input?.steps?.length&&!params.workflowId)throw Error('Select a workflow or enter steps.')
+ validateCloud(params,templates.find(t=>t.id===params?.workflowId))
+ if(params.input?.steps?.length===1&&params.input.steps[0].toolName==='generate_image')validateSize(params.input.steps[0].arguments)
  shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact';refs=[]
  if(!confirm(action+'this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  for(let i=0;i<n;i++){
- const j={mode,model,media,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={mode,model,media,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ protection.check(j)
  uids.push(j.uid)
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
@@ -944,12 +1002,18 @@ function showDirectProgress(){
 $('add').onclick=()=>lock(()=>enqueue())
 $('generateNow').onclick=()=>lock(()=>batch(true))
 $('pause').onclick=()=>{if(mobile)paused=true;else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
-async function batch(direct=false){
+async function batch(direct=false,collect=null){
  if(makingSheet||previewing)return flash('Finish the current preview first.')
  if(running||serverBusy)return
  const apiKey=key()
+ if(collect)protection.check(collect)
+ else if(direct||!jobs.some(j=>j.state!=='Done'))protection.check({mode:$('mode').value,model:picked()?.id,media:picked()?.mediaType})
+ else for(const j of jobs)if(j.state!=='Done')protection.check(j)
+ await protection.verify(apiKey)
+ let verifiedAt=Date.now()
  directIds=null;note('')
- if(direct){
+ if(collect)directIds=new Set([collect.uid])
+ else if(direct){
   const uids=await enqueue(true)
   if(!uids)return
   directIds=new Set(uids)
@@ -959,6 +1023,7 @@ async function batch(direct=false){
   if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
  }
  const work=direct?jobs.filter(j=>directIds.has(j.uid)):jobs
+ for(const j of work)if(j.state!=='Done')protection.check(j)
  if(direct&&work.length!==directIds.size)throw Error('The queue changed. Review it before running.')
  await profileReady
  if(apiKey!==account.value())throw Error('Account changed. Review the queue before running.')
@@ -973,12 +1038,14 @@ async function batch(direct=false){
  let client,current
  try{
  paused=false;running=true;draw()
- client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
+ if(work.some(j=>j.state!=='Done'&&j.mode!=='workflow'))client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
  for(const j of work){
  if(j.state==='Done')continue
  if(paused)break
  current=j
  while(j.completed<j.shots.length&&!paused){
+ protection.check(j)
+ if(protection.enabled()&&Date.now()-verifiedAt>=60000){await protection.verify(apiKey);verifiedAt=Date.now()}
  const i=j.completed
  j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
@@ -1009,19 +1076,21 @@ async function init(){
  $('generateNow').disabled=$('add').disabled=$('run').disabled=true
  await account.ready
  await profileReady
+ if(!mobile)await server('status')
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
  pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]))
  if(mobile){await restore();pendingLearning();navigator.storage?.persist?.().catch(()=>{})}
  else{
- await server('status')
  const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
  setTimeout(poll,1700)
  }
+ initialized=true
  draw()
 }
 const icons={
+ shield:'M12 2 3.5 5v6c0 5.3 3.8 9 8.5 11 4.7-2 8.5-5.7 8.5-11V5L12 2zM8 12l3 3 5-6',
  play:'M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20z',
  bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4zM9 9h6M12 6v6',
  collection:'M4 5v14M8 5v14M12 5v14M16 6l4 12',
@@ -1087,41 +1156,72 @@ function modelFields(){
  $('dimensions').hidden=type!=='image';$('timing').hidden=!['audio','video'].includes(type)
  let v;try{v=JSON.parse($('options').value)}catch{return}
  for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).value=v?.[k]??''
+ if(type==='image')syncImageSize()
 }
-const cloudOptions={generate_image:['krea-2-turbo','z-turbo','ming-image-design','flux-3-klein','qwen-2512','gpt-image-2','seedream-5-5'],generate_video:['ltx25','ltx23','wan22','minimax-h3-t2v','minimax-h3-fasth3-t2v-turbo','minimax-h3-r2v-turbo','seedance2','seedance2-5','happywan','wan3.0-video']}
-// Hosted templates may expose only JSON inputs. Keep model selection in
-// setup and show the final prompt card only when there is a writable target.
+// A model selector and an editable prompt are independent. Some cloud
+// tools accept only a source, others only text, and templates own their fields.
+function syncHostedSize(plan){
+ const steps=plan?.input?.steps
+ const sizing=steps?.length===1&&steps[0]?.toolName==='generate_image'&&steps[0]?.arguments
+ if(!sizing){
+  if($('dimensions').parentElement!==$('browser'))$('timing').before($('dimensions'))
+  return
+ }
+ $('cloudInputs').before($('dimensions'))
+ $('dimensions').hidden=false
+ for(const name of ['width','height'])$(name).value=sizing[name]??''
+ syncImageSize()
+}
+function writeHostedSize(changes,quick=true){
+ try{
+  const plan=JSON.parse($('plan').value),args=plan.input.steps[0].arguments
+  Object.assign(args,changes)
+  delete args.sizePreset
+  $('plan').value=JSON.stringify(plan,null,2)
+  if(quick)syncHostedSize(plan)
+ }catch{flash('Correct the workflow JSON first.')}
+}
+let hostedText=false
 function showPromptFields(){
  const hosted=$('mode').value==='workflow'
- $('hostedPrompt').hidden=!hosted||$('cloudFields').hidden
- $('director').hidden=hosted&&$('cloudFields').hidden
+ $('hostedPrompt').hidden=!hosted||!hostedText
+ $('director').hidden=hosted&&!hostedText
  $('promptTitle').textContent=hosted?'Instructions':'Prompt'
 }
 function cloudFields(){
  let p;try{p=JSON.parse($('plan').value)}catch{return}
+ if(!p||typeof p!=='object')return
  const {step,args,key}=workflowTarget(p)
- $('cloudFields').hidden=!args
+ const name=step?.toolName,template=templates.find(t=>t.id===p.workflowId)
+ const options=cloudOptions[name]||[]
+ const m=args?.[cloudModelKey(name)]||args?.model||''
+ hostedText=!!args&&!template&&typeof args[key]==='string'
+ $('cloudFields').hidden=!args||(!options.length&&!m)
  showPromptFields()
- const options=cloudOptions[step?.toolName]||[]
- const m=args?.model||''
  $('cloudModel').replaceChildren(new Option('Workflow default',''),...[...new Set([...options,...(m?[m]:[])])].map(x=>new Option(x,x)))
  $('cloudModel').value=m
  showCloudCost()
  $('cloudModel').disabled=!options.length&&!m
- $('brief').value=args?.[key]||''
- $('advancedPlan').open=!options.length||!!p.workflowId||p.input?.steps?.length>1
+ $('brief').value=hostedText?args[key]:''
+ syncHostedSize(p)
+ cloudInputs(p,template)
+ $('advancedPlan').open=!!(p.input?.steps?.length>1||!template&&(!step||!options.length&&!$('cloudInputs').childElementCount))
 }
 function showCloudCost(){
+ catalogUI.cloudStatus($('tool').value)
  const id=$('cloudModel').value
  $('cloudCost').textContent=id?'Selected model · '+badgeText(hostedCoverage(id),'')+'. Other steps may cost extra.':'Check the workflow estimate before approving charges.'
 }
-function editPlan(){
+function editPlan(event){
  showCloudCost()
  try{
- const p=JSON.parse($('plan').value),{args:a,key}=workflowTarget(p)
- if($('cloudModel').value)a.model=$('cloudModel').value;else delete a.model
- a[key]=$('brief').value
- $('plan').value=JSON.stringify(p,null,2)
+  const p=JSON.parse($('plan').value),{step,args:a,key}=workflowTarget(p)
+  if(event?.target===$('cloudModel')){
+   selectCloudModel(p,step,$('cloudModel').value)
+   syncHostedSize(p)
+   cloudInputs(p)
+  }else if(hostedText)a[key]=$('brief').value
+  $('plan').value=JSON.stringify(p,null,2)
  }catch{flash('Correct the workflow JSON first.')}
 }
 // Saved prompts carry editable text, not the rendered SDK request or references.
@@ -1225,6 +1325,8 @@ async function testCapture({notes,signal}){
  signal.throwIfAborted()
  previewing=true
  try{
+  protection.controls()
+  await protection.preview(apiKey)
   let preview
   if(mobile){
    Takechain.background?.(true,'Testing your style')
@@ -1232,7 +1334,7 @@ async function testCapture({notes,signal}){
    if(!res.ok)throw Error()
    preview=await createStyleTest(SogniClient,apiKey,notes,await res.blob(),current)
   }else{
-   const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain':'1','api-key':apiKey,'Content-Type':'application/json'},
+   const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain':'1',...protection.headers(),'api-key':apiKey,'Content-Type':'application/json'},
     body:JSON.stringify({notes}),redirect:'error',cache:'no-store',signal})
    if(!res.ok)throw Error()
    preview=await res.blob()
@@ -1244,6 +1346,7 @@ async function testCapture({notes,signal}){
   throw Error('Style test unavailable. Check your plan and Sogni History before retrying.')
  }finally{
   previewing=false
+  protection.controls()
   account.generation(apiKey)
   if(mobile)Takechain.background?.(false,'')
  }
@@ -1400,7 +1503,12 @@ function pendingLearning(jobsToRun=[]){
 function installUI(){
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
- catalogUI=modelBrowser({flash,hasCast:()=>attached.length>0,hasReferences:()=>!!(assets.length||attached.length),choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
+ catalogUI=modelBrowser({flash,imageCount:()=>assets.filter(a=>a.kind==='image').length+
+  attached.reduce((n,p)=>n+personaImages(p).filter((_,i)=>!p.skip?.includes(i)).length,0),hasCast:()=>attached.length>0,hasReferences:()=>!!(assets.length||attached.length),choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
+ setupWorkflowIcons()
+ setupImageSize(flash,writeHostedSize)
+ protection=spendingProtection({mobile,catalogUI,redraw:draw,account:()=>account,flash,locked:()=>busy||serverBusy||makingSheet||previewing||running})
+ $('protectedMode').onclick=()=>{tab('settings');$('spendingPanel').scrollIntoView({block:'center'})}
  $('browseModel').onclick=()=>tab('models')
  $('viewIncluded').onclick=()=>{
   $('includedOnly').checked=true
@@ -1434,6 +1542,7 @@ function installUI(){
    releaseHistoryUrls()
   }
  },{onPlan:catalogUI.updatePlan,stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
+ cloudInputs=setupCloudInputs({key,lock,flash,protection,account})
  backup=setupBackup({account,tab,flash})
  learning=setupLearning({scope:()=>profile,flash})
  links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
@@ -1451,7 +1560,8 @@ function installUI(){
  $('model').onchange=()=>$('mode').onchange();$('length').addEventListener('change',headline)
  $('options').oninput=modelFields
  for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).oninput=()=>{
- try{const obj=JSON.parse($('options').value);if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
+ if($('mode').value==='workflow'&&id!=='seconds')return writeHostedSize({[k]:$(id).value?+$(id).value:undefined},false)
+ try{const obj=JSON.parse($('options').value);if(id!=='seconds')delete obj.sizePreset;if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
  }
  $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
  $('sync').onclick=()=>account.value()?syncHistory():openKey()
@@ -1693,6 +1803,7 @@ async function reuse(j,trigger){
  previous=null;$('undo').disabled=true;active=fields[1]
  if(m==='sequence'){$('kind').value='video';$('model').value=item.model}
  if(m==='single'){
+ catalogUI.restoreFlow(model,item.workflowName)
  $('find').value='';$('kind').value=model.mediaType;populate();$('pick').value=model.id;describe()
  const params={...item.params}
  if(Number.isSafeInteger(item.seeds?.[0]))params.seed=item.seeds[0]

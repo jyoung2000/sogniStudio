@@ -1,8 +1,10 @@
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
 const {SogniClient}=require('@sogni-ai/sogni-client')
+const {assertIncluded,assertActive}=require('./plan-guard.mjs')
+const models=require('./web/models.json')
 const {render,extension,sequencePlan,sourceWindow}=require('./engine.mjs')
 const {prepareShot,needsSilence,finishMovie}=require('./web/stitch.js')
-const {createArchive,mimeTypes}=require('./archive.cjs')
+const {createArchive,mimeTypes,storage}=require('./archive.cjs')
 const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=process.env.FFMPEG||'/ffmpeg'
 fs.mkdirSync(dir+'/gallery',{recursive:true})
 const archive=createArchive({dir})
@@ -11,9 +13,69 @@ const syncHub=createSyncHub({dir})
 let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
 function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)}
 function persist(){write(db,JSON.stringify(jobs))}
-for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){j.state='Interrupted';message='Check Sogni before resuming interrupted work.'}
+for(const j of jobs)if(!['Done','Waiting'].includes(j.state)){
+ if(j.mode==='workflow'&&j.remote&&j.state==='Stopped')continue
+ j.state='Interrupted';message='Check Sogni before resuming interrupted work.'
+}
 function locationOf(j){return dir+'/'+j.uid}
-function status(){return {running,message,jobs:jobs.map(j=>({...j,params:j.params}))}}
+// One policy protects every tab and queued job sharing the Docker volume.
+// A malformed preference must never silently permit spending.
+const policyFile=dir+'/unlimited-only.json'
+let unlimitedOnly=fs.existsSync(policyFile)&&fs.readFileSync(policyFile,'utf8').trim()!=='false'
+let interactive=0
+async function readJSON(req,limit){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw Error('Expected JSON.')
+ const chunks=[]
+ let length=0
+ for await(const chunk of req){
+  length+=chunk.length
+  if(length>limit)throw Error('Request is too large.')
+  chunks.push(chunk)
+ }
+ try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Invalid JSON.')}
+}
+async function setPolicy(req){
+ const data=await readJSON(req,256)
+ if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw Error('Choose whether to use Unlimited only.')
+ if(running||interactive)throw Error('Wait for the current requests to finish before changing Unlimited only.')
+ write(policyFile,JSON.stringify(data.enabled))
+ unlimitedOnly=data.enabled
+}
+async function verifySubscription(apiKey){
+ if(!apiKey)throw Error('Enter your Sogni key to verify Unlimited access.')
+ let sub
+ try{
+  const r=await fetch('https://api.sogni.ai/v1/subscriptions/status',{
+   headers:{Authorization:'Bearer '+apiKey},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)
+  })
+  if(!r.ok)throw Error()
+  const data=await r.json()
+  if(data.status!=='success'||data.error||!data.data?.subscription)throw Error()
+  sub=data.data.subscription
+ }catch{throw Error('Could not verify Unlimited access. Check your key and connection.')}
+ assertActive(sub)
+}
+async function preview(req,res,p,k){
+ interactive++
+ try{
+  if(unlimitedOnly){
+   // Both preview handlers use the same fixed Qwen edit and subscription-only billing.
+   assertIncluded({mode:'single',model:'qwen_image_edit_2511_fp8',media:'image',params:{}},models)
+   await verifySubscription(k)
+  }
+  if(p==='/sheet')return await require('./sheet-server.cjs').serveSheet(req,res,k,SogniClient)
+  return await require('./style-test-server.cjs').serveStyleTest(req,res,k,SogniClient)
+ }finally{interactive--}
+}
+async function protectedChat(req,k){
+ const body=await readJSON(req,64*1024**2)
+ if(body?.billing_mode!=='subscription'||body.sogni_tools!==false||body.sogni_tool_execution||body.tools||body.billingMode)
+  throw Error('Unlimited only requires subscription billing without external tools.')
+ assertIncluded({mode:'single',model:body.model,media:'text',params:body},models)
+ await verifySubscription(k)
+ return JSON.stringify(body)
+}
+function status(){return {unlimitedOnly,running,message,jobs:jobs.map(j=>({...j,params:j.params}))}}
 // Keep the original input files in place for History. The gallery contains
 // exported results only. Never copy a large source timeline on completion.
 function finishFiles(j){
@@ -75,16 +137,7 @@ async function stitch(root,plan){
 // Generate now is a separate action so an older worker rejects it instead
 // of interpreting a selection as authorization to render the entire queue.
 async function runSelected(req,apiKey){
- if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw Error('Send the job selection as JSON.')
- const chunks=[]
- let length=0
- for await(const chunk of req){
-  length+=chunk.length
-  if(length>8192)throw Error('Job selection is too large.')
-  chunks.push(chunk)
- }
- let data
- try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Invalid job selection.')}
+ const data=await readJSON(req,8192)
  const uids=data?.uids
  if(!Array.isArray(uids)||Object.keys(data).length!==1||!uids.length||uids.length>100||
     uids.some(id=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))||new Set(uids).size!==uids.length)
@@ -94,15 +147,34 @@ async function runSelected(req,apiKey){
  if(running)throw Error('Batch is running')
  const byId=new Map(jobs.map(j=>[j.uid,j]))
  const selected=uids.map(uid=>byId.get(uid))
- if(selected.some(j=>j?.state!=='Waiting'||j.completed!==0))
+ const canCollect=j=>j?.mode==='workflow'&&j.remote&&['Stopped','Interrupted'].includes(j.state)
+ if(selected.some(j=>(j?.state!=='Waiting'&&!canCollect(j))||j.completed!==0))
   throw Error('Selected jobs are no longer waiting. Review the queue before running.')
- processQueue(apiKey,selected)
+ await startQueue(apiKey,selected)
 }
-async function processQueue(apiKey,queue=jobs){
+async function startQueue(apiKey,queue=jobs){
+ // Preflight the complete requested set before a single item reaches Sogni.
+ // Claim the worker before awaiting the membership check.
+ if(unlimitedOnly)for(const j of queue)if(j.state!=='Done')assertIncluded(j,models)
  running=true;paused=false;message='Connecting'
+ if(unlimitedOnly){
+  try{await verifySubscription(apiKey)}
+  catch(e){running=false;message=e.message;throw e}
+ }
+ void processQueue(apiKey,queue)
+}
+// Use the archive's public-address validation on every signed download and
+// redirect. A workflow artifact URL must never receive the account key.
+async function downloadWorkflow(url){
+ const stream=await storage(url,AbortSignal.timeout(10*60*1000))
+ return new Response(stream,{headers:{'content-type':stream.headers['content-type']||'application/octet-stream'}})
+}
+async function processQueue(apiKey,queue){
+ let verifiedAt=Date.now()
  let current,client
  try{
- client=await SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'})
+ if(queue.some(j=>j.state!=='Done'&&j.mode!=='workflow'))
+  client=await SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'})
  for(const j of queue){
  if(j.state==='Done')continue
  if(paused)break
@@ -111,15 +183,25 @@ async function processQueue(apiKey,queue=jobs){
  const plan=j.mode==='sequence'?sequencePlan(j):null
  const refs=j.refs.map((a,k)=>({...a,file:a.timeline?root+'/asset'+k:fs.readFileSync(root+'/asset'+k)}))
  while(j.completed<j.shots.length&&!paused){
+ if(unlimitedOnly){
+  assertIncluded(j,models)
+  // Subscription-only SDK billing still applies on every shot. Recheck the
+  // entitlement during long batches without polling on each short render.
+  if(Date.now()-verifiedAt>=60000){
+   await verifySubscription(apiKey)
+   verifiedAt=Date.now()
+   if(paused)break
+  }
+ }
  const i=j.completed
  message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';persist()
  const work={...j,refs}
- const sync=()=>{j.approval=work.approval;j.remote=work.remote;j.projectId=work.projectId;persist()}
+ const sync=()=>{j.approval=work.approval;j.waitingReason=work.waitingReason;j.remote=work.remote;j.projectId=work.projectId;persist()}
  const blob=await render(work,i,client,async()=>{
  fs.rmSync(root+'/guide.jpg',{force:true})
  await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]-1/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
  return fs.readFileSync(root+'/guide.jpg')
- },sync,apiKey,cutVideo)
+ },sync,apiKey,cutVideo,downloadWorkflow)
  const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
  write(root+'/'+i+'.'+ext,Buffer.from(await blob.arrayBuffer()))
  if(work.projectId)(j.projectIds??=[]).push(work.projectId)
@@ -150,6 +232,8 @@ async function upload(req){
  const form=await new Request('http://localhost',{method:'POST',headers:{'content-type':req.headers['content-type']},body:req,duplex:'half'}).formData()
  const j=JSON.parse(form.get('job'))
  if(typeof j.uid!=='string'||!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!Array.isArray(j.shots)||!j.shots.length||!Array.isArray(j.refs))throw Error('Invalid job')
+ if(unlimitedOnly)assertIncluded(j,models)
+ if(j.mode==='workflow'&&j.shots.length!==1)throw Error('A cloud workflow must be one queued run.')
  if(j.mode==='sequence')sourceWindow(j,0)
  if(j.refs.some(a=>a.timeline&&(a.kind!=='video'||j.mode!=='sequence')))throw Error('Invalid source timeline.')
  if(jobs.some(x=>x.uid===j.uid))return
@@ -168,6 +252,7 @@ async function upload(req){
    }
   }
   if(running)throw Error('Queue is running')
+  if(unlimitedOnly)assertIncluded(j,models)
  }catch(e){fs.rmSync(root,{recursive:true,force:true});throw e}
  jobs.push({...j,id:Math.max(0,...jobs.map(x=>x.id))+1,completed:0,state:'Waiting',output:null,remote:null,projectId:null,projectIds:[]})
  persist();message='Queue saved'
@@ -211,8 +296,9 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
  if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
- if(p==='/style-test'&&req.method==='POST')return await require('./style-test-server.cjs').serveStyleTest(req,res,k,SogniClient)
- if(p==='/sheet'&&req.method==='POST')return await require('./sheet-server.cjs').serveSheet(req,res,k,SogniClient)
+ if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
+  throw Error('Unlimited-only settings changed. Refresh and try again.')
+ if((p==='/style-test'||p==='/sheet')&&req.method==='POST')return await preview(req,res,p,k)
  const output=req.method==='GET'&&p.match(/^\/archive-result\/([0-9a-f]{64})$/)
  if(output){
   const name=archive.result(output[1])
@@ -234,20 +320,48 @@ http.createServer(async(req,res)=>{
    return res.end(JSON.stringify({error:e.status===409?e.message:!k&&action!=='disable'?'Enter a Sogni API key.':'Backup unavailable. Check the Docker volume.'}))
   }
  }
- const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
+ const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|(?:image|media)\/(?:down|up)loadUrl|creative-agent\/workflows(?:\/(?:templates\/)?[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
- if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.17'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const workflowAction=req.method==='POST'&&/^\/sogni\/v1\/creative-agent\/workflows\/[a-zA-Z0-9_-]+\/(confirm-cost|resume)$/.test(p)
+ if(accountRead||history||workflowAction||/^\/sogni\/v1\/(chat\/completions|models|model-catalog)(\?.*)?$/.test(p)){
+ const post=req.method==='POST'
+ if(post)interactive++
+ try{
+ let body=post?req:undefined
+ if(unlimitedOnly&&(req.method!=='GET'||/\/(?:confirm-cost|completions)(?:\?|$)/.test(p))){
+  if(!post||p!=='/sogni/v1/chat/completions')throw Error('Unlimited only blocks hosted cost approvals and other paid tools.')
+  body=await protectedChat(req,k)
+ }
+ const extra={}
+ if(workflowAction){
+  const token=req.headers['idempotency-key']
+  if(token){
+   if(!/^[A-Za-z0-9._:-]{1,128}$/.test(token))throw Error('Invalid workflow request key.')
+   extra['Idempotency-Key']=token
+  }
+  if(p.endsWith('/resume')){
+   const options=await readJSON(req,1024)
+   if(options?.billing_mode!=='subscription'||options.token_type!=='spark'||Object.keys(options).length!==2)
+    throw Error('Resume requires subscription billing.')
+   body=JSON.stringify(options)
+  }
+ }
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.18'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
+ }finally{if(post)interactive--}
  }
  if(p==='/status'&&req.method==='GET'){}
  else if(req.method!=='POST')throw Error('Invalid action')
+ else if(p==='/unlimited-only')await setPolicy(req)
  else if(p==='/pause')paused=true
  else if(running)throw Error('Batch is running')
  else if(/^\/source\/[a-f0-9-]{36}$/.test(p))return await stageVideo(req,res,p.slice(8))
  else if(p==='/add')await upload(req)
- else if(p==='/run-selected'&&k)await runSelected(req,k)
- else if(p==='/run'&&k){processQueue(k)}
+ else if(p==='/run-selected'&&k){
+  interactive++
+  try{await runSelected(req,k)}finally{interactive--}
+ }
+ else if(p==='/run'&&k)await startQueue(k)
  else if(p.startsWith('/remove/')){
  const j=jobs.find(x=>x.uid===p.slice(8));if(!j)throw Error('Job not found')
  jobs=jobs.filter(x=>x!==j);persist();fs.rmSync(locationOf(j),{recursive:true,force:true})

@@ -65,7 +65,7 @@ function storageRequest(url, signal) {
     https.get(url, {agent:false, lookup:publicLookup, signal}, resolve).once('error', reject)
   })
 }
-async function storage(url, signal, request) {
+async function storage(url, signal, request = storageRequest) {
   let target = new URL(url)
   for (let hop=0; hop<=3; hop++) {
     signal.throwIfAborted()
@@ -124,7 +124,7 @@ async function download(url, target, expected, cancel, request) {
 async function readAPI(endpoint, key, signal) {
   const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.17'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.18'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -474,4 +474,4 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
   return {action, status, exportLocal, result}
 }
 
-module.exports={createArchive, publicIP, mimeTypes}
+module.exports={createArchive, publicIP, mimeTypes, storage}

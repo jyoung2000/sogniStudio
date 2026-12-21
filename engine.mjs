@@ -137,7 +137,7 @@ async function hasSoundtrack(file){
 }
 // Keep visual direction out of editable shots and workflow plans. It is applied only when building a request, including on resume.
 const visualTools=new Set(['generate_image','generate_video','edit_image','animate_photo',
- 'apply_style','video_to_video','extend_video','replace_video_segment'])
+ 'apply_style','video_to_video','sound_to_video','extend_video','replace_video_segment'])
 export const visualStep=step=>visualTools.has(step?.toolName)
 function styled(text,job){
  const direction=job.visualStyle?.direction
@@ -145,12 +145,110 @@ function styled(text,job){
 }
 function workflowInput(j){
  const input=j.params.input
- if(!j.visualStyle||!Array.isArray(input?.steps))return input
- return {...input,steps:input.steps.map(step=>{
-  const args=step.arguments
-  if(!visualStep(step)||typeof args?.prompt!=='string'||!args.prompt.trim())return step
-  return {...step,arguments:{...args,prompt:styled(args.prompt,j)}}
+ if(!input)return
+ if(!Array.isArray(input.steps)||!input.steps.length||input.steps.length>12)throw Error('Use 1–12 steps in a cloud workflow.')
+ // A restored snapshot can include status, result and billing fields. Only
+ // the plan belongs in the start request. Repair legacy video drafts too.
+ const ids=new Set(input.steps.map(step=>step?.id).filter(Boolean))
+ let serial=0
+ return {title:input.title,steps:input.steps.map(step=>{
+  if(!step?.toolName||!step.arguments||typeof step.arguments!=='object'||Array.isArray(step.arguments))
+   throw Error('Each workflow step needs a tool name and arguments.')
+  const {toolName,dependsOn}=step,args={...step.arguments}
+  let id=step.id
+  if(!id)do{id='step'+(++serial)}while(ids.has(id))
+  if(['generate_video','animate_photo','sound_to_video','video_to_video'].includes(toolName)&&args.model){
+   args.videoModel??=args.model
+   delete args.model
+  }
+  if(visualStep(step)&&typeof args.prompt==='string'&&args.prompt.trim())args.prompt=styled(args.prompt,j)
+  return {id,toolName,arguments:args,dependsOn}
  })}
+}
+const workflowRoot='https://api.sogni.ai/v1/creative-agent/workflows'
+const workflowBilling={token_type:'spark',billing_mode:'subscription'}
+function workflowReference(ref){
+ let url
+ try{url=new URL(ref?.url)}catch{}
+ if(url?.protocol!=='https:'||url.username||url.password||ref.dataUri||ref.data_uri)
+  throw Error('Upload cloud workflow references first and use their HTTPS media URLs.')
+ const ext=url.pathname.split('.').at(-1).toLowerCase()
+ const kind=ref.kind||artifactTypes[ext]?.split('/')[0]||({m4a:'audio',flac:'audio'})[ext]
+ if(!['image','video','audio'].includes(kind))throw Error('Specify the image, video or audio kind of each workflow reference.')
+ return {...ref,kind}
+}
+function workflowPath(id){
+ if(typeof id!=='string'||!/^[\w-]{1,150}$/.test(id))throw Error('Missing or invalid Sogni workflow ID.')
+ return '/'+id
+}
+const costReason=reason=>reason==='cost_approval_required'||reason==='cost_reauthorization_required'
+function estimate(value){
+ const {totalEstimatedCapacityUnits,tokenType,validityUntil}=value||{}
+ if(!Number.isFinite(totalEstimatedCapacityUnits)||totalEstimatedCapacityUnits<0||
+    !['spark','sogni','auto'].includes(tokenType)||!validityUntil)return null
+ return {totalEstimatedCapacityUnits,tokenType,validityUntil}
+}
+function workflowSnapshot(data){
+ const w=data?.workflow??data
+ workflowPath(w?.workflowId)
+ const waiting=w.awaitingCostApproval||data.waitingForCostApproval||costReason(w.waitingReason)
+ const preview=data.preview??w.billingPreview??w.preview??w.billingPreviews?.at(-1)
+ return {...w,waitingReason:w.waitingReason||(waiting?'cost_approval_required':null),
+  approval:waiting?estimate(preview):null}
+}
+function workflowError(payload){
+ const first=payload?.details?.compileErrors?.[0]
+ const detail=first?.message||first||payload?.error?.message||payload?.error||payload?.message
+ return typeof detail==='string'?detail.replace(/https?:\/\/\S+/gi,'[link]').trim().slice(0,180):''
+}
+// The SDK returns only data.workflow, discarding the sibling preview on a
+// 202 template start. Read the complete envelope on both platforms.
+export function workflowClient(apiKey){
+ async function request(path,body,token){
+  if(!apiKey)throw Error('Enter your Sogni API key.')
+  const headers=typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}
+  if(body)headers['Content-Type']='application/json'
+  if(token)headers['Idempotency-Key']=token
+  const r=await fetch(workflowRoot+path,{method:body?'POST':'GET',headers,body:JSON.stringify(body),
+   signal:AbortSignal.timeout(60000),cache:'no-store',redirect:'error'})
+  const payload=await r.json().catch(()=>null)
+  const data=payload?.data??payload
+  if(!r.ok||payload?.status==='error'||!data){
+   const detail=workflowError(data)||workflowError(payload)
+   throw Error('Sogni workflow ('+r.status+') · '+(detail||'Request failed. Check your key and workflow settings.').replaceAll(apiKey,'[hidden]'))
+  }
+  return data
+ }
+ return {
+  async start({input,workflowId,inputs,mediaReferences,idempotencyKey}){
+   if(!!input===!!workflowId)throw Error('Choose either workflow steps or one saved template.')
+   if(!idempotencyKey)throw Error('Missing workflow request key.')
+   if(mediaReferences!=null&&!Array.isArray(mediaReferences))throw Error('Provide a list of cloud workflow references.')
+   const plan=input?{input}:{workflow_id:workflowId,inputs:inputs??{}}
+   const data=await request('',{...plan,media_references:mediaReferences?.map(workflowReference),...workflowBilling,
+    app_source:'takechain',confirm_cost:true},idempotencyKey)
+   return workflowSnapshot(data)
+  },
+  async get(id){
+   const w=workflowSnapshot(await request(workflowPath(id)))
+   if(w.workflowId!==id)throw Error('Sogni returned a different workflow.')
+   return w
+  },
+  async confirm(id,preview){
+   const acceptedCostPreview=estimate(preview)
+   if(!acceptedCostPreview)throw Error('Refresh the workflow cost before approving.')
+   const until=typeof preview.validityUntil==='number'?preview.validityUntil:Date.parse(preview.validityUntil)
+   if(!Number.isFinite(until)||until<=Date.now())throw Error('The estimate expired. Refresh the workflow cost before approving.')
+   const token='confirm-'+id.slice(-72)+'-'+until+'-'+preview.totalEstimatedCapacityUnits
+   const data=await request(workflowPath(id)+'/confirm-cost',{decision:'confirm',acceptedCostPreview},token)
+   if(data.workflow?.workflowId!==id||data.decision!=='confirm'&&!data.idempotent)
+    throw Error('Approval was not confirmed. Refresh the workflow status.')
+  },
+  async resume(id){
+   const data=await request(workflowPath(id)+'/resume',workflowBilling)
+   if(data.workflow?.workflowId!==id)throw Error('Resume was not confirmed. Refresh the workflow status.')
+  }
+ }
 }
 async function request(j,i){
  const seconds=sequencePlan(j)[i]
@@ -247,40 +345,91 @@ function expand(x,refs){
  return x
 }
  
-export async function render(j,i,client,frame,checkpoint,apiKey,cut){
+const artifactTypes={mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',png:'image/png',jpg:'image/jpeg',
+ jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',avif:'image/avif',mp3:'audio/mpeg',wav:'audio/wav',
+ glb:'model/gltf-binary',json:'application/json',txt:'text/plain'}
+const withheld=item=>item?.sensitiveContentWithheld||item?.urlUnavailable==='sensitiveContent'||
+ item?.triggeredNSFWFilter===true&&item?.nsfwDetected!==true
+function resultArtifact(w){
+ if(withheld(w))throw Error('Workflow media was withheld by Sogni.')
+ const files=(w.artifacts||[]).filter(f=>!withheld(f)&&!withheld(f?.result)&&f?.url?.startsWith('https://'))
+ if(!files.length&&w.artifacts?.length)throw Error('Workflow finished but no downloadable artifact is available. Check Sogni History.')
+ return files.findLast(f=>[f.type,f.mimeType,f.contentType,f.mediaType].some(type=>/^video(?:\/|$)/i.test(type))||
+  /\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(f.url))||files.at(-1)
+}
+async function workflowOutput(w,api,download,expectMedia){
+ let file=resultArtifact(w)
+ if(!file){
+  if(expectMedia)throw Error('Workflow finished without media. Check Sogni History before trying again.')
+  return new Blob([JSON.stringify(w,null,2)],{type:'application/json'})
+ }
+ for(let attempt=0;attempt<2;attempt++){
+  let r
+  try{r=await download(file.url,{credentials:'omit',referrerPolicy:'no-referrer'})}
+  catch(e){if(!e.expired)throw Error('Could not download the workflow result. Resume to retry the same run.')}
+  if(r?.ok){
+   const b=await r.blob()
+   const type=[file.mimeType,file.contentType,b.type,file.type].map(t=>t?.split(';')[0]?.trim().toLowerCase())
+    .find(t=>Object.values(artifactTypes).includes(t))||artifactTypes[new URL(file.url).pathname.split('.').at(-1).toLowerCase()]
+   if(!b.size||/^text\/html/i.test(b.type))throw Error('Invalid workflow artifact. Check Sogni History.')
+   return type&&type!==b.type?new Blob([b],{type}):b
+  }
+  // A signed link may have expired since the checkpoint. Get the current
+  // signature for this exact artifact once, without starting another run.
+  if(attempt||r&&![401,403,404,410].includes(r.status))break
+  const next=resultArtifact(await api.get(w.workflowId))
+  if(!next||file.id&&next.id!==file.id||next.url===file.url)break
+  file=next
+ }
+ throw Error('Workflow result unavailable. Resume to retry the download or check Sogni History.')
+}
+async function renderWorkflow(j,api,checkpoint,download){
+ let w
+ if(!j.remote){
+  const plan=j.params
+  w=await api.start({input:workflowInput(j),workflowId:plan.workflowId??plan.workflow_id,inputs:plan.inputs,
+   mediaReferences:plan.mediaReferences??plan.media_references,tokenType:'spark',billingMode:'subscription',
+   idempotencyKey:j.uid,confirmCost:true})
+  workflowPath(w.workflowId)
+  j.remote=w.workflowId
+  j.approval=w.approval||null
+  j.waitingReason=w.waitingReason||null
+  await checkpoint()
+  if(!w.status||['queued','running','pending','processing'].includes(w.status)||costReason(w.waitingReason)&&!w.approval)
+   w=null
+ }
+ for(;;){
+  w??=await api.get(j.remote)
+  // A later GET may omit the sibling preview from the original 202.
+  const waiting=w.waitingReason||(w.awaitingCostApproval?'cost_approval_required':null)
+  const approval=costReason(waiting)?w.approval||estimate(w.billingPreview??w.preview??w.billingPreviews?.at(-1))||j.approval:null
+  if(j.waitingReason!==waiting||j.approval!==approval){
+   j.waitingReason=waiting
+   j.approval=approval
+   await checkpoint()
+  }
+  if(costReason(waiting))throw Error('Workflow waiting for cost approval. Review the estimate in Queue.')
+  if(w.status==='waiting_for_user')throw Error('Workflow paused · '+(waiting||'input required').replaceAll('_',' ')+'. Check Sogni before resuming.')
+  if(w.status==='completed'){
+   const expectMedia=!!j.params?.input?.steps?.some(s=>visualStep(s)||/^generate_|^upscale_|^restore_/.test(s.toolName))
+   return workflowOutput(w,api,download,expectMedia&&!!w.workflowId)
+  }
+  if(w.status==='partial_failure')throw Error('Some workflow steps failed. Check Sogni History for the completed steps.')
+  if(!['queued','running','pending','processing'].includes(w.status))
+   throw Error('Workflow '+(w.status||'unavailable')+' · '+(workflowError(w)||'Check Sogni before resuming.'))
+  await wait(6500)
+  w=null
+ }
+}
+
+export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch){
  if(j.media==='text'){
  const r=await fetch('https://api.sogni.ai/v1/chat/completions',{method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
  const d=await r.json()
  if(!r.ok||!d.choices?.length)throw Error(d.error?.message||'Chat failed')
  return new Blob([d.choices[0].message.content],{type:'text/plain'})
  }
- if(j.mode==='workflow'){
- const api=client.workflows
- if(!j.remote){
- const plan=j.params
- const w=await api.start({input:workflowInput(j),workflowId:plan.workflowId,inputs:plan.inputs,mediaReferences:plan.mediaReferences,tokenType:'spark',billingMode:'subscription',idempotencyKey:j.uid,confirmCost:true})
- if(!w.workflowId)throw Error('No workflow ID returned')
- j.remote=w.workflowId;await checkpoint()
- }
- for(;;){
- const w=await api.get(j.remote)
- j.approval=null
- if(w.waitingReason==='cost_approval_required'||w.awaitingCostApproval){
- const v=w.billingPreview||w.preview||w.billingPreviews?.at(-1)
- if(v?.totalEstimatedCapacityUnits!=null){j.approval={totalEstimatedCapacityUnits:v.totalEstimatedCapacityUnits,tokenType:v.tokenType,validityUntil:v.validityUntil};await checkpoint()}
- }
- if(w.status==='completed'){
- const files=(w.artifacts||[]).filter(f=>f.url?.startsWith('https://'))
- if(!files.length)return new Blob([JSON.stringify(w,null,2)],{type:'application/json'})
- const f=files.findLast(x=>/video|mp4/i.test([x.type,x.mimeType,x.mediaType,x.url].join(' ')))||files.at(-1)
- const r=await fetch(f.url);if(!r.ok)throw Error('Artifact download failed')
- const b=await r.blob()
- return f.mimeType?new Blob([b],{type:f.mimeType}):b
- }
- if(!['queued','running','pending','processing'].includes(w.status))throw Error('Workflow '+j.remote+' · '+(w.waitingReason||w.status)+' · check Sogni before resuming.')
- await wait(6500)
- }
- }
+ if(j.mode==='workflow')return renderWorkflow(j,apiKey?workflowClient(apiKey):client.workflows,checkpoint,download)
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
  if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
@@ -295,5 +444,5 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut){
  return blob
 }
 export function extension(type,media){
- return {'text/plain':'txt','image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4','video/webm':'webm','audio/mpeg':'mp3','audio/wav':'wav','application/json':'json','model/gltf-binary':'glb'}[type]||({image:'png',video:'mp4',audio:'mp3',model:'glb'}[media]||'bin')
+ return Object.keys(artifactTypes).find(ext=>artifactTypes[ext]===type)||({image:'png',video:'mp4',audio:'mp3',model:'glb'}[media]||'bin')
 }

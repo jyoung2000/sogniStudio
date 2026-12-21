@@ -4,6 +4,10 @@ set -eu
 bash bundle.sh
 tmp=$(mktemp -d)
 export TEST_DIR="$tmp"
+if command -v javac >/dev/null; then
+ javac -d "$tmp" android/SogniHeaders.java tests/SogniHeadersTest.java
+ java -cp "$tmp" studio.takechain.queue.SogniHeadersTest
+fi
 node_modules/.bin/esbuild client.js --bundle --alias:@sogni-ai/sogni-client=./tests/mockclient.js --outfile="$tmp/mockapp.js"
 ffmpeg -loglevel error -f lavfi -i testsrc2=s=320x180:r=24 -f lavfi -i sine=frequency=440 -t 15.083 -c:v libx264 -c:a aac "$tmp/test.mp4"
 ffmpeg -loglevel error -i "$tmp/test.mp4" -t 4 -c copy "$tmp/motion.mp4"
@@ -35,10 +39,17 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
-node --test tests/coverage.mjs tests/text-video.mjs tests/style-test.mjs
+node --test tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
 python -u tests/create-order.py
 python -u tests/default-workflows.py
+python -u tests/model-defaults.py
+python -u tests/workflow-icons.py
+python -u tests/image-size.py
+python -u tests/protected-ui.py
+python -u tests/image-upload.py
+python -u tests/cloud-inputs.py
+python -u tests/cloud-ui.py
 python -u tests/generate-now.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
@@ -48,7 +59,7 @@ python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
-node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/history-media.mjs tests/archived-result.mjs tests/docker-inputs.cjs tests/run-selection.cjs
+node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/history-media.mjs tests/archived-result.mjs tests/docker-inputs.cjs tests/run-selection.cjs tests/server-guard.cjs
 python -u tests/sync-cross.py
 python -u tests/sourcecuts.py
 python -u tests/pair-ui.py

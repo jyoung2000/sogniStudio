@@ -22,10 +22,4 @@ export function badgeText(kind,plan){
  if(kind==='included')return plan?'Included in '+plan:'Unlimited eligible'
  return 'Coverage unknown'
 }
-// Hosted workflows use provider aliases. A multi-step workflow may contain
-// additional paid steps, so never label the entire workflow as covered.
-export function hostedCoverage(id){
- if(['krea-2-turbo','z-turbo','ming-image-design','flux-3-klein','qwen-2512','ltx25','ltx23','wan22','minimax-h3-t2v','minimax-h3-fasth3-t2v-turbo','minimax-h3-r2v-turbo'].includes(id))return 'included'
- if(['gpt-image-2','seedream-5-5','seedance2','seedance2-5','happywan','wan3.0-video'].includes(id))return 'premium'
- return 'unknown'
-}
+export {hostedCoverage} from './cloud-models.mjs'

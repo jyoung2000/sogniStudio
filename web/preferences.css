@@ -1,0 +1,35 @@
+/* Keep a consistent tap target beside the model on small screens. */
+#activeModel,.modelChoice {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#activeModel {margin-top:14px}
+#create #activeModel #browseModel,.modelChoice .modelEntry {margin:0;min-width:0}
+#modelList {display:grid;gap:11px}
+#modelList .modelChoice {padding:0 6px 0 0;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow)}
+#modelList .modelChoice:has(.selected) {border-color:var(--accent);background:#f8fbff}
+#modelList .modelEntry {background:transparent;box-shadow:none;border:none;padding-right:6px}
+#modelList .modelDefault,#create :is(#setDefaultModel,#setDefaultCloud) {
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:14px;font-weight:590;font-size:13px;
+ min-width:44px;min-height:44px;padding:0 12px;background:#f0f5fb;color:#476182;border:none;width:auto;
+}
+#modelList .modelDefault {padding:0;background:none;color:#687d98}
+#modelList .modelDefault[aria-pressed=true],#create :is(#setDefaultModel,#setDefaultCloud)[aria-pressed=true] {background:#e4f1ff;color:var(--action)}
+#modelList .modelDefault svg,#create :is(#setDefaultModel,#setDefaultCloud) svg{flex:none;width:20px;height:20px}
+#create #setDefaultCloud {margin:8px 0}
+#create .upload.imageUpload {display:grid;grid-template-columns:1fr}
+#spendingPanel label {display:flex;justify-content:space-between;align-items:center;gap:14px;color:var(--ink);font-size:17px;font-weight:630;margin:0 0 8px;min-height:44px}
+#spendingPanel #unlimitedOnly {appearance:none;position:relative;width:52px;height:31px;min-height:0;padding:0;flex:none;border-radius:99px;border:none;background:#c8d2de;margin:0;cursor:pointer}
+#spendingPanel #unlimitedOnly:checked {background:var(--accent)}
+#unlimitedOnly::before {content:"";position:absolute;left:3px;top:3px;width:25px;height:25px;border-radius:99px;background:white;box-shadow:0 2px 6px #03245035}
+#unlimitedOnly:checked::before {transform:translateX(21px)}
+#create #protectedMode {display:flex;align-items:center;justify-content:center;gap:6px;margin:13px auto -5px;background:#e0f5eb;color:#106447;border-radius:18px;font-size:13px;width:auto;padding:5px 14px}
+#create #protectedMode svg {width:17px;height:17px}
+@media(max-width:560px){
+ #create #setDefaultModel {font-size:0;gap:0;padding:0}
+ #modelList .modelEntry {gap:9px;padding-left:11px}
+}
+#settings #viewIncluded {margin-bottom:11px}
+#cloud #cloudInputs label {display:grid;gap:8px;margin:14px 0;min-width:0;overflow-wrap:anywhere}
+#cloud #cloudInputs input {width:100%;min-width:0}
+#cloud #cloudInputs input[type=file] {padding:9px 0;color:var(--muted);background:transparent;font-size:13px}
+#cloud #cloudInputs input::file-selector-button {padding:11px 15px;margin-right:9px;border:0;background:var(--tint);color:var(--action);font:inherit;font-weight:600;border-radius:12px}
+#cloud #templates {margin:14px 0 6px}
+#cloud #plan {font:13px/1.5 ui-monospace,monospace}

@@ -1,6 +1,8 @@
 // Only Sogni REST calls use this adapter. Signed media URLs use normal browser fetch.
 const network=window.fetch.bind(window)
 const pending=new Map()
+let postGuard
+export function setPostGuard(fn){postGuard=fn}
 window.tcResponse=(id,code,data)=>{
  const job=pending.get(id)
  if(!job)return
@@ -12,6 +14,7 @@ window.fetch=async(input,init)=>{
  const url=new URL(input instanceof Request?input.url:input,location.href)
  if(url.origin!=='https://api.sogni.ai')return network(input,init)
  const req=new Request(input,init)
+ if(req.method==='POST'&&postGuard)await postGuard(req,url.pathname)
  if(!window.Takechain)return network('/sogni'+url.pathname+url.search,{method:req.method,headers:{...Object.fromEntries(req.headers),'x-takechain':'1'},body:['GET','HEAD'].includes(req.method)?undefined:await req.arrayBuffer(),redirect:'error',signal:req.signal})
  const body=await req.text(),id=crypto.randomUUID()
  return new Promise((resolve,reject)=>{
@@ -27,7 +30,16 @@ window.fetch=async(input,init)=>{
   if(req.signal.aborted)return abort()
   pending.set(id,{resolve,reject,cleanup})
   req.signal.addEventListener('abort',abort,{once:true})
-  try{Takechain.rest(id,url.href,req.method,req.headers.get('api-key')||'',req.headers.get('content-type')||'application/json',body)}
+  try{
+   const args=[id,url.href,req.method,req.headers.get('api-key')||'',req.headers.get('content-type')||'application/json',body]
+   // Keep the queue's stable start key across the WebView boundary. If this
+   // call times out a retry must find the first run, not create another one.
+   const token=req.headers.get('idempotency-key')
+   if(token&&req.method==='POST'&&url.pathname.startsWith('/v1/creative-agent/workflows')){
+    if(!Takechain.restWithIdempotency)throw Error('Update Takechain to run cloud workflows safely.')
+    Takechain.restWithIdempotency(...args,token)
+   }else Takechain.rest(...args)
+  }
   catch(e){cleanup();reject(e)}
  })
 }
