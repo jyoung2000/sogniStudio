@@ -10,7 +10,7 @@
 <div id=modelCard><div id=workflowRow>
 <label for=workflow>Workflow</label><select id=workflow></select>
 </div>
-<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small id=modelCaption>Browse models</small></span><span>›</span></button></div>
+<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small id=modelCaption>Browse models</small><span class=planBadge id=modelPlan></span></span><span>›</span></button></div>
 <select hidden id=mode aria-label="Studio mode"><option value=sequence>H3 sequence</option><option value=single>Model catalog</option><option value=workflow>Cloud workflows</option></select>
 <select id=model hidden></select>
 <div id=browser hidden>
@@ -21,7 +21,7 @@
 <details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
 
 <div id=cloud hidden><select hidden id=tool></select>
-<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select></div><button id=templates>Load my Sogni templates</button><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
+<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select><small id=cloudCost></small></div><button id=templates>Load my Sogni templates</button><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
 </div>
 <div id=h3>
 <div class="spread sectionTitle"><h2>Duration</h2><button id=clock class=link></button></div>
@@ -133,13 +133,21 @@
 </div></div>
 </div></div></div>
 <p id=note role=status></p>
-<div class=addBar><button id=add disabled>Add to queue</button></div>
+<div class=addBar>
+<small id=draftSummary></small>
+<div id=directProgress hidden><span id=directMessage role=status></span><button id=directLink class=link>View queue</button></div>
+<div id=draftActions><button id=add disabled data-icon=plus>Add to queue</button><button id=generateNow disabled data-icon=play>Generate now</button></div>
+</div>
 </section>
 <section id=models hidden><div class="spread pageTitle"><h1>Models</h1><button class=link id=backCreate>Back to Create</button></div>
 <div class=types><button data-medium=video data-icon=film>Video</button><button data-medium=image data-icon=image>Image</button></div>
 <label for=modelWorkflow>Workflow</label><select id=modelWorkflow></select>
 <label for=find>Search names or model IDs</label><div class=row><input id=find type=search placeholder="Search models"><button id=refresh>Refresh</button></div>
 <div id=filterBtns class=row><button id=matching>This workflow</button><button id=allModels>All models</button></div>
+<div class=coverageFilter>
+<label for=includedOnly><span id=includedLabel>Unlimited models only</span><input type=checkbox id=includedOnly></label>
+<small id=planHint></small>
+</div>
 <details><summary>More model types</summary><div class=row><button data-medium=audio>Audio</button><button data-medium=model>3D</button><button data-medium=text>Text</button></div></details>
 <p id=total></p><p id=catalogStatus></p><div id=modelList></div>
 </section>
@@ -174,12 +182,19 @@
 <div class=spread><h2>Account</h2><small id=accountTime></small></div>
 <div class=accountRow><span>Username</span><strong id=accountName>—</strong></div>
 <div class=accountRow><span>Plan</span><div><strong id=planName>—</strong><small id=planStatus></small></div></div>
+<button id=viewIncluded>View Unlimited models</button>
 <div id=sparkCard>
 <div class=row data-icon=spark>Spark balance</div>
 <strong id=sparkBalance>—</strong>
 <div class=spread><span>Premium Spark credit</span><b id=premiumSpark>—</b></div>
 </div>
 <small>Updates after each generation. Premium credit is shown for reference and isn’t added to the balance.</small>
+</article>
+<article id=workflowDefaults>
+<div class=spread><h2>Default workflows</h2><button id=resetWorkflows class=link>Reset</button></div>
+<label for=defaultVideoWorkflow>Video</label><select id=defaultVideoWorkflow></select>
+<label for=defaultImageWorkflow>Image</label><select id=defaultImageWorkflow></select>
+<small>Saved on this device. Changes apply on startup and when you switch between Video and Image.</small>
 </article>
 <article id=libraryPanel>
 <div class=spread><h2>Library sync</h2><span id=libraryBadge>Off</span></div>

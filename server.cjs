@@ -72,12 +72,38 @@ async function stitch(root,plan){
   for(const file of parts)fs.rmSync(file,{force:true})
  }
 }
-async function processQueue(apiKey){
+// Generate now is a separate action so an older worker rejects it instead
+// of interpreting a selection as authorization to render the entire queue.
+async function runSelected(req,apiKey){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw Error('Send the job selection as JSON.')
+ const chunks=[]
+ let length=0
+ for await(const chunk of req){
+  length+=chunk.length
+  if(length>8192)throw Error('Job selection is too large.')
+  chunks.push(chunk)
+ }
+ let data
+ try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Invalid job selection.')}
+ const uids=data?.uids
+ if(!Array.isArray(uids)||Object.keys(data).length!==1||!uids.length||uids.length>100||
+    uids.some(id=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))||new Set(uids).size!==uids.length)
+  throw Error('Select 1–100 unique jobs.')
+ // A different tab can start or change the queue while the body is being
+ // read. Validate the entire selection and claim the worker without yielding.
+ if(running)throw Error('Batch is running')
+ const byId=new Map(jobs.map(j=>[j.uid,j]))
+ const selected=uids.map(uid=>byId.get(uid))
+ if(selected.some(j=>j?.state!=='Waiting'||j.completed!==0))
+  throw Error('Selected jobs are no longer waiting. Review the queue before running.')
+ processQueue(apiKey,selected)
+}
+async function processQueue(apiKey,queue=jobs){
  running=true;paused=false;message='Connecting'
  let current,client
  try{
  client=await SogniClient.createInstance({apiKey,appId:'takechain-server-'+crypto.randomUUID(),appSource:'takechain'})
- for(const j of jobs){
+ for(const j of queue){
  if(j.state==='Done')continue
  if(paused)break
  current=j
@@ -211,7 +237,7 @@ http.createServer(async(req,res)=>{
  const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
  if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.16'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.17'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }
  if(p==='/status'&&req.method==='GET'){}
@@ -220,6 +246,7 @@ http.createServer(async(req,res)=>{
  else if(running)throw Error('Batch is running')
  else if(/^\/source\/[a-f0-9-]{36}$/.test(p))return await stageVideo(req,res,p.slice(8))
  else if(p==='/add')await upload(req)
+ else if(p==='/run-selected'&&k)await runSelected(req,k)
  else if(p==='/run'&&k){processQueue(k)}
  else if(p.startsWith('/remove/')){
  const j=jobs.find(x=>x.uid===p.slice(8));if(!j)throw Error('Job not found')

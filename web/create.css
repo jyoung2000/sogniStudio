@@ -150,7 +150,19 @@
 #create #stylePreview {background:var(--subtle);border-color:var(--line);color:var(--ink)}
 #applyStyle {color:white;background:var(--accent);margin-top:16px}
 .addBar {margin-top:16px}
-#create #add {background:var(--accent);border-radius:15px;color:white;min-height:51px;font-weight:620;font-size:16px;box-shadow:0 3px 8px #0069d51c}
+#draftSummary{display:block;color:var(--muted);text-align:center;margin-bottom:9px}
+#draftActions{display:grid;grid-template-columns:1fr 1.1fr;gap:10px}
+#create #draftActions button{display:flex;gap:6px;align-items:center;justify-content:center;min-height:51px;line-height:1.25;border-radius:15px;font-size:15px;padding:10px 4px}
+#draftActions svg{width:18px;height:18px;flex:none}
+#generateNow svg{fill:currentColor;stroke-width:1px}
+#create #add{background:#e3efff;color:var(--action);border:1px solid #cddff8}
+#directProgress{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:4px 0 8px;padding:3px 12px;border-radius:12px;background:var(--surface)}
+#directMessage{overflow-wrap:anywhere}
+#directProgress button{margin-left:auto;flex:none;width:auto}
+#workflowDefaults small{display:block;margin-top:12px}
+#workflowDefaults button{width:auto}
+#workflowDefaults select{font-size:16px}
+#create #generateNow {background:var(--accent);border-radius:15px;color:white;min-height:51px;font-weight:620;font-size:16px;box-shadow:0 3px 8px #0069d51c}
 @media(max-width:599px){
  #create :is(#modelCard,#h3,#visualStyle,#references,#director,#createAdvanced){margin-top:13px}
  #create #browseModel{padding-block:11px}
@@ -167,7 +179,8 @@
  #create .upload label{gap:4px;font-size:12px}
  #formatIcons{gap:6px}
  #formatIcons button{font-size:12px}
- #create #add {font-size:14px}
+ #create #draftActions button{font-size:13px;gap:4px}
+ #draftActions svg{width:15px;height:15px}
 }
 @media(max-width:342px){#promptActions #reverseOpen svg{display:none}}
 @media(min-width:600px){

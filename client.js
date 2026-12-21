@@ -1,3 +1,4 @@
+import {coverage,hostedCoverage,badgeText} from './coverage.mjs'
 import {setupStyleCapture} from './style-capture.js'
 import {analyzeStyle} from './style-vision.js'
 import {createStyleTest} from './style-test.mjs'
@@ -337,7 +338,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#pause,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -665,7 +666,7 @@ function populate(){
 }
 function describe(){
  const m=catalog.find(a=>a.id===$('pick').value)
- $('info').textContent=m?m.id+' · '+(m.tags||[]).join(', '):'No matching models'
+ $('info').textContent=m?[m.id,...(m.tags||[]).filter(t=>!['standard','premium'].includes(t))].join(' · '):'No matching models'
  $('options').value=JSON.stringify(m?.mediaType==='image'?{width:1024,height:1024}:m?.mediaType==='video'?{duration:5}:{},null,2)
  modelFields()
 }
@@ -692,7 +693,7 @@ function catalogLoaded(list){
  if(longModel(m.id)&&![...$('model').options].some(o=>o.value===m.id))$('model').add(new Option(m.name,m.id))
  }
  populate();loadBrowser()
- if(!old){choose(catalogUI.text()||catalogUI.initial());return}
+ if(!old){catalogUI.useDefault('video');return}
  if(!sequence())$('pick').value=old.id
  headline()
 }
@@ -779,7 +780,7 @@ function gallery(j){
  $('output').prepend(row)
 }
 async function server(action,body,k){
- const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...(k?{'api-key':k}:{})},body})
+ const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...(k?{'api-key':k}:{}),...(action==='run-selected'?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()
  if(!r.ok)throw Error(d.error)
  const prior=new Map(jobs.map(j=>[j.uid,j.completed]))
@@ -829,11 +830,12 @@ function draw(){
  $('queue').append(row);gallery(j)
  }
  $('run').textContent=serverBusy?'Running in Docker':!waiting.length?'Run current draft':waiting.some(j=>j.completed||j.state!=='Waiting')?'Resume batch':'Run batch'
- $('run').disabled=$('add').disabled=busy||serverBusy
+ $('generateNow').disabled=$('run').disabled=$('add').disabled=busy||serverBusy
+ showDirectProgress()
  $('pause').hidden=mobile?!running:!serverBusy
  $('meter').max=jobs.reduce((n,j)=>n+j.shots.length,0)||1
  $('meter').value=jobs.reduce((n,j)=>n+j.completed,0)
- $('statusLine').textContent=running||serverBusy?'●  Rendering · '+$('summary').textContent:''
+ $('statusLine').textContent=running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
 }
@@ -844,7 +846,9 @@ function draftSeeds(){
  if(values.length>count()||values.some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0)))throw Error('Use one whole seed per shot, separated by commas. Leave a slot blank for a fresh seed.')
  return values
 }
-async function enqueue(){
+async function enqueue(direct=false){
+ const uids=[]
+ const action=direct?'Run now · ':'Queue '
  const mode=$('mode').value,n=Number($('copies').value)
  if(!Number.isInteger(n)||n<1||n>100)throw Error('Choose 1–100 copies per addition.')
  if(sequence()&&!$('durationEditor').hidden)throw Error('Apply or cancel the custom duration first.')
@@ -854,18 +858,18 @@ async function enqueue(){
  const {shots,identity,personas,personaText}=mode==='workflow'?{shots:[''],identity:'',personas:[],personaText:''}:prepareCast(texts(),sequence()?$('identity').value.trim():'',refs)
  if(mode==='sequence'){
  model=$('model').value
- if(picked()?.tags?.includes('premium')&&!confirm('This H3 model is marked Premium. Queue '+(shots.length*n)+' renders with subscription billing? Check your plan before running.'))return false
+ if(picked()?.tags?.includes('premium')&&!confirm(action+(shots.length*n)+' H3 renders with subscription billing? These use plan capacity.'))return false
  if(!shots[0])throw Error(whole()?'Describe your video first.':'Describe the first shot.')
  if(!refs.length&&!textVideo())throw Error('Add an image or video, or select Text to video for a prompt alone.')
  for(const a of refs)if(a.kind==='video'&&!a.seconds)a.seconds=await duration(assets.find(x=>x.tag===a.tag).url)
  sourceWindow({refs,shots,duration:+$('length').value,model,controlNet:guideSettings()},0)
- if((control()||sourceAsset()||shots.length>12)&&!confirm('Queue '+(shots.length*n)+' separate Sogni renders for '+n+' video'+(n>1?'s':'')+'? Each request can use plan capacity or Spark. Longer jobs need extra storage and time.'))return false
+ if((control()||sourceAsset()||shots.length>12)&&!confirm(action+(shots.length*n)+' separate Sogni renders for '+n+' video'+(n>1?'s':'')+'? Each request can use plan capacity or Spark. Longer jobs need extra storage and time.'))return false
  }else if(mode==='single'){
  const m=catalog.find(x=>x.id===$('pick').value)
  if(!m)throw Error('Choose a model')
  media=m.mediaType;model=m.id;params=JSON.parse($('options').value)
  if(!params||typeof params!=='object'||Array.isArray(params))throw Error('Enter a JSON object')
- if(m.tags?.includes('premium')&&!confirm('Paid model · '+m.name+' × '+n+'. Running this job can spend Premium Spark at Sogni rates. Add this paid job to the queue?'))return false
+ if(coverage(m)==='premium'&&!confirm('Paid model · '+m.name+' × '+n+'. Running this job can spend Premium Spark at Sogni rates. '+(direct?'Generate now?':'Add this paid job to the queue?')))return false
  if(isSequence(model)){
   // An imported H3 job is one SDK request. Preserve its full prompt, frame
   // count and explicit bindings, including any positions awaiting repair.
@@ -896,13 +900,14 @@ async function enqueue(){
  params=JSON.parse($('plan').value)
  if(!params.input?.steps?.length&&!params.workflowId)throw Error('Select a workflow or enter steps.')
  shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact';refs=[]
- if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
+ if(!confirm(action+'this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  for(let i=0;i<n;i++){
  const j={mode,model,media,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
- square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ uids.push(j.uid)
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
  const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
@@ -915,31 +920,61 @@ async function enqueue(){
  await server('add',form)
  }
  }
- note(n+' saved to the queue.');draw();if(!running)tab('queueTab');return true
+ note(direct?'':n+' saved to the queue.');draw();if(!direct&&!running)tab('queueTab');return uids
 }
-let running=false
-$('add').onclick=()=>lock(enqueue)
+let running=false,directIds=null
+// Scope immediate generation to the persisted copies just created, including
+// after Docker replaces the in-memory queue with a fresh status response.
+function showDirectProgress(){
+ const panel=$('directProgress')
+ panel.hidden=!directIds
+ if(!directIds)return
+ const selected=jobs.filter(j=>directIds.has(j.uid))
+ if(selected.length!==directIds.size){directIds=null;panel.hidden=true;return}
+ const complete=selected.every(j=>j.state==='Done')
+ const active=running||serverBusy
+ const completed=selected.reduce((n,j)=>n+j.completed,0)
+ const total=selected.reduce((n,j)=>n+j.shots.length,0)
+ $('directMessage').textContent=complete?'Saved to Gallery':selected.some(j=>j.approval)?'Review the cost in Queue.':active?
+  (completed===total?'Saving…':'Generating · '+completed+' of '+total+' renders complete'):
+  $('msg').textContent||'Check the job in Queue.'
+ $('directLink').textContent=complete?'View gallery':'View queue'
+ $('directLink').onclick=()=>tab(complete?'gallery':'queueTab')
+}
+$('add').onclick=()=>lock(()=>enqueue())
+$('generateNow').onclick=()=>lock(()=>batch(true))
 $('pause').onclick=()=>{if(mobile)paused=true;else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
-async function batch(){
- if(makingSheet)return flash('Finish generating the character sheet first.')
+async function batch(direct=false){
+ if(makingSheet||previewing)return flash('Finish the current preview first.')
+ if(running||serverBusy)return
  const apiKey=key()
- if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
- if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Check Sogni first. An interrupted render may have finished remotely. Retry missing work?'))return
+ directIds=null;note('')
+ if(direct){
+  const uids=await enqueue(true)
+  if(!uids)return
+  directIds=new Set(uids)
+ }else{
+  if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
+  if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Check Sogni first. An interrupted render may have finished remotely. Retry missing work?'))return
+  if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+ }
+ const work=direct?jobs.filter(j=>directIds.has(j.uid)):jobs
+ if(direct&&work.length!==directIds.size)throw Error('The queue changed. Review it before running.')
+ await profileReady
+ if(apiKey!==account.value())throw Error('Account changed. Review the queue before running.')
+ pendingLearning(work)
  $('pause').textContent='Pause after current shot'
  if(!mobile){
- if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
- await profileReady;pendingLearning(jobs)
- await server('run',null,apiKey)
+ if(direct)await server('run-selected',JSON.stringify({uids:[...directIds]}),apiKey)
+ else await server('run',null,apiKey)
  return
  }
  Takechain.background(true,'Preparing your batch')
  let client,current
  try{
- if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
- await profileReady;pendingLearning(jobs)
  paused=false;running=true;draw()
  client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
- for(const j of jobs){
+ for(const j of work){
  if(j.state==='Done')continue
  if(paused)break
  current=j
@@ -961,7 +996,7 @@ async function batch(){
  j.output=result;j.files=[];j.finished=Date.now();j.state='Done'
  await store();pendingLearning();draw()
  }
- status(jobs.every(j=>j.state==='Done')?'Batch complete · videos saved to Movies/Takechain':'Paused · resume when ready')
+ status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):'Paused · resume when ready')
  }catch(e){if(current){current.state='Stopped';await store()}throw e}
  finally{running=false;Takechain.background(false,'');client?.dispose?.()}
 }
@@ -971,7 +1006,7 @@ $('join').onclick=()=>lock(async()=>{
  show(blob,'Local','output');if(mobile)await save(blob,'Local-'+Date.now()+'.mp4')
 })
 async function init(){
- $('add').disabled=$('run').disabled=true
+ $('generateNow').disabled=$('add').disabled=$('run').disabled=true
  await account.ready
  await profileReady
  const models=await (await fetch('models.json')).json()
@@ -987,6 +1022,7 @@ async function init(){
  draw()
 }
 const icons={
+ play:'M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20z',
  bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4zM9 9h6M12 6v6',
  collection:'M4 5v14M8 5v14M12 5v14M16 6l4 12',
  backup:'M5 16a4 4 0 0 1-.5-7.97 7.5 7.5 0 0 1 14.3-.6A4.5 4.5 0 0 1 19 16M12 10v11M8 17l4 4 4-4',
@@ -1043,7 +1079,8 @@ function headline(){
  if(catalogUI&&(m||mode==='workflow'))catalogUI.sync(m,mode==='workflow'?$('tool').value:'')
  const count=+$('copies').value||1
  $('batchHint').textContent=count>1?count+' copies':''
- $('add').textContent='＋ Add to queue · '+count+' '+(mode==='workflow'?'workflow':m?.mediaType||'video')+(count>1?'s':'')+(sequence()?' · '+fmt(+$('length').value):'')
+ const renders=count*plan().length
+ $('draftSummary').textContent=count+' '+(mode==='workflow'?'workflow':m?.mediaType||'video')+(count>1?'s':'')+(sequence()?' · '+fmt(+$('length').value)+(renders>1?' · '+renders+' renders':''):'')
 }
 function modelFields(){
  const type=catalog.find(m=>m.id===$('pick').value)?.mediaType
@@ -1069,11 +1106,17 @@ function cloudFields(){
  const m=args?.model||''
  $('cloudModel').replaceChildren(new Option('Workflow default',''),...[...new Set([...options,...(m?[m]:[])])].map(x=>new Option(x,x)))
  $('cloudModel').value=m
+ showCloudCost()
  $('cloudModel').disabled=!options.length&&!m
  $('brief').value=args?.[key]||''
  $('advancedPlan').open=!options.length||!!p.workflowId||p.input?.steps?.length>1
 }
+function showCloudCost(){
+ const id=$('cloudModel').value
+ $('cloudCost').textContent=id?'Selected model · '+badgeText(hostedCoverage(id),'')+'. Other steps may cost extra.':'Check the workflow estimate before approving charges.'
+}
 function editPlan(){
+ showCloudCost()
  try{
  const p=JSON.parse($('plan').value),{args:a,key}=workflowTarget(p)
  if($('cloudModel').value)a.model=$('cloudModel').value;else delete a.model
@@ -1357,8 +1400,13 @@ function pendingLearning(jobsToRun=[]){
 function installUI(){
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
- catalogUI=modelBrowser({hasCast:()=>attached.length>0,hasReferences:()=>!!(assets.length||attached.length),choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
+ catalogUI=modelBrowser({flash,hasCast:()=>attached.length>0,hasReferences:()=>!!(assets.length||attached.length),choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
  $('browseModel').onclick=()=>tab('models')
+ $('viewIncluded').onclick=()=>{
+  $('includedOnly').checked=true
+  tab('models')
+  $('allModels').click()
+ }
  $('account').onclick=()=>tab('settings')
  $('closeKey').onclick=()=>tab(previousTab)
  account=setupAccount(()=>{
@@ -1385,7 +1433,7 @@ function installUI(){
    $('historyList').replaceChildren()
    releaseHistoryUrls()
   }
- },{stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
+ },{onPlan:catalogUI.updatePlan,stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
  backup=setupBackup({account,tab,flash})
  learning=setupLearning({scope:()=>profile,flash})
  links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})

@@ -84,6 +84,7 @@ def exercise(page):
     whole, separate = loc('#wholePrompt'), loc('#perShot')
     tabs = loc('#shotTabs button:visible')
     expect(loc('#add')).to_be_enabled()
+    page.select_option('#workflow', 'Text to video')
     expect(loc('#workflow')).to_have_value('Text to video')
     expect(loc('#model')).to_have_value(T2V)
     expect(whole).to_have_attribute('aria-pressed', 'true')
@@ -135,6 +136,7 @@ def exercise(page):
     # Reload from the real saved library over an unrelated per-shot draft.
     page.reload()
     expect(loc('#add')).to_be_enabled()
+    page.select_option('#workflow', 'Text to video')
     click('[data-secs="30"]')
     separate.click()
     fill('#s0', 'Replace this scene')

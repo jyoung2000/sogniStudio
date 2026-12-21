@@ -35,9 +35,11 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
-node --test tests/text-video.mjs tests/style-test.mjs
+node --test tests/coverage.mjs tests/text-video.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
 python -u tests/create-order.py
+python -u tests/default-workflows.py
+python -u tests/generate-now.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
 python -u tests/style-match-studio.py
@@ -46,7 +48,7 @@ python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
-node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/history-media.mjs tests/archived-result.mjs tests/docker-inputs.cjs
+node --test tests/sync-server.cjs tests/library-codec.mjs tests/history-metadata.mjs tests/history-import.mjs tests/history-media.mjs tests/archived-result.mjs tests/docker-inputs.cjs tests/run-selection.cjs
 python -u tests/sync-cross.py
 python -u tests/sourcecuts.py
 python -u tests/pair-ui.py

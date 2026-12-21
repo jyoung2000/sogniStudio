@@ -360,3 +360,16 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
   header { background: transparent; border-color: transparent; padding-inline: 18px; }
   nav { border: 1px solid var(--line); border-bottom: 0; }
 }
+
+/* Plan status is also written out so color is never the only distinction. */
+.planBadge {
+  display:table; margin:7px 0 1px; border-radius:8px; padding:3px 7px;
+  background:#eef2f7; color:var(--muted); font-size:12px; font-weight:580; line-height:1.35;
+}
+.planBadge[data-coverage=included] { color:#056546; background:#e3f7ef; }
+.planBadge[data-coverage=premium] { color:#884200; background:#fff0db; }
+.coverageFilter { margin:16px 0 6px; padding:13px 15px; background:white; border:1px solid var(--line); border-radius:16px; }
+.coverageFilter label { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0; color:var(--ink); font-size:15px; }
+.coverageFilter small { display:block; margin-top:6px; color:var(--muted); }
+#viewIncluded { margin-top:12px; }
+#cloudCost { display:block; color:var(--muted); line-height:1.45; }

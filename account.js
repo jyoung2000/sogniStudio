@@ -39,7 +39,7 @@ async function read(path,key,signal){
  return payload.data
 }
 
-export function setupAccount(onChange,{stopBackup,onStored}){
+export function setupAccount(onChange,{stopBackup,onStored,onPlan=()=>{}}){
  const field=$('key'),test=$('testKey'),badge=$('account'),panel=$('keyPanel')
  const save=$('saveKey'),clear=$('clearKey'),notice=$('saveStatus')
  let storage
@@ -72,6 +72,7 @@ export function setupAccount(onChange,{stopBackup,onStored}){
   controls()
  }
  function blank(){
+  onPlan(null)
   for(const id of ['accountName','planName','sparkBalance','premiumSpark'])$(id).textContent='—'
   $('planStatus').textContent=$('accountTime').textContent=''
  }
@@ -162,6 +163,7 @@ export function setupAccount(onChange,{stopBackup,onStored}){
     read('v4/account/balance',key,signal)
    ])
    if(!isCurrent())return false
+   onPlan(plan.value?.subscription)
    const [title,detail]=describePlan(plan.value?.subscription)
    $('planName').textContent=title
    $('planStatus').textContent=detail

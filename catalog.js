@@ -1,3 +1,4 @@
+import {coverage,activePlan,badgeText} from './coverage.mjs'
 import {isControl,isTextSequence} from './engine.mjs'
 // Workflow suggestions for the bundled catalog. Direct model IDs remain searchable.
 export const isSequence = id => isControl(id)||/^minimax-h3-.*_r2v/.test(id)
@@ -30,39 +31,101 @@ export function flow(m) {
 const $=id=>document.getElementById(id)
 const el=(tag,text='',cls='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e}
 const family=m=>isSequence(m.id)||isTextSequence(m.id)?'H3':m.name.split(/[ .-]/)[0].slice(0,3).toUpperCase()
-export function modelBrowser({hasCast,hasReferences,choose,chooseTool,back,locked}){
- let items=[],hosted=[],active,source,medium='video',category='Reference to video',filtered=true,tool=''
+const factory={video:'Reference to video',image:'Text to image'}
+// Only named visual tools are available before sign-in. Account templates
+// and utility steps still belong in the full Workflow dropdown.
+const cloudWorkflows={
+ video:new Set(['generate_video','upscale_video','animate_photo','video_to_video','stitch_video','orbit_video','dance_montage','sound_to_video','extend_video','replace_video_segment','overlay_video','add_subtitles']),
+ image:new Set(['generate_image','edit_image','remove_background','segment_image','apply_style','restore_photo','upscale_image','change_angle'])
+}
+export function modelBrowser({hasCast,hasReferences,choose,chooseTool,back,locked,flash}){
+ let items=[],hosted=[],active,source,medium='video',createType='video',category=factory.video,filtered=true,tool=''
+ let plan=''
+ function mark(badge,m){
+  const kind=coverage(m)
+  badge.dataset.coverage=kind
+  badge.textContent=badgeText(kind,plan)
+ }
+ function updatePlan(sub){
+  plan=activePlan(sub)
+  $('includedLabel').textContent=plan?'Included in my plan only':'Unlimited models only'
+  $('planHint').textContent=plan?plan+' is active. Fair-use and capacity limits apply.':
+    sub?.active===false?'No active subscription. Eligibility shows which models Unlimited covers.':
+    'Check your key in Settings to verify plan access. Eligibility follows the catalog.'
+  $('viewIncluded').textContent=plan?'View models in '+plan:'View Unlimited models'
+  if(active&&!tool)mark($('modelPlan'),active)
+  if(items.length&&!$('models').hidden)list()
+ }
  const defaults=['minimax-h3-fastvideo-int8_t2v_turbo','minimax-h3-fastvideo-omni-int8_r2v_turbo','z_image_turbo_bf16','qwen_image_edit_2511_fp8_lightning']
  function preferred(type,name){
   const matches=m=>m.mediaType===type&&(!name||flow(m)===name)
   return defaults.map(id=>items.find(m=>m.id===id)).find(m=>m&&matches(m))||items.find(matches)
  }
- function groups(id,type,includeCloud=false){
+ function groups(id,type,includeCloud=false,defaultsOnly=false){
   const input=$(id),names=new Set(items.filter(m=>m.mediaType===type).map(flow))
   input.replaceChildren(...[...names].map(name=>new Option(name,name)))
   if(includeCloud){
    const group=el('optgroup');group.label='Sogni cloud workflows'
-   hosted.forEach(t=>group.append(new Option(t.text.replaceAll('_',' '),'tool:'+t.value)))
-   input.append(group)
+   for(const t of hosted){
+    if(defaultsOnly&&!cloudWorkflows[type].has(t.value))continue
+    group.append(new Option(t.text.replaceAll('_',' '),'tool:'+t.value))
+   }
+   if(group.childElementCount)input.append(group)
   }
  }
+ const controls={video:'defaultVideoWorkflow',image:'defaultImageWorkflow'}
+ const storageKey='takechain.defaultWorkflows'
+ let saved={}
+ try{saved=JSON.parse(localStorage.getItem(storageKey))||{}}catch{}
+ function loadDefaults(){
+  for(const [type,id] of Object.entries(controls)){
+   groups(id,type,true,true)
+   const input=$(id)
+   const has=value=>[...input.options].some(o=>o.value===value)
+   input.value=[saved[type],factory[type],input.options[0]?.value].find(has)||''
+  }
+ }
+ function saveDefaults(values){
+  saved=values
+  try{localStorage.setItem(storageKey,JSON.stringify(values))}
+  catch{flash('Storage unavailable. Workflow defaults only apply until you close or reload this app.')}
+ }
+ for(const [type,id] of Object.entries(controls)){
+  $(id).onchange=()=>saveDefaults({...saved,[type]:$(id).value})
+ }
+ $('resetWorkflows').onclick=()=>{saveDefaults({});loadDefaults()}
+ function selectWorkflow(type,value){
+  createType=type
+  if(value.startsWith('tool:'))chooseTool(value.slice(5))
+  else choose(preferred(type,value)||preferred(type))
+ }
+ function useDefault(type){
+  let value=$(controls[type]).value
+  // Keep existing character and reference inputs usable on a tab switch.
+  if(type==='image'&&value==='Text to image'&&hasCast())value='Edit image'
+  if(type==='video'&&value==='Text to video'&&hasReferences?.())value='Reference to video'
+  selectWorkflow(type,value)
+ }
  function sync(m,cloud){
-  active=m;tool=cloud||''
-  const type=m?.mediaType||medium
+  active=cloud?undefined:m;tool=cloud||''
   if(!m&&!tool)return
+  // For cloud requests the catalog picker still points at the last local
+  // model, which can belong to a different media type.
+  const type=cloud?(Object.keys(cloudWorkflows).find(key=>cloudWorkflows[key].has(cloud))||createType):m.mediaType
+  createType=type
   document.querySelectorAll('#choices button').forEach(b=>b.classList.toggle('selected',type===b.dataset.medium))
   groups('workflow',type,true)
   $('workflow').value=tool?'tool:'+tool:flow(m)
   $('activeModel').hidden=!!tool
   if(m&&!tool){
    $('currentModel').textContent=m.name
-   $('modelCaption').textContent=(m.tags?.includes('premium')?'Premium · ':'')+'Browse models'
+   mark($('modelPlan'),m)
    $('family').textContent=family(m)
   }
  }
  function list(){
   const query=$('find').value.trim().toLowerCase()
-  const matches=items.filter(m=>m.mediaType===medium&&(!filtered||flow(m)===category)&&(m.name+' '+m.id).toLowerCase().includes(query))
+  const matches=items.filter(m=>m.mediaType===medium&&(!$('includedOnly').checked||coverage(m)==='included')&&(!filtered||flow(m)===category)&&(m.name+' '+m.id).toLowerCase().includes(query))
   matches.sort((a,b)=>(b.id===active?.id)-(a.id===active?.id))
   $('total').textContent=matches.length+' models · '+source+' catalog · Suggested workflows'
   $('allModels').classList.toggle('selected',!filtered)
@@ -74,12 +137,14 @@ export function modelBrowser({hasCast,hasReferences,choose,chooseTool,back,locke
    const row=el('button','','modelEntry'+(sel?' selected':''))
    row.title=m.id
    const body=el('span')
-   body.append(el('b',m.name),el('small',flow(m)+(sel?' · Selected':'')+(m.tags?.includes('premium')?' · Premium':'')))
+   const badge=el('span','','planBadge')
+   mark(badge,m)
+   body.append(el('b',m.name),el('small',flow(m)+(sel?' · Selected':'')),badge)
    row.append(el('span',family(m),'family'),body,el('span',sel?'✓':'›'))
    row.onclick=()=>{if(!locked()){if(!sel)choose(m);back()}}
    root.append(row)
   }
-  if(!matches.length)root.append(el('p','Try another search or show all models.'))
+  if(!matches.length)root.append(el('p',$('includedOnly').checked?'No included models match. Change the workflow or turn off the plan filter.':'Try another search or show all models.'))
  }
  function browse(type,selected){
   medium=type
@@ -94,21 +159,18 @@ export function modelBrowser({hasCast,hasReferences,choose,chooseTool,back,locke
   const type=b.dataset.medium
   if(!preferred(type))return
   if(b.closest('#models'))browse(type)
-  else if(!locked()&&(active?.mediaType!==type||tool))choose(preferred(type,type==='image'&&hasCast()?'Edit image':type==='video'&&hasReferences?.()?'Reference to video':null)||preferred(type))
+  else if(!locked()&&createType!==type)useDefault(type)
  })
- $('workflow').onchange=()=>{
-  const v=$('workflow').value
-  if(v.startsWith('tool:'))chooseTool(v.slice(5))
-  else choose(preferred(active?.mediaType||medium,v))
- }
+ $('workflow').onchange=()=>selectWorkflow(createType,$('workflow').value)
  $('modelWorkflow').onchange=()=>{category=$('modelWorkflow').value;filtered=true;list()}
  $('matching').onclick=()=>{filtered=true;list()}
  $('allModels').onclick=()=>{filtered=false;list()}
+ $('includedOnly').onchange=list
  $('find').oninput=list
  $('backCreate').onclick=back
  return {
-  sync,load(models,label,tools){items=models;source=label;hosted=tools},
-  open(){if(items.length)browse(active?.mediaType||medium,active&&flow(active))},
+  sync,useDefault,updatePlan,load(models,label,tools){items=models;source=label;hosted=tools;loadDefaults()},
+  open(){if(items.length)browse(createType,active&&flow(active))},
   text(){return items.find(m=>m.id===defaults[0])||items.find(m=>isTextSequence(m.id))},
   initial(){return preferred('video','Reference to video')}
  }

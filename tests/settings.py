@@ -87,6 +87,20 @@ with sync_playwright() as p:
         assert t.inner_text('#premiumSpark')=='125.8'
         assert t.inner_text('#accountName')=='Nova'
         assert t.inner_text('#planName')=='Unlimited Pro' and 'Active' in t.inner_text('#planStatus')
+        assert t.text_content('#modelPlan')=='Included in Unlimited Pro'
+        t.click('#viewIncluded')
+        assert t.is_checked('#includedOnly')
+        assert t.locator('.modelEntry').count()>5
+        assert t.locator('.modelEntry .planBadge:not([data-coverage=included])').count()==0
+        assert 'Included in Unlimited Pro' in t.inner_text('#modelList')
+        t.fill('#find','minimax-h3-fastvideo-omni-int8_r2v_turbo_2stage')
+        assert t.locator('.modelEntry').count()==1
+        t.fill('#find','happywan-prime')
+        assert t.locator('.modelEntry').count()==0
+        t.uncheck('#includedOnly')
+        assert 'Premium Spark' in t.inner_text('#modelList')
+        t.click('#backCreate')
+        t.click('[data-tab=settings]')
         assert t.evaluate('probes.length')==3
         t.click('#testKey');t.wait_for_selector('#account.ready')
         assert t.evaluate('probes.length')==6
@@ -94,6 +108,7 @@ with sync_playwright() as p:
             t.set_viewport_size({'width':width,'height':860})
             assert t.evaluate('document.body.scrollWidth<=innerWidth')
         test('none','verified')
+        assert t.text_content('#modelPlan')=='Unlimited eligible'
         assert t.inner_text('#planName')=='No subscription' and t.inner_text('#sparkBalance')=='0'
         test('paused','verified')
         assert 'Inactive' in t.inner_text('#planStatus')
@@ -101,6 +116,7 @@ with sync_playwright() as p:
         assert t.inner_text('#sparkBalance')=='Unavailable'
         assert t.inner_text('#planName')=='Unlimited Pro'
         test('bad','invalid')
+        assert t.text_content('#modelPlan')=='Unlimited eligible'
         assert 'never display' not in t.inner_text('body')
         test('limited','error')
         test('denied','error')
@@ -109,6 +125,7 @@ with sync_playwright() as p:
         t.wait_for_timeout(630)
         assert t.inner_text('#accountName')=='Nova'
         t.click('#clearKey')
+        assert t.text_content('#modelPlan')=='Unlimited eligible'
         assert t.inner_text('#accountName')=='—' and t.input_value('#key')==''
         assert t.evaluate("probes.every(x=>x[1]==='GET')")
         t.click('#closeKey')

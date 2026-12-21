@@ -82,6 +82,7 @@ with sync_playwright() as p:
     # Both autocomplete and manually typed handles can switch the default
     # text workflow to reference mode without moving the caret to shot 1.
     page.reload();page.wait_for_selector('#add:enabled')
+    page.select_option('#workflow','Text to video')
     click('#perShot')
     page.fill('#s0','Start')
     page.locator('#shotTabs button').nth(1).click()
@@ -91,6 +92,7 @@ with sync_playwright() as p:
     assert page.input_value('#s1').strip()=='Now @Nova'
     assert page.is_visible('#s1') and page.input_value('#workflow')=='Reference to video'
     page.reload();page.wait_for_selector('#add:enabled')
+    page.select_option('#workflow','Text to video')
     page.fill('#s0','@Nova travels north.')
     click('#add');page.wait_for_selector('.job:nth-child(3)')
     assert page.input_value('#workflow')=='Reference to video'
