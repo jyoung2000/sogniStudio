@@ -22,11 +22,28 @@ const strengths={
   Bold:'Strongly emphasize'
 }
 const presetFor=id=>presets.find(p=>p[0]===id)||presets[0]
+const keyFor=id=>'takechain.preset.v1.'+id
+export const originalPrompt=id=>presetFor(id)[2]
+export function defaultPrompt(id){
+  if(!originalPrompt(id))return
+  try{return localStorage.getItem(keyFor(id))||undefined}catch{return}
+}
+export function saveDefault(id,text){
+  if(!originalPrompt(id))throw Error('Choose a preset first.')
+  const basePrompt=text.trim()
+  styleSnapshot({preset:id,basePrompt})
+  if(basePrompt===originalPrompt(id))localStorage.removeItem(keyFor(id))
+  else localStorage.setItem(keyFor(id),basePrompt)
+}
 const strengthFor=value=>Object.hasOwn(strengths,value)?value:'Balanced'
 const mentionWarning='Keep @mentions in the scene prompt. Remove references from custom style direction.'
 export function styleTitle(presetId){return presetFor(presetId)[1]}
 export function styleSnapshot(payload={},customName=payload?.customName){
-  const [preset,title,look]=presetFor(payload?.preset)
+  const [preset,title,standard]=presetFor(payload?.preset)
+  const base=payload?.basePrompt
+  if(base!==undefined&&(!standard||typeof base!=='string'||!base.trim()||base.length>600||/@|<[^>]+>|:\/\/|\b(?:data|blob):|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/i.test(base)))
+    throw Error('Use 1–600 characters of plain style text without tags, links or mentions.')
+  const look=base===undefined?standard:base.trim().replace(/\s+/g,' ')
   const strength=strengthFor(payload?.strength)
   const notes=typeof payload?.notes==='string'?payload.notes:''
   const custom=notes.trim().replace(/\s+/g,' ')
@@ -36,9 +53,10 @@ export function styleSnapshot(payload={},customName=payload?.customName){
   const name=savedName||(look?title:'Custom')
   const direction=strengths[strength]+' this visual style — '+[look,custom].filter(Boolean).join(' ')
   // Only generated direction is normalized. Keep the author's editable layout.
-  return {preset,name,strength,notes,direction,...(savedName?{customName:savedName}:{})}
+  return {preset,name,strength,notes,direction,...(base!==undefined?{basePrompt:base}:{}),...(savedName?{customName:savedName}:{})}
 }
-export function styleControls(onPaint=()=>{}){
+export function styleControls(onPaint=()=>{},bike){
+  let basePrompt
   let preset='none',strength='Balanced',customName='',originalNotes=''
   const notes=$('visualNotes'),toggle=$('styleTab'),editor=$('styleEditor')
   function read(){
@@ -49,12 +67,20 @@ export function styleControls(onPaint=()=>{}){
       customName=''
       originalNotes=notes.value
     }
-    return styleSnapshot({preset,strength,notes:originalNotes,customName})
+    return styleSnapshot({preset,strength,notes:originalNotes,customName,basePrompt})
   }
   function paint(){
     let selection,warning
     try{selection=read()}catch(err){warning=err.message}
-    for(const b of $('looks').children)b.setAttribute('aria-pressed',b.dataset.look===preset)
+    for(const b of $('looks').children){
+      const id=b.dataset.look
+      b.setAttribute('aria-pressed',id===preset)
+      const base=id===preset?basePrompt:defaultPrompt(id)
+      const value=id===preset?selection:undefined
+      bike?.paint(b.firstChild,value||{preset:id,basePrompt:base})
+    }
+    $('editPreset').hidden=preset==='none'
+    $('editPreset').textContent='Edit '+styleTitle(preset)+' prompt'
     for(const b of $('strengths').children)b.setAttribute('aria-pressed',b.textContent===strength)
     const scope=$('mode').value==='sequence'?'all shots':$('mode').value==='workflow'?'visual prompts':$('kind').value
     $('styleSummary').hidden=!editor.hidden||!selection
@@ -85,6 +111,7 @@ export function styleControls(onPaint=()=>{}){
   }
   function restore(saved){
     preset=presetFor(saved?.preset)[0]
+    basePrompt=saved?.basePrompt
     strength=strengthFor(saved?.strength)
     customName=saved?.customName||''
     originalNotes=typeof saved?.notes==='string'?saved.notes:''
@@ -96,13 +123,25 @@ export function styleControls(onPaint=()=>{}){
     tile.setAttribute('aria-hidden','true')
     card.dataset.look=id
     card.append(tile,name)
-    card.onclick=()=>{if(preset!==id)customName='';preset=id;paint()}
+    card.onclick=()=>{
+      const next=defaultPrompt(id)
+      if(preset!==id||next!==basePrompt)customName=''
+      preset=id;basePrompt=next;paint()
+    }
     $('looks').append(card)
   }
   for(const b of $('strengths').children)b.onclick=()=>{
     if(strength!==b.textContent)customName=''
     strength=b.textContent;paint()
   }
+  function refreshDefault(id,apply=false){
+    if(id===preset&&(apply||!customName)){
+      basePrompt=defaultPrompt(preset)
+      customName=''
+    }
+    paint()
+  }
+  $('editPreset').onclick=()=>bike?.open({preset,basePrompt:defaultPrompt(preset)},styleTitle(preset),()=>refreshDefault(preset,true))
   toggle.onclick=()=>expand(editor.hidden,true)
   notes.oninput=paint
   $('resetStyle').onclick=$('clearStyle').onclick=()=>restore()
@@ -114,5 +153,5 @@ export function styleControls(onPaint=()=>{}){
     $('director').scrollIntoView({block:'center'})
   }
   $('plan').addEventListener('input',sync)
-  return {sync,restore,prompt:()=>expand(false),snapshot:read}
+  return {sync,restore,refreshDefault,prompt:()=>expand(false),snapshot:read}
 }

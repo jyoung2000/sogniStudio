@@ -215,7 +215,7 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
   const controller=job=new AbortController()
   show('saving','Saving style…')
   try{
-   await save({name,notes:result.notes,savePrompt:$('Prompt').checked})
+   await save({name,notes:result.notes,savePrompt:$('Prompt').checked},result.image)
    if(controller!==job)return
    const both=$('Prompt').checked
    cancel()

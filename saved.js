@@ -1,6 +1,6 @@
 // Entries store reusable text. Media previews are mounted from history on demand.
 import {listSaved,saveEntry,deleteEntry,setPinned} from './saved-store.js'
-import {styleTitle,styleSnapshot} from './styles.js'
+import {styleTitle,styleSnapshot,defaultPrompt,originalPrompt} from './styles.js'
 const $=id=>document.getElementById(id)
 function el(tag,text='',cls=''){
  const node=document.createElement(tag)
@@ -14,11 +14,12 @@ function action(text,task,handler,cls=''){
  b.onclick=handler
  return b
 }
-function sample(preset){
- const shell=el('div','','savedSample'),frame=el('div')
- shell.setAttribute('aria-hidden','true')
- frame.dataset.look=preset
- frame.append(el('span'));shell.append(frame)
+function sample(bikes,payload,name){
+ const shell=action('','previewStyle',()=>bikes.open(payload,name),'savedSample')
+ const tile=el('span')
+ shell.setAttribute('aria-label','Preview '+name+' on the bike')
+ shell.append(tile)
+ bikes.paint(tile,payload)
  return shell
 }
 const durationLabel=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0')
@@ -49,8 +50,9 @@ function area(id,text,rows=3){
  field.rows=rows;field.id=id;field.value=text||''
  return field
 }
-function styleFields(root,payload){
- const preview=sample(payload.preset)
+function styleFields(root,payload,bikes){
+ const preview=sample(bikes,payload,'Style')
+ let basePrompt=payload.basePrompt
  const group=el('div','','savedStyleFields'),fields=el('div')
  const options=[...$('looks').children].map(b=>[b.dataset.look,styleTitle(b.dataset.look)])
  const base=select('savedPreset',options,payload.preset)
@@ -64,16 +66,28 @@ function styleFields(root,payload){
  const example=el('p','','savedExample')
  root.append(example)
  function read(){
-  const p={preset:base.value,strength:strength.value,notes:notes.value}
+  const p={preset:base.value,strength:strength.value,notes:notes.value,...(basePrompt?{basePrompt}:{})}
   if(!styleSnapshot(p))throw Error('Choose a base style or write your own direction.')
   return p
  }
  function update(){
-  preview.firstChild.dataset.look=base.value
-  try{example.textContent=styleSnapshot(read()).direction}
-  catch(e){example.textContent=e.message}
+  try{
+   const p=read()
+   example.textContent=styleSnapshot(p).direction
+   bikes.paint(preview.firstChild,p)
+   preview.disabled=false
+   preview.onclick=()=>bikes.open(p,'Style')
+  }catch(e){
+   example.textContent=e.message
+   preview.disabled=true
+   bikes.paint(preview.firstChild,{preset:'none'})
+  }
  }
- notes.oninput=base.onchange=strength.onchange=update
+ base.onchange=()=>{
+  basePrompt=base.value===payload.preset?payload.basePrompt:defaultPrompt(base.value)
+  update()
+ }
+ notes.oninput=strength.onchange=update
  update()
  return read
 }
@@ -129,14 +143,43 @@ function promptSnapshot(title,text){
  return details
 }
 
-export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,locked,results:findResults,onSave}){
+export function savedLibrary({bikes,refreshDefault,readPrompt,readStyle,applyPrompt,applyStyle,flash,locked,results:findResults,onSave}){
  const dialog=$('savedDialog'),list=$('savedList'),form=$('savedForm'),search=$('savedSearch')
  const problem=$('savedProblem'),name=$('savedName'),results=$('savedResults')
  const generations=el('div')
  generations.id='savedGenerations';generations.hidden=true
  list.after(generations)
  let kind,records=[],editing,read,saveSource,returnToList=false,applyOnSave=false,writing=false,version=0
- let returnToPrompt
+ let returnToPrompt,defaults=false,batch
+ const fill=$('missingBikes')
+ fill.onclick=()=>{
+  if(batch){batch.abort();return}
+  if(writing||locked())return
+  change(async()=>{
+   const job=batch=new AbortController()
+   fill.disabled=false
+   fill.textContent='Stop checking previews'
+   try{
+    const result=await bikes.missing(records.map(r=>r.payload),job.signal,
+     progress=>{fill.textContent='Stop previews · '+progress})
+    if(result)fill.textContent=result
+   }catch(e){
+    if(!job.signal.aborted)throw e
+    problem.textContent='Stopped. A submitted edit may still finish at Sogni.'
+   }finally{
+    batch=null
+    if(fill.textContent.startsWith('Stop'))fill.textContent='Generate missing previews'
+   }
+  })
+ }
+ function chooseDefaults(show){
+  defaults=show
+  search.value=''
+  list.scrollTop=0
+  render()
+ }
+ $('showDefaults').onclick=()=>chooseDefaults(true)
+ $('showSavedStyles').onclick=()=>chooseDefaults(false)
  const unmount=[]
  const count=(type,n)=>$(type+'Count').textContent=n?String(n):''
  async function counts(){
@@ -179,7 +222,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   $('saveEntry').textContent=record?'Save changes':apply?'Save & apply':'Save'
   const root=$('savedFields')
   root.replaceChildren()
-  read=type==='prompt'?promptFields(root,payload,active,!!record):styleFields(root,payload)
+  read=type==='prompt'?promptFields(root,payload,active,!!record):styleFields(root,payload,bikes)
   screen((record?'Edit ':'Save ')+type,false)
   name.focus({preventScroll:true})
  }
@@ -253,7 +296,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
  function card(entry){
   const row=el('article','','savedEntry'),top=el('div','','savedTop'),details=el('div')
   const p=entry.payload
-  if(kind==='style')top.append(sample(p.preset))
+  if(kind==='style')top.append(sample(bikes,p,entry.name))
   details.append(el('h3',entry.name),el('small',describe(entry)))
   const pin=action(entry.pinned?'★':'☆','pin',()=>change(async()=>{
    await setPinned(entry,!entry.pinned)
@@ -301,26 +344,51 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   }
   actions.append(action('Edit','edit',()=>editor(kind,p,{record:entry,back:true})))
   if(kind==='prompt')actions.append(append)
+  else actions.append(action('Preview','preview',()=>bikes.open(p,entry.name)))
   actions.append(apply)
   row.append(actions)
+  return row
+ }
+ function defaultCard(entry){
+  const {payload:p,name}=entry
+  const row=el('article','','savedEntry'),top=el('div','','savedTop'),info=el('div')
+  info.append(el('h3',name),el('small',p.basePrompt?'Edited default':'Original default'))
+  top.append(sample(bikes,p,name),info)
+  const actions=el('div','','savedActions')
+  actions.append(action('Edit prompt','editDefault',()=>bikes.open(p,name,()=>{
+   refreshDefault(p.preset)
+   render()
+  })),action('Use','use',()=>use(entry,false,null),'primary'))
+  row.append(top,el('p',p.basePrompt||originalPrompt(p.preset),'savedText'),actions)
   return row
  }
  function render(){
   results.replaceChildren()
   const query=search.value.trim().toLowerCase()
-  const filtered=records.filter(r=>[r.name,describe(r),content(r)].join(' ').toLowerCase().includes(query))
+  const show=kind==='style'&&defaults
+  $('styleLibraryTools').hidden=kind!=='style'
+  $('showDefaults').setAttribute('aria-pressed',String(show))
+  $('showSavedStyles').setAttribute('aria-pressed',String(!show))
+  fill.hidden=show||!records.length
+  fill.textContent='Generate missing previews'
+  const entries=show?[...$('looks').children].slice(1).map(b=>{
+   const preset=b.dataset.look
+   return {kind,name:styleTitle(preset),payload:{preset,strength:'Balanced',notes:'',basePrompt:defaultPrompt(preset)}}
+  }):records
+  const filtered=entries.filter(r=>[r.name,describe(r),content(r)].join(' ').toLowerCase().includes(query))
   if(!filtered.length){
    const empty=el('div','','savedEmpty')
    empty.append(el('h3',query?'No matches':'No saved '+kind+'s yet'),
     el('p',query?'Try another name or keyword.':'Tap + New to start one here, or save the current '+kind+' from Create.'))
    results.append(empty)
   }
-  for(const record of filtered)results.append(card(record))
+  for(const record of filtered)results.append(show?defaultCard(record):card(record))
  }
  async function browse(type,retain=false){
   const id=++version
   kind=type;editing=null;read=null;saveSource=undefined
-  if(!retain)search.value=''
+  $('styleLibraryTools').hidden=true
+  if(!retain){search.value='';defaults=false}
   screen(kind==='style'?'My styles':'My prompts',true)
   results.replaceChildren(el('p','Loading…'))
   try{
@@ -340,6 +408,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   records=[]
  }
  function cancel(){
+  if(batch){batch.abort();return}
   if(writing)return
   if(returnToPrompt)return returnToPrompt()
   if(!form.hidden&&returnToList)void browse(kind,true)
@@ -355,7 +424,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
     try{await onSave(item,saveSource,editing)}catch{linkFailed=true}
    }
    if(applyOnSave)applyStyle(item.payload,item.name,true)
-   if(returnToList)await browse(kind,true)
+   if(returnToList){defaults=false;await browse(kind,true)}
    else{
     closeDialog()
     flash('Saved “'+item.name+'” to My '+kind+'s.')

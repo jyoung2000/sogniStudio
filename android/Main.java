@@ -125,7 +125,7 @@ public class Main extends Activity {
  }
  public void onBackPressed(){
   if(web==null||!trustedDocument){moveTaskToBack(true);return;}
-  web.evaluateJavascript("(function(){var d=document.querySelector('dialog[open]');if(d){if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true;}return false;})()",
+  web.evaluateJavascript("(function(){var d=document.querySelector('#bikeDialog[open]')||document.querySelector('dialog[open]');if(d){if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true;}return false;})()",
    new ValueCallback<String>(){
     public void onReceiveValue(String result){
      if(screen==Main.this&&!"true".equals(result))moveTaskToBack(true);
@@ -480,7 +480,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.24 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.25 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

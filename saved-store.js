@@ -15,7 +15,9 @@ function checkKind(kind){
 function styleFields(style){
  const {preset,strength,notes}=style??{}
  if([preset,strength,notes].some(v=>typeof v!=='string'))throw Error('Choose a style and check its strength and notes.')
- return {preset,strength,notes}
+ const base=style.basePrompt
+ if(base!==undefined&&(typeof base!=='string'||!base.trim()||base.length>600))throw Error('Check the base style prompt.')
+ return {preset,strength,notes,...(base!==undefined?{basePrompt:base}:{})}
 }
 function payloadFields(kind,payload){
  if(kind==='style')return styleFields(payload)

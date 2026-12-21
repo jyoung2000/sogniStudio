@@ -55,6 +55,9 @@ test('wire schema omits local metadata and reconstructs indexed names and pins',
   const custom={...row,payload:{preset:'none',strength:'Subtle',notes:'Soft violet dusk'}}
   const round=await decodeEntry('style',id,await encodeEntry('style',custom))
   assert.deepEqual(round.payload,custom.payload)
+  const edited={...row,payload:{...style,basePrompt:'High contrast on pearl paper.'}}
+  assert.deepEqual((await decodeEntry('style',id,await encodeEntry('style',edited))).payload,edited.payload)
+  await assert.rejects(encodeEntry('style',{...row,payload:{...style,basePrompt:'@private'}}))
 })
 test('full ten-minute script with exact text, empty shots, continuity and named look',async()=>{
   const shots=['  Enter @Nova.\n🏝️',...Array(38).fill(''),'End at the pier.']

@@ -305,7 +305,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 .savedActions button:not(.primary),.savedReuse,.savedMore,#savedCancel { background: #eff3f8; }
 .savedActions button,#savedBar button { min-height: 42px; }
 #savedBar #deleteEntry,#savedProblem:not(:empty),#reverseDialog #reverseError { color: var(--danger); }
-#savedDialog .savedSample [data-look=none] span { background: #e8eef7; color: var(--muted); }
+
 #reversePick { background: #f0f7ff; border-color: #8bbdf2; color: var(--action); }
 #reverseViewer :is(img,video) { background: var(--page); }
 #reverseDialog #reverseProgress { color: var(--ink); }

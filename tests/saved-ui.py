@@ -39,7 +39,7 @@ def exercise(browser, url, mobile):
                 return req.fulfill(json={'jobs': [], 'running': False, 'message': 'Ready'})
             if not mobile and path == '/archive/status':
                 return req.fulfill(json={'enabled': False, 'running': False, 'items': []})
-            if path == '/' or path.endswith(('.html', '.css', '.js', '.wasm', '.json', '.ico')):
+            if path in ('/', '/style-stock.webp', '/style-bikes.webp') or path.endswith(('.html', '.css', '.js', '.wasm', '.json', '.ico')):
                 return req.continue_()
         blocked.append((request.method, request.url))
         req.abort()

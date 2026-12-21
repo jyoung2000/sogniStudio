@@ -12,6 +12,7 @@ import {imageReferenceSpec,bindImageReferences} from './image-references.mjs'
 import {referenceImageModel} from './image-flow.mjs'
 let protection,cloudInputs,videoControls,initialized=false
 import {coverage,hostedCoverage,badgeText} from './coverage.mjs'
+import {bikePreviews} from './bike-previews.js'
 import {setupStyleCapture} from './style-capture.js'
 import {analyzeStyle} from './style-vision.js'
 import {createStyleTest} from './style-test.mjs'
@@ -53,10 +54,11 @@ const count=()=>plan().length
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
 let current=0,customDuration=false,library,catalogUI,account,backup,saved,pairing
 const attached=[]
+const bikes=bikePreviews(testCapture)
 const visual=styleControls(selection=>{
  $('saveStyle').disabled=!selection
  $('activeStyleTitle').textContent=selection?.customName||'Visual style'
-})
+},bikes)
 for(let i=0;i<40;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
 // The first textarea edits the master brief or shot one. Keep the inactive
 // draft separate. Only the selected mode contributes to a queue snapshot.
@@ -1571,7 +1573,7 @@ function applySavedStyle(payload,name,fromEditor=false){
  let prior
  try{prior=visual.snapshot()}catch{}
  if(!fromEditor&&($('visualNotes').value.trim()||prior)&&
-   (prior?.preset!==payload.preset||prior?.strength!==payload.strength||prior?.notes!==payload.notes)&&
+   (prior?.basePrompt!==payload.basePrompt||prior?.preset!==payload.preset||prior?.strength!==payload.strength||prior?.notes!==payload.notes)&&
    !confirm('Replace the current style with “'+name+'”? Your prompt will stay the same.'))return false
  visual.restore({...payload,customName:name})
 }
@@ -1650,7 +1652,7 @@ async function analyzeCapture(options){
  }catch(err){throw Error(safe(err))}
  finally{account.generation(apiKey)}
 }
-async function testCapture({notes,signal}){
+async function testCapture({notes,direction,signal}){
  const apiKey=account.value(),epoch=historyGeneration
  const current=()=>historyGeneration===epoch&&account.value()===apiKey&&!signal.aborted
  if(!apiKey)throw Error('Enter your Sogni key in Settings before testing a style.')
@@ -1665,10 +1667,10 @@ async function testCapture({notes,signal}){
    Takechain.background?.(true,'Testing your style')
    const res=await fetch('style-stock.webp',{signal,redirect:'error'})
    if(!res.ok)throw Error()
-   preview=await createStyleTest(SogniClient,apiKey,notes,await res.blob(),current)
+   preview=await createStyleTest(SogniClient,apiKey,direction?{direction}:notes,await res.blob(),current)
   }else{
    const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain':'1',...protection.headers(),'api-key':apiKey,'Content-Type':'application/json'},
-    body:JSON.stringify({notes}),redirect:'error',cache:'no-store',signal})
+    body:JSON.stringify(direction?{direction}:{notes}),redirect:'error',cache:'no-store',signal})
    if(!res.ok)throw Error()
    preview=await res.blob()
   }
@@ -1684,8 +1686,9 @@ async function testCapture({notes,signal}){
   if(mobile)Takechain.background?.(false,'')
  }
 }
-async function saveCapture(options){
+async function saveCapture(options,image){
  const {style}=await saveCapturedStyle(options)
+ await bikes.remember(style.payload,image).catch(()=>{})
  visual.restore({...style.payload,customName:style.name})
  await saved.refresh()
  visual.prompt()
@@ -1926,7 +1929,7 @@ function installUI(){
  $('reverseOpen').onclick=()=>reverse.open()
  capture=setupStyleCapture({analyze:analyzeCapture,test:testCapture,save:saveCapture,locked:()=>busy||makingSheet||previewing,flash})
  $('captureStyle').onclick=()=>capture.open()
- saved=savedLibrary({results:links.results,onSave:links.onSave,readPrompt:promptDraft,readStyle:visual.snapshot,
+ saved=savedLibrary({bikes,refreshDefault:visual.refreshDefault,results:links.results,onSave:links.onSave,readPrompt:promptDraft,readStyle:visual.snapshot,
   applyStyle:applySavedStyle,applyPrompt:applySavedPrompt,flash,locked:()=>busy})
  for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
   selectMedia(filter.dataset.media)

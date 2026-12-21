@@ -91,7 +91,8 @@ test('The preview endpoint accepts style text only, renders the local asset and 
   const request=(body,headers={})=>fetch(url,{method:'POST',
    headers:{'Content-Type':'application/json','api-key':'demo',...headers},body})
   for(const data of [{notes,model:'other'},{notes,stock:'person.jpg'},{notes,numberOfMedia:10},
-   {notes:'@photo'},[],{},null,{notes:'x'.repeat(4200)}]){
+   {notes:'@photo'},{direction:'anything'},{direction:'Use this visual style — @secret'},
+   {direction:'Use this visual style — dots',model:'other'},{notes:{direction:'Use this visual style — dots'}},[],{},null,{notes:'x'.repeat(4200)}]){
    assert.equal((await request(JSON.stringify(data))).status,400)
   }
   const body=JSON.stringify({notes})

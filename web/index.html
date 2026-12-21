@@ -82,6 +82,7 @@
 <button id=saveStyle data-icon=bookmark disabled>Save style</button>
 </div>
 <div id=looks role=group aria-label="Style presets"></div>
+<button id=editPreset class=link hidden>Edit preset prompt</button>
 <label for=visualNotes>Custom direction</label>
 <textarea id=visualNotes rows=2 maxlength=600 placeholder="Soft window light, cobalt shadows, handmade textures…"></textarea>
 <h3>Style strength</h3>
@@ -263,6 +264,10 @@
 <div id=savedList hidden>
 <div class=savedSearchRow><input type=search id=savedSearch autocomplete=off placeholder="Search by name or text" aria-label="Search saved entries">
 <button type=button id=newEntry>+ New</button></div>
+<div id=styleLibraryTools hidden>
+<div role=group aria-label="Style library"><button id=showSavedStyles>Saved</button><button id=showDefaults>Defaults</button></div>
+<button id=missingBikes class=link>Generate missing previews</button>
+</div>
 <div id=savedResults></div>
 </div>
 <form id=savedForm hidden>

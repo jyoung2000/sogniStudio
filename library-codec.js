@@ -24,9 +24,10 @@ function name(value,max){
 }
 function style(input,attached=false){
   const preset=text(input?.preset,32),strength=text(input.strength,16),notes=text(input.notes,600)
-  const snapshot=styleSnapshot({preset,strength,notes})
-  check(snapshot&&snapshot.preset===preset&&snapshot.strength===strength)
   const value={preset,strength,notes}
+  if(input.basePrompt!==undefined)value.basePrompt=text(input.basePrompt,600)
+  const snapshot=styleSnapshot(value)
+  check(snapshot&&snapshot.preset===preset&&snapshot.strength===strength)
   if(attached&&input.customName!==undefined)value.customName=name(input.customName,80)
   return value
 }

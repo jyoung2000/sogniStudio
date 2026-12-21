@@ -1,4 +1,4 @@
-# Takechain Studio 0.24
+# Takechain Studio 0.25
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -179,11 +179,19 @@ If a template pauses for approval, open **Queue → Review and approve**. Check 
 
 ### Style
 
-<img alt="Match a style from an image or pick a preset" src="docs/style.png" width="290">
+<img alt="Bicycle comparison across the 11 built-in looks" src="web/style-bikes.webp" width="360">
 
 In **Create**, select **Image** or **Video** and open **Style** below **References**. Pick one of 11 illustrated presets or use **No preset** and write your own direction. Combine notes with a preset and set the strength to Subtle, Balanced or Bold. Review the preview and tap **Continue to prompt**. **Reset** removes the look.
 
 The app adds the visual direction at render time to each H3 shot, supported single-model image and video prompts, and supported prompt-based visual steps in a hosted workflow. Each job keeps its own choice. **Reuse settings** restores it alongside the original editable text. Style strength changes the prompt wording, so the result depends on the model. This control is separate from Screenwriter and needs no extra AI call.
+
+### Compare and edit bike previews
+
+**My styles → Defaults** lists the 11 built-in looks. Choose **Edit prompt**, adjust the wording and tap **Save default**. **Reset to original** restores the factory text in the editor. Tap **Save default** to keep it. You can also choose a look directly in Create and use its edit button. Custom default wording is local to this installation. Named copies keep their own wording when saved or synced, and existing jobs keep their original direction.
+
+**My styles → Saved** shows the same bicycle for each style. Built-in examples are bundled. Untested custom prompts use an approximate illustration. Tap a thumbnail to compare it with the original. **Test on bike** runs a Sogni edit using the style prompt, including its strength. A result approved in **Match a style** is reused automatically. Changing the wording or strength selects a different preview.
+
+**Generate missing previews** checks all saved styles and asks before starting any edits. Matching directions share a single test. You can stop the remaining edits. A submitted edit may still finish and use plan capacity or Sparks. The most recent 160 tested thumbnails stay on this device. They are separate from synced text. Opening the style library never starts a render.
 
 ### Match a style from a picture
 
@@ -194,7 +202,7 @@ The app adds the visual direction at render time to each H3 shot, supported sing
 
 ### My prompts and My styles
 
-<img alt="Search saved prompts or reuse a single shot from a sequence" src="docs/prompts.png" width="290"> <img alt="Personal styles with a pinned favorite" src="docs/styles.png" width="290">
+<img alt="Search saved prompts or reuse a single shot from a sequence" src="docs/prompts.png" width="290">
 
 - In **Create → Prompt**, tap **Save prompt** and give it a name. For H3, save a whole-video prompt, one shot or a full sequence with its duration, blank continuation shots and continuity notes. Check **Include style** to keep a copy of the current look with the prompt.
 - In **My prompts**, choose **Use** to load a draft or **Append** to add just the text to the current prompt. A saved shot can be used for an image or video. For a sequence, choose a single shot from its dropdown or tap **Use sequence** to open the whole H3 timeline. Hosted tools use the instructions from the first workflow step.
@@ -259,7 +267,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.23 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.24 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -280,8 +288,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.24-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.24
+    docker load -i Takechain-0.25-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.25
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

@@ -1,44 +1,40 @@
-/* Visual direction. The repeating landscape is an original CSS swatch,
-   never an uploaded reference or an example returned by a model. */
 #strengths{display:flex;gap:5px;padding:4px;border-radius:13px}
 #strengths button{background:none;padding:10px 4px;border-radius:10px}
 #looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #looks button{font-size:12px;padding:0 0 8px;overflow:hidden;border:1px solid #383943;background:#1c1d24;font-weight:550;border-radius:12px}
 #looks [aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#352722;box-shadow:0 0 0 1px var(--accent)}
-:is(#looks button,.savedSample>div) span{
-  display:block;position:relative;isolation:isolate;aspect-ratio:1.7;overflow:hidden;
-  margin-bottom:7px;background:var(--texture,linear-gradient(transparent,transparent)),
-    radial-gradient(circle at 64% 43%,var(--sun) 0 16%,transparent 17%),
-    linear-gradient(164deg,var(--sky),var(--horizon) 70%);
-}
-:is(#looks,.savedSample) span:before,:is(#looks,.savedSample) span:after{content:'';position:absolute;inset:0;z-index:-1}
-:is(#looks,.savedSample) span:before{background:var(--distant);clip-path:polygon(0 49%,18% 32%,44% 65%,54% 51%,78% 68%,100% 39%,100% 100%,0 100%)}
-:is(#looks,.savedSample) span:after{background:var(--near);clip-path:polygon(0 54%,25% 62%,45% 84%,62% 74%,80% 71%,100% 53%,100% 100%,0 100%)}
-:is(#looks,.savedSample) [data-look=none] span{background:linear-gradient(145deg,#403d49,#23242e)}
-:is(#looks,.savedSample) [data-look=none] span:before{width:24px;height:24px;border:2px solid currentColor;border-radius:50%;clip-path:none;margin:auto}
-:is(#looks,.savedSample) [data-look=none] span:after{width:26px;height:2px;clip-path:none;transform:rotate(-45deg);background:currentColor;margin:auto}
-:is(#looks,.savedSample) [data-look=film]{--sky:#26415d;--sun:#ffe2b1;--horizon:#ff9957;--distant:#774854;--near:#14293a}
-:is(#looks,.savedSample) [data-look=film] span{border-block:5px solid #08090c}
-:is(#looks,.savedSample) [data-look=natural]{--sky:#6f9aba;--sun:#ecf7ed;--horizon:#d9e1c3;--distant:#6a8d79;--near:#284a43}
-:is(#looks,.savedSample) [data-look=neon]{--sky:#211350;--sun:#ff83da;--horizon:#e5259f;--distant:linear-gradient(45deg,#61ede9,#5637bf);--near:#231443;--texture:repeating-linear-gradient(#18092c42 0 1px,transparent 1px 4px)}
-:is(#looks,.savedSample) [data-look=anime]{--sky:#357ddf;--sun:#fffde6;--horizon:#88e6ff;--distant:linear-gradient(150deg,#f5f0e6 0 37%,#7d90d4 37% 65%,#ecabcc 65%);--near:#264782}
-:is(#looks,.savedSample) [data-look=watercolor]{--sky:#bfa4d1;--sun:#f9c88d;--horizon:#fff6de;--distant:#7ba5b999;--near:#638978c4}
-:is(#looks,.savedSample) [data-look=watercolor] span:before,:is(#looks,.savedSample) [data-look=watercolor] span:after{filter:blur(2px);clip-path:none;inset:50% 15% -10% -10%;border-radius:54% 60% 20% 20%;transform:rotate(14deg)}
-:is(#looks,.savedSample) [data-look=watercolor] span:after{inset:62% -25% -70% 11%;transform:rotate(-28deg)}
-:is(#looks,.savedSample) [data-look=mono]{--sky:#17191e;--sun:#f6f8f9;--horizon:#b2b7c1;--distant:#3d4248;--near:#111215;--texture:repeating-linear-gradient(125deg,#10101466 0 6px,transparent 6px 18px)}
-:is(#looks,.savedSample) [data-look=retro]{--sky:#8d8077;--sun:#fff1b7;--horizon:#f3d18f;--distant:#c6714a;--near:#673d3c;--texture:repeating-linear-gradient(#f4b28435 0 1px,transparent 1px 3px)}
-:is(#looks,.savedSample) [data-look=comic]{--sky:#ffdb58;--sun:#fe5833;--horizon:#ffdc4b;--distant:#f55731;--near:#19172b;--texture:radial-gradient(#44203673 .8px,transparent 1px)}
-:is(#looks,.savedSample) [data-look=comic] span{background-size:4px 4px,auto,auto}
-:is(#looks,.savedSample) [data-look=clay] span{background:radial-gradient(circle at 67% 31%,#ffdfa6,#e5975d 15%,#ac6950 19%,transparent 20%),linear-gradient(#579aaf,#ddceaf)}
-:is(#looks,.savedSample) [data-look=clay] span:before,:is(#looks,.savedSample) [data-look=clay] span:after{clip-path:none;border-radius:50%;inset:36% 36% -40% -29%;background:radial-gradient(ellipse at 70% 12%,#e79275,#a0453f 57%,#582f35)}
-:is(#looks,.savedSample) [data-look=clay] span:after{inset:54% -32% -60% 18%;background:radial-gradient(ellipse at 38% 10%,#9accaa,#34776c 54%,#24525c)}
-:is(#looks,.savedSample) [data-look=pastel]{--sky:#c0baec;--sun:#fff3da;--horizon:#ffcabc;--distant:#c49bc3;--near:#85bbb3}
-:is(#looks,.savedSample) [data-look=pixel]{--sky:#5049af;--sun:#ffdb5a;--horizon:#ff84aa;--distant:#9266ac;--near:#362872}
-:is(#looks,.savedSample) [data-look=pixel] span:before{clip-path:polygon(0 50%,10% 50%,10% 37%,27% 37%,27% 50%,35% 50%,35% 64%,75% 64%,75% 53%,89% 53%,89% 38%,100% 38%,100% 100%,0 100%)}
-:is(#looks,.savedSample) [data-look=pixel] span:after{clip-path:polygon(0 60%,18% 60%,18% 70%,34% 70%,34% 82%,68% 82%,68% 74%,85% 74%,85% 64%,100% 64%,100% 100%,0 100%)}
 #visualNotes{min-height:68px}
 #styleEditor h3{font-size:13px;font-weight:500;margin:13px 0 6px;color:#c1c1cf}
 #stylePreview{border-left:2px solid var(--accent);padding:0 10px;color:#e7d8d3;font-size:13px;margin:16px 0 10px}
 #applyStyle{margin:13px 0 6px}
 @media(min-width:530px){#looks{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:350px){#looks button{font-size:11px}}
+
+/* Stock bicycle comparison, including locally cached Sogni test frames. */
+.bikeTile {display:block;width:100%;aspect-ratio:1;background-repeat:no-repeat;background-color:#e7effa}
+#looks .bikeTile {margin:0 0 7px}
+#savedDialog .savedSample {border:0;padding:0;margin:0;overflow:hidden;border-radius:12px;width:clamp(72px,22vw,106px);background:transparent}
+#savedDialog .savedStyleFields .savedSample {margin-top:20px}
+#savedDialog .savedEntry:has(.savedSample) .savedActions button {min-width:0;flex:1 1 0}
+.savedTop:has([data-source=estimate]) small::after {content:' · Approx.'}
+.savedTop:has([data-source=test]) small::after {content:' · Tested'}
+#editPreset {margin:8px 0 0;min-height:42px;color:#0663cc}
+#bikeDialog {box-sizing:border-box;width:min(94vw,530px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;background:white;border:0;border-radius:22px;padding:18px;color:#122a46}
+#bikeDialog::backdrop {background:#0e284769}
+#bikeDialog h2,#bikeDirection,#bikeError {overflow-wrap:anywhere}
+#bikeClose {width:auto;min-height:42px;flex:none}
+.bikeCompare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0 14px}
+.bikeCompare figure {margin:0;text-align:center}
+.bikeCompare :is(img,.bikeTile) {display:block;width:100%;aspect-ratio:1;border-radius:13px}
+.bikeCompare figcaption {margin-top:6px;font-size:13px;color:#48617f}
+#bikeDialog small {margin:7px 0;line-height:1.5}
+#bikeDialog textarea {min-height:104px}
+#bikeError:empty {display:none}
+#bikeError {color:#a33c27}
+#bikeTest {background:#e9f3ff;color:#065ab6;margin:10px 0 0}
+#bikeActions {display:flex;align-items:center;gap:10px;margin-top:15px}
+#bikeActions button {flex:1;white-space:normal;min-height:46px;padding:9px 4px;font-size:14px}
+#styleLibraryTools>div {display:flex;gap:4px;background:#ebf1f9;border-radius:14px;padding:4px;margin:2px 0 10px}
+#styleLibraryTools button {padding:9px 4px;font-size:14px;color:#41607f;background:transparent;min-height:40px}
+#styleLibraryTools button[aria-pressed=true] {color:#0663cc;background:white;box-shadow:0 1px 4px #233b5f1f;border-radius:11px}
+#styleLibraryTools #missingBikes {margin:-4px 0 7px;color:#0663cc}
