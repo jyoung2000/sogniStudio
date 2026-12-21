@@ -20,6 +20,7 @@ function matches(p,j,info){
  if(p.media!==(j.mode==='workflow'?'workflow':info.media))return false
  const target=p.shots.map(clean),shots=info.shots.map(clean)
  if(!p.duration&&target.length===1)return !!target[0]&&shots.includes(target[0])
+ if((p.promptMode==='whole')!==(j.promptMode==='whole'))return false
  return target.length===shots.length&&target.every((s,i)=>s===shots[i])&&
   clean(p.identity)===clean(j.identity)&&p.duration===(j.duration??shots.length*15)
 }

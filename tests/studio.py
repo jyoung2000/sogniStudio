@@ -29,6 +29,8 @@ with sync_playwright() as p:
             page.screenshot(path=os.environ['PREVIEW']+'/'+name+'.png')
     click=page.click
     snap('create')
+    page.select_option('#workflow','Reference to video')
+    click('#perShot')
     click('#browseModel')
     assert page.locator('.modelEntry').count()>=7
     snap('models')
@@ -77,6 +79,22 @@ with sync_playwright() as p:
     click('#add');page.wait_for_selector('.job:nth-child(2)')
     second=saved()[1]
     assert len(second['params']['contextImages'])==2 and 'copper' in second['prompt']
+    # Both autocomplete and manually typed handles can switch the default
+    # text workflow to reference mode without moving the caret to shot 1.
+    page.reload();page.wait_for_selector('#add:enabled')
+    click('#perShot')
+    page.fill('#s0','Start')
+    page.locator('#shotTabs button').nth(1).click()
+    page.fill('#s1','Now @No')
+    click('#shots .tag')
+    assert page.input_value('#s0')=='Start'
+    assert page.input_value('#s1').strip()=='Now @Nova'
+    assert page.is_visible('#s1') and page.input_value('#workflow')=='Reference to video'
+    page.reload();page.wait_for_selector('#add:enabled')
+    page.fill('#s0','@Nova travels north.')
+    click('#add');page.wait_for_selector('.job:nth-child(3)')
+    assert page.input_value('#workflow')=='Reference to video'
+    assert saved()[2]['photos']==2
     assert not errors,errors
     print('PASS · model filtering, 3 min, persona creation, vision, 12-shot Screenwriter, persistent queue, Qwen Edit')
     browser.close()

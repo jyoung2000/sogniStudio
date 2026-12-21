@@ -28,10 +28,25 @@ export function validateReferences(refs){
   throw Error('Use 2–15 second videos, 15 seconds combined.')
 }
 export const isControl=id=>id==='minimax-h3-ref2va-fp8_v2v_controlnet'
+// Keep to the H3 text workflows whose frame and size grids we support.
+// Other text models still use their own single-request parameters.
+const textModels=new Set([
+ 'minimax-h3-fastvideo-int8_t2v_turbo','minimax-h3-fastvideo-int8_t2v_turbo_2stage',
+ 'minimax-h3-fl2va-fp8_t2v','minimax-h3-fl2va-fp8_t2v_balanced','minimax-h3-fl2va-fp8_t2v_turbo'
+])
+export const isTextSequence=id=>textModels.has(id)
 // The queued reference remains whole. Each SDK call gets a fresh cut at the
 // cumulative offset (the two final shots can be shorter than 15 seconds).
 export function sourceWindow(job,index){
  const plan=sequencePlan(job)
+ if(!Number.isInteger(index)||!plan[index])throw Error('Invalid shot number.')
+ if((isTextSequence(job.model)||job.promptMode==='whole')&&!job.shots[0]?.trim())
+  throw Error('Write a video prompt first.')
+ if(isTextSequence(job.model)){
+  if(job.refs.length)throw Error('Remove references or choose Reference to video to use them.')
+  if(job.pin)throw Error('Text to video cannot pin a previous frame. Choose Reference to video for keyframes.')
+  return
+ }
  const videos=job.refs.filter(a=>a.kind==='video')
  const source=videos.find(a=>a.timeline)
  const control=isControl(job.model)
@@ -53,7 +68,22 @@ export function sourceWindow(job,index){
  return {source,start:start+plan.slice(0,index).reduce((n,d)=>n+d,0),seconds}
 }
 
-async function sequenceRequest(job,index,cut){
+// A whole-video brief stays editable as one string. Derive the beat at
+// render time so resuming a queued job uses the exact same time range.
+function actionFor(j,index,continuation=''){
+ if(j.promptMode!=='whole')
+  return j.shots[index]||continuation+j.shots.slice(0,index).filter(Boolean).at(-1)
+ const plan=sequencePlan(j)
+ if(plan.length===1)return j.shots[0]
+ const start=plan.slice(0,index).reduce((a,b)=>a+b,0)
+ const end=start+plan[index],total=j.duration??plan.length*15
+ const beat=index===0?'Establish the scene and begin the action.':
+  'Continue the action in progress without repeating the opening or resetting the scene.'
+ const ending=end===total?'Complete the final beat as described.':'Keep the action moving into the next shot. Reserve the ending for the final shot.'
+ return `Full story: ${j.shots[0]}\nRender only seconds ${start}–${end} of ${total} (part ${index+1} of ${plan.length}). ${beat} ${ending} Keep the subjects, wardrobe, lighting and screen direction consistent unless the story changes them. Speak dialogue only during its matching action.`
+}
+
+export async function sequenceRequest(job,index,cut){
  const window=sourceWindow(job,index)
  if(!window)return request(job,index)
  if(!cut)throw Error('Reference video preparation is unavailable.')
@@ -68,7 +98,7 @@ async function sequenceRequest(job,index,cut){
   tags.set(image.tag,'the appearance reference')
   if(image.persona)tags.set(image.persona,'the reference character')
  }
- const text=[j.personaText,j.identity,j.shots[index]||j.shots.slice(0,index).filter(Boolean).at(-1)]
+ const text=[j.personaText,j.identity,actionFor(j,index)]
   .filter(Boolean).join('\n').replace(/@[\w-]+/g,t=>tags.get(t)??t)
  return {type:'video',network:'fast',numberOfMedia:1,modelId:j.model,billingMode:'subscription',tokenType:'spark',
   frames:124+17*Math.max(0,Math.ceil((24*seconds-124)/17)),
@@ -124,8 +154,24 @@ function workflowInput(j){
 }
 async function request(j,i){
  const seconds=sequencePlan(j)[i]
- if(!seconds)throw Error('Invalid shot number.')
  const frames=124+17*Math.max(0,Math.ceil((24*seconds-124)/17))
+ // Two-stage models double the requested canvas on the worker.
+ const scale=j.model.endsWith('_2stage')?2:1
+ const turbo=j.model==='minimax-h3-ref2va-fp8_r2v_turbo'
+ const long=turbo?960:1344,short=turbo?544:768,square=turbo?704:768
+ const width=(j.square?square:j.portrait?short:long)/scale
+ const height=(j.square?square:j.portrait?long:short)/scale
+ const video={type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',
+  modelId:j.model,frames,generateAudio:true,width,height}
+ if(isTextSequence(j.model)){
+  const action=actionFor(j,i,'Continue the previous action naturally. ')
+  const text=styled([j.identity,action].filter(Boolean).join('\n'),j)
+  return {...video,positivePrompt:`integrated_multimodal_description: [Shot 1] ${text}
+
+overall_soundscape: Follow the described sounds and dialogue. Keep ambient sound consistent with the scene.
+
+non_diegetic_music: None unless requested.`}
+ }
  validateReferences(j.refs)
  const groups=new Map(),defs=[],retain=[],map=new Map(),images=[],videos=[],audio=[],sound=[]
  for(const a of j.refs){
@@ -167,7 +213,7 @@ async function request(j,i){
  const replace=s=>s.replace(/@[\w-]+/g,t=>map.get(t)??t)
  const guided=videos.some(a=>a.timeline)
  const continuation=guided?'':'Continue the previous action naturally. '
- const action=replace(j.shots[i]||continuation+j.shots.slice(0,i).filter(Boolean).at(-1))
+ const action=replace(actionFor(j,i,continuation))
   +(guided?' Follow the timing, camera movement and action of this section of <Video 1>.':'')
  const positivePrompt=`subject_definitions:
 ${defs.join('\n')}
@@ -186,13 +232,7 @@ ${sound.join(' ')} Keep ambient sound consistent with the described scene.
 
 non_diegetic_music:
 None unless requested.`
- // Two-stage models double the requested canvas on the worker.
- const scale=j.model.endsWith('_2stage')?2:1
- const turbo=j.model==='minimax-h3-ref2va-fp8_r2v_turbo'
- const long=turbo?960:1344,short=turbo?544:768,square=turbo?704:768
- const width=(j.square?square:j.portrait?short:long)/scale
- const height=(j.square?square:j.portrait?long:short)/scale
- return {type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',modelId:j.model,positivePrompt,frames,generateAudio:true,width,height,
+ return {...video,positivePrompt,
  ...(images.length?{referenceImage:images[0].file}:{}),...(images.length>1?{contextImages:images.slice(1).map(a=>a.file)}:{}),
  ...(audio.length?{referenceAudio:audio[0].file}:{}),...(audio.length>1?{referenceAudios:audio.slice(1).map(a=>a.file)}:{}),
  ...(videos.length?{referenceVideo:videos[0].file,referenceVideoDurations:videos.map(a=>a.seconds)}:{}),...(videos.length>1?{referenceVideos:videos.slice(1).map(a=>a.file)}:{})}

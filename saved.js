@@ -26,7 +26,8 @@ const styleLabel=s=>[s.customName||(s.preset==='none'?'Custom':styleTitle(s.pres
 function describe({kind,payload:p}){
  if(kind==='style')return styleLabel(p)
  const media={video:'Video',image:'Image',audio:'Audio',text:'Text',model:'3D',workflow:'Workflow'}[p.media]||'Prompt'
- return [media,p.duration&&durationLabel(p.duration),p.shots.length>1&&p.shots.length+' shots',p.style&&styleLabel(p.style)].filter(Boolean).join(' · ')
+ const mode=p.promptMode==='whole'?'One prompt':p.shots.length>1&&p.shots.length+' shots'
+ return [media,p.duration&&durationLabel(p.duration),mode,p.style&&styleLabel(p.style)].filter(Boolean).join(' · ')
 }
 function content({kind,payload:p}){
  if(kind==='style')return p.notes.trim()||styleSnapshot(p)?.direction||''
@@ -77,12 +78,12 @@ function styleFields(root,payload){
  return read
 }
 function promptFields(root,payload,active,editing){
- const p=payload
- const inputs=p.shots.map((text,i)=>area('savedShot'+i,text,p.shots.length>1?2:5))
+ const p=payload,whole=p.promptMode==='whole'
+ const inputs=(whole?p.shots.slice(0,1):p.shots).map((text,i)=>area('savedShot'+i,text,!whole&&p.shots.length>1?2:5))
  const identity=area('savedIdentity',p.identity,2)
  const shotFields=el('div')
  let scope
- if(p.duration&&!editing){
+ if(p.duration&&!editing&&!whole){
   const options=[['all','Full sequence · '+durationLabel(p.duration)+' · '+inputs.length+' shot'+(inputs.length===1?'':'s')]]
   inputs.forEach((_,i)=>options.push([String(i),'Shot '+(i+1)+' only']))
   const all=p.shots.filter(s=>s.trim()).length>1||p.identity?.trim()||!p.shots[active]?.trim()
@@ -95,7 +96,8 @@ function promptFields(root,payload,active,editing){
   shotFields.replaceChildren()
   inputs.forEach((field,i)=>{
    if(full()||i===Number(scope?.value||0)){
-    shotFields.append(label(full()?'Shot '+(i+1):'Prompt',field.id),field)
+    const title=whole?'Video prompt · '+durationLabel(p.duration):full()?'Shot '+(i+1):'Prompt'
+    shotFields.append(label(title,field.id),field)
     if(i>0&&full())field.placeholder='Leave blank to continue the previous shot'
    }
   })
@@ -114,7 +116,9 @@ function promptFields(root,payload,active,editing){
  return ()=>{
   const shots=full()?inputs.map(f=>f.value):[inputs[Number(scope?.value||0)].value]
   if(!shots.some(text=>text.trim()))throw Error('Write a prompt before saving.')
-  return {media:p.media,shots,...(full()?{duration:p.duration,identity:identity.value}:{}),...(include?.checked?{style:p.style}:{})}
+  if(whole)while(shots.length<p.shots.length)shots.push('')
+  return {media:p.media,shots,...(whole?{promptMode:'whole'}:{}),
+   ...(full()?{duration:p.duration,identity:identity.value}:{}),...(include?.checked?{style:p.style}:{})}
  }
 }
 
@@ -278,10 +282,10 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   }
   let index=null
   const actions=el('div','','savedActions')
-  const apply=action(p.duration?'Use sequence':'Use','use',()=>use(entry,false,index),'primary')
+  const apply=action(p.promptMode==='whole'?'Use prompt':p.duration?'Use sequence':'Use','use',()=>use(entry,false,index),'primary')
   const append=action('Append','append',()=>use(entry,true,index))
   append.hidden=!!p.duration
-  if(p.duration){
+  if(p.duration&&p.promptMode!=='whole'){
    const choices=[['all','Full sequence · '+durationLabel(p.duration)]]
    p.shots.forEach((text,i)=>{if(text.trim())choices.push([String(i),'Shot '+(i+1)+' only'])})
    const scope=select('',choices,'all')

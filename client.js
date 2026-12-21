@@ -1,3 +1,7 @@
+import {setupStyleCapture} from './style-capture.js'
+import {analyzeStyle} from './style-vision.js'
+import {createStyleTest} from './style-test.mjs'
+import {saveCapturedStyle} from './saved-store.js'
 import {setupLearning} from './learning.js'
 import {generationLinks,details} from './generation-links.js'
 import {setupReverse} from './reverse-ui.js'
@@ -14,7 +18,7 @@ import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
-import {render,extension,shotPlan,sequencePlan,sourceWindow,isControl} from './engine.mjs'
+import {render,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
@@ -33,20 +37,69 @@ const visual=styleControls(selection=>{
  $('activeStyleTitle').textContent=selection?.customName||'Visual style'
 })
 for(let i=0;i<40;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><label for=s'+i+'></label><textarea rows=3 id=s'+i+' placeholder="'+(i?'Continue the previous action or use Screenwriter':'Describe the scene. Type @ to add a reference…')+'"></textarea></div>')
+// The first textarea edits the master brief or shot one. Keep the inactive
+// draft separate. Only the selected mode contributes to a queue snapshot.
+let promptMode='whole',otherDraft
+const whole=()=>sequence()&&promptMode==='whole'
+const textVideo=()=>sequence()&&isTextSequence($('model').value)
+const longModel=id=>isSequence(id)||isTextSequence(id)
+function restoreMode(value){
+ promptMode=value==='whole'?'whole':'shots'
+ otherDraft=undefined
+}
+function hasDraftText(){
+ return fields.some(f=>f.value.trim())||otherDraft?.some(s=>s.trim())
+}
+function switchPromptMode(next){
+ if(!sequence()||next===promptMode||busy)return
+ const outgoing=fields.slice(1).map(f=>f.value)
+ const incoming=otherDraft||[outgoing[0]]
+ fields.slice(1).forEach((f,i)=>f.value=incoming[i]||'')
+ otherDraft=outgoing
+ promptMode=next
+ previous=null;$('undo').disabled=true;$('writerStatus').textContent=''
+ showShot(0)
+}
+$('wholePrompt').onclick=()=>switchPromptMode('whole')
+$('perShot').onclick=()=>switchPromptMode('shots')
+function shapeDisplay(){
+ const buttons=[...$('formatIcons').children]
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===$('shape').selectedIndex)))
+}
+Array.from($('formatIcons').children).forEach((b,i)=>b.onclick=()=>{
+ $('shape').selectedIndex=i;shapeDisplay()
+})
+$('shape').onchange=shapeDisplay
+function paintPromptMode(){
+ const single=whole()
+ $('promptMode').hidden=!sequence()
+ $('wholePrompt').setAttribute('aria-pressed',String(single))
+ $('perShot').setAttribute('aria-pressed',String(!single))
+ $('shotHeader').hidden=!sequence()||single
+ $('writerTask').hidden=single||!sequence()
+ $('ai').textContent=single||!sequence()?'Improve prompt':'Improve shots'
+ $('expandShots').hidden=!single||count()===1
+ $('expandShots').textContent='Write '+count()+' shot prompts'
+ $('s0').placeholder=single?'Describe your video from start to finish…':sequence()?'Describe the opening shot…':$('kind').value==='image'?'Describe the image you have in mind…':'Describe the result…'
+ $('shots').classList.toggle('showTimes',sequence()&&!single)
+ shapeDisplay()
+}
+
 function showShot(i){
+ paintPromptMode()
  const durations=plan()
- current=i>=durations.length?0:i
+ current=whole()||i>=durations.length?0:i
  const start=durations.slice(0,current).reduce((a,b)=>a+b,0)
  $('shotTitle').textContent=sequence()?'Shot '+(current+1)+' of '+durations.length:'Prompt'
  Array.from($('shots').children).forEach((e,k)=>e.hidden=k!==current)
- $('s'+current).previousElementSibling.textContent=sequence()?fmt(start)+' – '+fmt(start+durations[current])+' · '+durations[current]+' seconds':'Describe the result'
+ $('s'+current).previousElementSibling.textContent=whole()?'Video prompt for '+fmt(+$('length').value):sequence()?fmt(start)+' – '+fmt(start+durations[current])+' · '+durations[current]+' seconds':'Describe the result'
  active=$('s'+current)
  menu.replaceChildren()
  $('shotTabs').replaceChildren()
  $('fill').hidden=durations.length<2
  if(durations.length<2&&$('style').selectedIndex===1)$('style').selectedIndex=0
  $('style').options[1].disabled=durations.length<2
- if(durations.length>1){
+ if(!whole()&&durations.length>1){
   let at=0
   durations.forEach((dur,k)=>{
    const b=button((k+1)+' · '+fmt(at),()=>showShot(k),current===k?'selected':'')
@@ -179,7 +232,7 @@ function sourceAsset(){
 function sourceDisplay(){
  const a=sourceAsset()
  $('controlGuide').hidden=!control()
- $('pin').parentElement.hidden=control()
+ $('pin').parentElement.hidden=control()||textVideo()
  $('audio').parentElement.hidden=control()
  $('audio').parentElement.parentElement.classList.toggle('controlUpload',control())
  $('sourceRange').hidden=!a
@@ -283,7 +336,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -315,6 +368,7 @@ for(const [id,kind,max] of [['refs','image',9],['videos','video',3],['audio','au
  }
  }catch(e){added.forEach(a=>URL.revokeObjectURL(a.url));$('assetmsg').textContent=safe(e);throw e}
  $('assetmsg').textContent=''
+ if(added.length&&textVideo())switchToReference()
  for(const a of added){a.tag='@'+kind+(++ids[kind]);assets.push(a)}
  if(kind==='video'&&sourceAsset()){
   setSourceLength()
@@ -329,7 +383,8 @@ function verify(s,refs){
  for(const t of mentions(s))if(!refs.some(a=>a.tag===t))throw Error('Unknown asset '+t+'. Select a listed tag.')
  if(/@(?!\w)/.test(s))throw Error('Finish the @mention before continuing.')
 }
-function texts(){return fields.slice(1,count()+1).map(f=>f.value.trim())}
+function promptValues(){return fields.slice(1,count()+1).map((f,i)=>whole()&&i?'':f.value)}
+function texts(){return promptValues().map(s=>s.trim())}
 function key(){const k=account.value();if(!k){openKey();throw Error('Enter your Sogni developer key.')};return k}
 function profiles(){
  const list=[...attached]
@@ -414,7 +469,17 @@ function cast(){
   root.append(card)
  }
 }
+function switchToReference(){
+ const target=catalogUI.initial()
+ if(!target)throw Error('No compatible H3 reference model. Refresh Models first.')
+ const shot=current,field=active
+ choose(target)
+ showShot(shot)
+ active=field
+ flash('Switched to '+target.name+' to use your references.')
+}
 function attach(p){
+ if(textVideo())switchToReference()
  if(!sequence()&&!isEdit($('pick').value)){
   const target=$('kind').value==='image'?catalog.find(m=>m.id==='qwen_image_edit_2511_fp8_lightning'):catalogUI.initial()
   if(!target||!confirm('Use '+(target?.name||'a reference workflow')+' to attach character photos?'))return false
@@ -497,6 +562,7 @@ function prepareCast(raw,continuity,files){
  const implicit=selected.filter(p=>!attached.includes(p))
  if(implicit.length){
   if(!confirm('Use the saved references for '+implicit.map(personaTag).join(', ')+' in this draft? You can choose fewer files by attaching a persona from References.'))throw Error('Select a character under Personas to customize references.')
+  if(textVideo())switchToReference()
   for(const p of implicit)attached.push({...p})
   cast()
  }
@@ -517,9 +583,15 @@ function prepareCast(raw,continuity,files){
  return {shots,identity,personas,personaText:lines.join('\n')}
 }
 function writerOpen(){
- $('assistant').open=true;$('assistant').scrollIntoView({block:'center'})
+ $('assistant').open=true
+ $('openWriter').setAttribute('aria-expanded','true')
+ $('assistant').scrollIntoView({block:'center'})
 }
-$('openWriter').onclick=writerOpen
+$('assistant').ontoggle=()=>$('openWriter').setAttribute('aria-expanded',String($('assistant').open))
+$('openWriter').onclick=()=>{
+ if($('assistant').open)$('assistant').open=false
+ else writerOpen()
+}
 $('fill').onclick=()=>{$('style').selectedIndex=1;writerOpen();$('ai').click()}
 $('mention').onclick=()=>{
  active.focus()
@@ -528,21 +600,29 @@ $('mention').onclick=()=>{
  suggest()
  if(!menu.children.length){active.setRangeText('',active.selectionStart-1,active.selectionStart,'end');flash('Upload a file or create a persona first.')}
 }
-$('ai').onclick=()=>lock(async()=>{
- const original=texts(),files=referenceDraft()
- if(!original[0])throw Error('Write a first prompt for Screenwriter.')
+function improve(expand=false){
+ return lock(async()=>{
+ const original=texts(),files=referenceDraft(),single=whole()
+ if(!original[0])throw Error('Write a prompt for Screenwriter first.')
+ if(expand&&(!single||count()<2))return
+ if(expand&&otherDraft?.some((s,i)=>s.trim()&&(i!==0||s.trim()!==original[0]))&&
+  !confirm('Replace your per-shot draft with new shot prompts? You can undo the result.'))return
  if(sourceAsset())sourceWindow({refs:files,shots:original,duration:+$('length').value,model:$('model').value,controlNet:guideSettings()},0)
  const {shots,identity,personas}=prepareCast(original,sequence()?$('identity').value:'',files)
- const task=['all','extend','polish','current'][$('style').selectedIndex]
+ const task=single||!sequence()?'all':['all','extend','polish','current'][$('style').selectedIndex]
  if(task==='extend'&&shots.every(Boolean))throw Error('Leave a shot empty to extend the sequence.')
  const apiKey=key()
- $('writerStatus').textContent='Drafting with Sogni Intelligence…'
+ $('writerStatus').textContent=expand?'Planning '+shots.length+' shots…':'Improving your prompt…'
+ const snapshot={mode:promptMode,other:otherDraft,values:fields.slice(1).map(f=>f.value),current}
  try{
   const media=sequence()?'video':$('kind').value,targetModel=picked().id
   await profileReady
   const memory=await learning.context({model:targetModel,media,text:shots.join(' ')})
   if(apiKey!==account.value())return
-  const improved=await writeShots({apiKey,memory,model:$('llm').value,shots,durations:plan(),task,continuity:identity,
+  const keepWhole=single&&!expand
+  const improved=await writeShots({apiKey,memory,model:$('llm').value,
+   shots:keepWhole?[shots[0]]:shots,durations:keepWhole?[+$('length').value]:plan(),
+   treatment:single?(expand?'expand':'whole'):undefined,task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
    includeVideoFrames:$('videoVision').checked,assets:files,personas,media,style:$('genre').value,
    targetModel,instructions:$('writerNotes').value,includePhotos:$('vision').checked})
@@ -550,14 +630,30 @@ $('ai').onclick=()=>lock(async()=>{
   void learning.record({id:'draft/'+crypto.randomUUID(),kind:'prompt',model:targetModel,media,text:improved.join('\n')})
   account.generation(apiKey)
   links.rewritten(original,improved)
-  previous=original;improved.forEach((s,i)=>fields[i+1].value=s)
-  showShot(current)
+  previous=snapshot
+  if(expand){
+   otherDraft=snapshot.values
+   promptMode='shots'
+   $('style').selectedIndex=0
+  }
+  improved.forEach((s,i)=>fields[i+1].value=s)
+  showShot(expand?0:current)
   const examples=memory?Object.values(memory).flat().length:0
-  $('writerStatus').textContent='Draft applied.'+(examples?' Used '+examples+' model example'+(examples===1?'':'s')+'.':'')+' Review each shot or undo before queuing.'
-  $('shotTitle').scrollIntoView({block:'start'})
+  $('writerStatus').textContent=(expand?'Review your '+improved.length+' shots.':'Prompt updated.')+(examples?' Used '+examples+' model example'+(examples===1?'':'s')+'.':'')
+  $('composer').scrollIntoView({block:'center'})
  }catch(e){$('writerStatus').textContent=safe(e);throw e}
-})
-$('undo').onclick=()=>{if(!previous)return;links.rewritten(texts(),previous);previous.forEach((s,i)=>fields[i+1].value=s);previous=null;$('undo').disabled=true;showShot(current);$('writerStatus').textContent='Original prompts restored.'}
+ })
+}
+$('ai').onclick=()=>improve()
+$('expandShots').onclick=()=>improve(true)
+$('undo').onclick=()=>{
+ if(!previous)return
+ links.rewritten(texts(),previous.values)
+ promptMode=previous.mode;otherDraft=previous.other
+ previous.values.forEach((s,i)=>fields[i+1].value=s)
+ showShot(previous.current)
+ previous=null;$('undo').disabled=true;$('writerStatus').textContent='Original draft restored.'
+}
 const mobile=!!window.Takechain,api='https://api.sogni.ai/v1/'
 $('help').textContent=mobile?'The queue stays on this phone. Start a batch, then leave the screen. Finished videos go to Movies/Takechain.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
 let catalog=[],templates=[],tools=[],source='Bundled',serverBusy=false
@@ -575,7 +671,7 @@ function choose(m){
  if(!m)return
  previous=null;$('undo').disabled=true;$('writerStatus').textContent=''
  $('options').closest('details').open=false
- $('mode').value=isSequence(m.id)?'sequence':'single'
+ $('mode').value=longModel(m.id)?'sequence':'single'
  $('kind').value=m.mediaType
  if(sequence())$('model').value=m.id
  else{$('pick').value=m.id;describe()}
@@ -591,10 +687,10 @@ function catalogLoaded(list){
  if(old&&!catalog.some(m=>m.id===old.id))catalog.push(old)
  for(const m of catalog){
  if(m.mediaType==='text'&&![...$('llm').options].some(o=>o.value===m.id))$('llm').add(new Option(m.name,m.id))
- if(isSequence(m.id)&&![...$('model').options].some(o=>o.value===m.id))$('model').add(new Option(m.name,m.id))
+ if(longModel(m.id)&&![...$('model').options].some(o=>o.value===m.id))$('model').add(new Option(m.name,m.id))
  }
  populate();loadBrowser()
- if(!old){choose(catalogUI.initial());return}
+ if(!old){choose(catalogUI.text()||catalogUI.initial());return}
  if(!sequence())$('pick').value=old.id
  headline()
 }
@@ -632,7 +728,7 @@ $('mode').onchange=()=>{
  $('h3').hidden=m!=='sequence'
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
- $('refHint').textContent=control()?'Add your MP4 with Videos. Select one image at most. Separate audio and keyframes are unavailable.':m==='sequence'?'Use one long MP4 for a timeline up to 10 minutes, or up to 3 clips totaling 15s. Up to 9 images, 3 audio clips and 12 files total.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
+ $('refHint').textContent=textVideo()?'Adding a reference switches to H3 Reference.':control()?'Add your MP4 with Videos. Select one image at most. Separate audio and keyframes are unavailable.':m==='sequence'?'Use one long MP4 for a timeline up to 10 minutes, or up to 3 clips totaling 15s. Up to 9 images, 3 audio clips and 12 files total.':isEdit($('pick').value)?'Up to three image references including persona photos.':'Use exact asset tags in Advanced model options. For personas, choose Qwen Image Edit or H3 Reference.'
  if(m==='single'&&isSequence($('pick').value))$('refHint').textContent='Single H3 render from History. Review frame count and tagged inputs in Advanced model options. Uploaded media fills empty input types.'
  $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
@@ -750,12 +846,14 @@ async function enqueue(){
  if(!Number.isInteger(n)||n<1||n>100)throw Error('Choose 1–100 copies per addition.')
  if(sequence()&&!$('durationEditor').hidden)throw Error('Apply or cancel the custom duration first.')
  const visualStyle=visual.snapshot()
- let params={},model=$('model').value,media='video',singlePrompt
+ let params={},model,media='video',singlePrompt
  let refs=referenceDraft().map(({tag,file,seconds,kind,role,timeline,start})=>({tag,file,name:file.name,seconds,kind,role,...(timeline?{timeline,start}:{})}))
  const {shots,identity,personas,personaText}=mode==='workflow'?{shots:[''],identity:'',personas:[],personaText:''}:prepareCast(texts(),sequence()?$('identity').value.trim():'',refs)
  if(mode==='sequence'){
+ model=$('model').value
  if(picked()?.tags?.includes('premium')&&!confirm('This H3 model is marked Premium. Queue '+(shots.length*n)+' renders with subscription billing? Check your plan before running.'))return false
- if(!refs.length||!shots[0])throw Error('Choose a visual reference and describe the first shot.')
+ if(!shots[0])throw Error(whole()?'Describe your video first.':'Describe the first shot.')
+ if(!refs.length&&!textVideo())throw Error('Add an image or video, or select Text to video for a prompt alone.')
  for(const a of refs)if(a.kind==='video'&&!a.seconds)a.seconds=await duration(assets.find(x=>x.tag===a.tag).url)
  sourceWindow({refs,shots,duration:+$('length').value,model,controlNet:guideSettings()},0)
  if((control()||sourceAsset()||shots.length>12)&&!confirm('Queue '+(shots.length*n)+' separate Sogni renders for '+n+' video'+(n>1?'s':'')+'? Each request can use plan capacity or Spark. Longer jobs need extra storage and time.'))return false
@@ -797,10 +895,11 @@ async function enqueue(){
  shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact';refs=[]
  if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
- const promptIds=await links.promptIds({mode,model,media,params,shots,identity,duration:sequence()?+$('length').value:undefined})
+ const videoMode=sequence()?promptMode:undefined
+ const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  for(let i=0;i<n;i++){
- const j={mode,model,media,promptIds,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
- square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ const j={mode,model,media,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
  const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
@@ -940,6 +1039,7 @@ function headline(){
  const m=picked()
  if(catalogUI&&(m||mode==='workflow'))catalogUI.sync(m,mode==='workflow'?$('tool').value:'')
  const count=+$('copies').value||1
+ $('batchHint').textContent=count>1?count+' copies':''
  $('add').textContent='＋ Add to queue · '+count+' '+(mode==='workflow'?'workflow':m?.mediaType||'video')+(count>1?'s':'')+(sequence()?' · '+fmt(+$('length').value):'')
 }
 function modelFields(){
@@ -976,7 +1076,7 @@ function promptDraft(){
  try{style=visual.snapshot()}catch{} // Invalid style notes do not prevent saving the scene.
  if(mode==='workflow')return {media:'workflow',shots:[$('brief').value],active:0,style}
  if(!sequence())return {media:$('kind').value||'text',shots:[$('s0').value],active:0,style}
- return {media:'video',shots:fields.slice(1,count()+1).map(f=>f.value),
+ return {media:'video',shots:promptValues(),promptMode:whole()?'whole':undefined,
   duration:+$('length').value,identity:$('identity').value,active:current,style}
 }
 function applySavedStyle(payload,name,fromEditor=false){
@@ -996,11 +1096,12 @@ function applySavedPrompt(p,append,entry){
  if(withStyle&&!full&&$('visualStyle').hidden)throw Error('This prompt includes a visual style. Use an image or video workflow, or append just the text.')
  if(full){
   if(shotPlan(p.duration).length!==p.shots.length)throw Error('The saved shots no longer match the sequence length.')
-  const model=catalog.find(x=>x.id===$('model').value&&isSequence(x.id))||catalogUI.initial()
-  if(!model||!isSequence(model.id))throw Error('No H3 reference model is available in the current catalog.')
-  if((!sequence()||changeLook||fields.some(f=>f.value.trim()))&&
-   !confirm((sequence()?'Replace the current sequence':'Switch to H3 Reference and replace the current draft')+' with the saved shots, timing and continuity notes'+(withStyle?' and style':'')+'? Attached references stay in place.'))return false
+  const model=catalog.find(x=>x.id===$('model').value&&longModel(x.id))||catalogUI.text()||catalogUI.initial()
+  if(!model||!longModel(model.id))throw Error('No H3 video model is available in the current catalog.')
+  if((!sequence()||changeLook||hasDraftText())&&
+   !confirm((sequence()?'Replace the current sequence':'Switch to H3 and replace the current draft')+' with the saved shots, timing and continuity notes'+(withStyle?' and style':'')+'? Attached references stay in place.'))return false
   if(!sequence())choose(model)
+  restoreMode(p.promptMode)
   $('shotSeeds').value=''
   fields.slice(1).forEach((field,i)=>field.value=p.shots[i]||'')
   $('identity').value=p.identity||''
@@ -1039,6 +1140,7 @@ async function saveHistoryPrompt(j){
   const p={media:cloud?'workflow':job.media||catalog.find(m=>m.id===job.model)?.mediaType||'text',
    shots:[...shots],style:job.visualStyle}
   if(job.mode==='sequence'){
+   if(job.promptMode==='whole')p.promptMode='whole'
    p.duration=job.duration??shots.length*15
    p.identity=job.identity||''
   }
@@ -1049,6 +1151,55 @@ async function saveHistoryPrompt(j){
   saved.savePrompt(p,{resultId,model:info.model,media:info.media})
  }catch(e){if(epoch===historyGeneration)flash(safe(e))}
 }
+let capture,previewing=false
+async function analyzeCapture(options){
+ const apiKey=account.value()
+ if(!apiKey)throw Error('Enter your Sogni key in Settings before matching a style.')
+ try{
+  const notes=await analyzeStyle({...options,apiKey,model:$('llm').value})
+  options.signal.throwIfAborted()
+  return notes
+ }catch(err){throw Error(safe(err))}
+ finally{account.generation(apiKey)}
+}
+async function testCapture({notes,signal}){
+ const apiKey=account.value(),epoch=historyGeneration
+ const current=()=>historyGeneration===epoch&&account.value()===apiKey&&!signal.aborted
+ if(!apiKey)throw Error('Enter your Sogni key in Settings before testing a style.')
+ if(previewing||busy||makingSheet)throw Error('Wait for the current operation to finish.')
+ signal.throwIfAborted()
+ previewing=true
+ try{
+  let preview
+  if(mobile){
+   Takechain.background?.(true,'Testing your style')
+   const res=await fetch('style-stock.webp',{signal,redirect:'error'})
+   if(!res.ok)throw Error()
+   preview=await createStyleTest(SogniClient,apiKey,notes,await res.blob(),current)
+  }else{
+   const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain':'1','api-key':apiKey,'Content-Type':'application/json'},
+    body:JSON.stringify({notes}),redirect:'error',cache:'no-store',signal})
+   if(!res.ok)throw Error()
+   preview=await res.blob()
+  }
+  if(!current())throw Error()
+  return preview
+ }catch{
+  signal.throwIfAborted()
+  throw Error('Style test unavailable. Check your plan and Sogni History before retrying.')
+ }finally{
+  previewing=false
+  account.generation(apiKey)
+  if(mobile)Takechain.background?.(false,'')
+ }
+}
+async function saveCapture(options){
+ const {style}=await saveCapturedStyle(options)
+ visual.restore({...style.payload,customName:style.name})
+ await saved.refresh()
+ visual.prompt()
+}
+
 let learning,links,reverse,profile='device',profileReady=Promise.resolve()
 
 // Store only a domain-separated fingerprint in the local learning database.
@@ -1059,6 +1210,7 @@ async function changeProfile(){
  void learning.refresh()
  links.changeAccount()
  reverse.cancel()
+ capture?.cancel()
  if($('savedDialog').open)$('savedClose').click()
  let next='device'
  if(k){
@@ -1193,7 +1345,7 @@ function pendingLearning(jobsToRun=[]){
 function installUI(){
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
- catalogUI=modelBrowser({hasCast:()=>attached.length>0,choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
+ catalogUI=modelBrowser({hasCast:()=>attached.length>0,hasReferences:()=>!!(assets.length||attached.length),choose,chooseTool:v=>{$('mode').value='workflow';$('tool').value=v;selectTool();$('mode').onchange()},back:()=>tab('create'),locked:()=>busy})
  $('browseModel').onclick=()=>tab('models')
  $('account').onclick=()=>tab('settings')
  $('closeKey').onclick=()=>tab(previousTab)
@@ -1227,6 +1379,8 @@ function installUI(){
  links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
  reverse=setupReverse({run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,locked:()=>busy,flash})
  $('reverseOpen').onclick=()=>reverse.open()
+ capture=setupStyleCapture({analyze:analyzeCapture,test:testCapture,save:saveCapture,locked:()=>busy||makingSheet||previewing,flash})
+ $('captureStyle').onclick=()=>capture.open()
  saved=savedLibrary({results:links.results,onSave:links.onSave,readPrompt:promptDraft,readStyle:visual.snapshot,
   applyStyle:applySavedStyle,applyPrompt:applySavedPrompt,flash,locked:()=>busy})
  for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
@@ -1234,7 +1388,7 @@ function installUI(){
   historyView()
  }
  $('query').oninput=$('scope').onchange=historyView
- $('model').onchange=headline;$('length').addEventListener('change',headline)
+ $('model').onchange=()=>$('mode').onchange();$('length').addEventListener('change',headline)
  $('options').oninput=modelFields
  for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).oninput=()=>{
  try{const obj=JSON.parse($('options').value);if($(id).value)obj[k]=+$(id).value;else delete obj[k];$('options').value=JSON.stringify(obj,null,2)}catch{flash('Correct the advanced options first.')}
@@ -1450,7 +1604,7 @@ async function reuse(j,trigger){
  if(m==='single'&&!item.shots[0]&&!files.length&&!item.personas?.length&&!Object.keys(item.params||{}).length){
   throw Error('No reusable settings returned. Try the original file under Recover settings from a saved file.')
  }
- if((fields.some(f=>f.value.trim())||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
+ if((hasDraftText()||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
  !confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
  links.reset()
  for(const a of assets)URL.revokeObjectURL(a.url)
@@ -1463,6 +1617,7 @@ async function reuse(j,trigger){
  }
  $('assetmsg').textContent='';$('brief').value=''
  $('shotSeeds').value=m==='sequence'?(item.seeds||[]).join(', '):''
+ restoreMode(m==='sequence'?item.promptMode:'whole')
  $('mode').value=m;current=0;$('length').value=m==='sequence'?(item.duration??item.shots.length*15):30;customDuration=![15,30,60,120].includes(+$('length').value)
  $('shape').selectedIndex=item.square?2:item.portrait?1:0;
  $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('vision').checked=false;$('videoVision').checked=false;$('writerStatus').textContent=''

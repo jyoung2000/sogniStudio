@@ -64,7 +64,7 @@ with sync_playwright() as p:
   assert d['billing_mode']=='subscription' and d['sogni_tools']==False
   r.fulfill(json={'choices':[{'message':{'content':'{"shots":["@image1 dances like @video1 in moonlight","@image1 bows"]}'}}]})
  t.route('**/sogni/v1/chat/completions',ai)
- t.click('#assistant summary');t.click('#ai');t.wait_for_selector('#undo:enabled');assert 'moonlight' in t.input_value('#s0')
+ t.click('#perShot');t.click('#openWriter');t.click('#ai');t.wait_for_selector('#undo:enabled');assert 'moonlight' in t.input_value('#s0')
  t.click('#undo');assert t.input_value('#s1')==''
  t.click('#ai');t.wait_for_selector('#undo:enabled')
  t.click('#add');t.wait_for_selector('.job')

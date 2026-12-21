@@ -70,6 +70,17 @@ test('full ten-minute script with exact text, empty shots, continuity and named 
     assert.deepEqual(await decodeEntry('prompt',id,await encodeEntry('prompt',single)),{...single,id,nameKey:'arrival'})
   }
 })
+test('one brief across all video renders round-trips without hidden shot text',async()=>{
+  const payload={media:'video',duration:60,promptMode:'whole',shots:['Boat crossing','','',''],identity:'Blue sail'}
+  const row={kind:'prompt',name:'Crossing',payload,pinned:false}
+  const blob=await encodeEntry('prompt',row)
+  assert.deepEqual((await decodeEntry('prompt',id,blob)).payload,payload)
+  for(const bad of [{shots:['Boat','','secret','']},{shots:['Boat']},{duration:undefined,shots:['Boat']}]){
+    await assert.rejects(encodeEntry('prompt',{...row,payload:{...payload,...bad}}))
+  }
+  const altered=await change(blob,data=>data.payload.shots[1]='secret')
+  await assert.rejects(decodeEntry('prompt',id,altered))
+})
 test('persona photos, cover order, sheet, voice and timing survive with safe filenames',async()=>{
   const blob=await encodeEntry('persona',{...profile,...local})
   const {data,tail}=await metadata(blob)

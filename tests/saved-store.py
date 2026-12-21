@@ -14,6 +14,8 @@ class Handler(BaseHTTPRequestHandler):
             mime, body = 'text/html', b'<!doctype html><title>Saved library test</title>'
         elif self.path == '/saved-store.js':
             mime, body = 'application/javascript', module.read_bytes()
+        elif self.path == '/engine.mjs':
+            mime, body = 'application/javascript', (module.parent/'engine.mjs').read_bytes()
         else:
             self.send_error(404)
             return
@@ -118,6 +120,41 @@ def exercise(browser, url):
     first.reload()
     assert first.evaluate("async () => (await import('./saved-store.js')).listSaved('prompt')") == [newer]
     assert second.evaluate("lib.listSaved('style')") == [saved_style]
+
+    # A single prompt keeps the full duration and underlying render count.
+    video = dict(media='video',duration=60,shots=['A harbor at dawn','','',''],promptMode='whole',identity='One ferry')
+    draft = second.evaluate("payload=>lib.saveEntry({name:'Harbor',kind:'prompt',payload})",video)
+    assert draft['payload'] == video
+    for changes in [dict(duration=15), dict(media='image'), dict(shots=['A','','B',''])]:
+        message = second.evaluate("""payload=>lib.saveEntry({name:'Invalid',kind:'prompt',payload})
+            .then(()=>null,e=>e.message)""", {**video,**changes})
+        assert message and 'one prompt' in message
+
+    # The second write fails because a prompt already exists. Ensure the
+    # preset rolls back too and no sync event is dispatched on abort.
+    second.evaluate("()=>{window.changes=0;window.addEventListener('librarychange',()=>changes++)}")
+    capture = dict(name='HARBOR',notes='Matte teal, soft ink contours',savePrompt=True)
+    for name, kind in [('HARBOR','prompt'), ('DAWN','style')]:
+        error = second.evaluate('input=>lib.saveCapturedStyle(input).catch(e=>e.message)',{**capture,'name':name})
+        assert kind in error and 'already exists' in error, error
+    assert second.evaluate('changes') == 0
+    assert second.evaluate("lib.listSaved('style')") == [saved_style]
+    assert second.evaluate("lib.listSaved('prompt')") == [draft,newer]
+    accepted = second.evaluate('input=>lib.saveCapturedStyle(input)',{**capture,'name':'Blue wash','url':'private'})
+    assert set(accepted)=={'style','prompt'}
+    assert accepted['style']['payload']==dict(preset='none',strength='Balanced',notes=capture['notes'])
+    assert accepted['prompt']['payload']==dict(media='image',shots=[capture['notes']])
+    assert accepted['prompt']['id']!=accepted['style']['id']
+    assert accepted['prompt']['updated']>accepted['style']['updated']>draft['updated']
+    assert second.evaluate('changes') == 1
+    one = second.evaluate('input=>lib.saveCapturedStyle(input)',{**capture,'savePrompt':False})
+    assert set(one)=={'style'}
+    assert second.evaluate('changes') == 2
+    assert first.evaluate("async () => (await import('./saved-store.js')).listSaved('prompt')")==[accepted['prompt'],draft,newer]
+    assert first.evaluate("async () => (await import('./saved-store.js')).listSaved('style')")==[one['style'],accepted['style'],saved_style]
+    for bad in ['','@Nova',1,'x'*601]:
+        error = second.evaluate('input=>lib.saveCapturedStyle(input).catch(e=>e.message)',{**capture,'notes':bad})
+        assert 'style direction' in error
     context.close()
 
 

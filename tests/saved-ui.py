@@ -101,6 +101,7 @@ def exercise(browser, url, mobile):
     page.goto(url)
     expect(loc('#add')).to_be_enabled()
     expect(loc('#h3')).to_be_visible()
+    click('#perShot')
     click('#custom')
     fill('#minutes', '2')
     fill('#sec', '47')
@@ -111,6 +112,7 @@ def exercise(browser, url, mobile):
     for i in (0, 1, 11):
         loc('#shotTabs button').nth(i).click()
         fill('#s' + str(i), shots[i])
+    click('#createAdvanced > summary')
     fill('#identity', continuity)
     save('Prompt', 'Harbor sequence', 'all')
     # Save a different shot from the one currently open.
@@ -163,6 +165,7 @@ def exercise(browser, url, mobile):
     # Return to H3. The sequence must restore every slot, including blanks.
     reload()
     fill('#s0', 'A different scene')
+    click('#createAdvanced > summary')
     fill('#identity', 'This note should be replaced.')
     open_library('Prompt')
     expect(cards).to_have_count(2)

@@ -113,6 +113,30 @@ def exercise(browser):
     assert page.evaluate('testState.applied') == {'prompt': edited['payload'], 'append': True, 'entry': edited}
     open_library('Styles')
     expect(loc('[data-action=generations]')).to_have_count(0)
+    click('#savedClose')
+
+    # Whole-video prompts are always edited as one brief, never as four
+    # separate shot slots. Loading one also restores duration and continuity.
+    whole = dict(media='video',duration=60,promptMode='whole',shots=['A ferry','','',''],identity='Red flag')
+    page.evaluate('p=>library.savePrompt(p)', whole)
+    expect(loc('#savedScope')).to_have_count(0)
+    expect(loc('#savedShot1')).to_have_count(0)
+    expect(loc('#savedIdentity')).to_have_value('Red flag')
+    page.fill('#savedName', 'Ferry')
+    click('#saveEntry')
+    expect(modal).to_be_hidden()
+    open_library()
+    ferry = loc('.savedEntry').filter(has_text='Ferry')
+    expect(ferry).to_contain_text('1:00 · One prompt')
+    expect(ferry.locator('select')).to_have_count(0)
+    ferry.locator('[data-action=edit]').click()
+    expect(loc('#savedShot1')).to_have_count(0)
+    page.fill('#savedShot0', 'A ferry at dusk')
+    click('#saveEntry')
+    ferry.locator('[data-action=use]').click()
+    whole['shots'][0]='A ferry at dusk'
+    assert page.evaluate('testState.applied.prompt')==whole
+    assert not page.evaluate('testState.applied.append')
     assert not errors, errors
     page.close()
 

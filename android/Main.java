@@ -108,6 +108,10 @@ public class Main extends Activity {
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
+  getWindow().setStatusBarColor(0xffffffff);
+  getWindow().setNavigationBarColor(0xffffffff);
+  getWindow().getDecorView().setSystemUiVisibility(
+   android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   screen=this;
   if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},15);
   boolean fresh=kept==null;
@@ -347,7 +351,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.14 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.15 Android");
      if(!key.isEmpty()){if(u.getPath().equals("/v2/account/me")||u.getPath().equals("/v4/account/balance")||u.getPath().equals("/v1/subscriptions/status")||u.getPath().equals("/v1/chat/completions")||u.getPath().startsWith("/v1/creative-agent/")||u.getPath().equals("/v1/models"))h.setRequestProperty("Authorization","Bearer "+key);else h.setRequestProperty("api-key",key);}
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

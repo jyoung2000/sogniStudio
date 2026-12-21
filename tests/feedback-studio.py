@@ -90,7 +90,8 @@ with sync_playwright() as pw:
     def improve():
         before = len(calls)
         fill('#s0', 'A boat on the lake')
-        click('#openWriter')
+        if not page.is_visible('#ai'):
+            click('#openWriter')
         click('#ai')
         expect(loc('#s0')).to_have_value('New boat at sunset')
         assert len(calls) == before + 1

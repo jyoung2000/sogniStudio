@@ -50,6 +50,7 @@ with sync_playwright() as runner:
     # Blank continuation shots inherit the look without gaining extra prompt text.
     page.set_input_files('#refs', Path(os.environ['TEST_DIR'])/'face.png')
     page.wait_for_selector('.asset')
+    click('#perShot')
     page.fill('#s0', 'The ship approaches the harbor')
     click('#styleTab')
     assert page.get_attribute('#styleTab','aria-selected')=='true'
@@ -105,6 +106,10 @@ with sync_playwright() as runner:
     click('[data-tab=create]')
     click('#choices [data-medium=video]')
     page.select_option('#workflow','Text to video')
+    # Exercise a single-render model alongside the new H3 text timeline.
+    click('#browseModel')
+    page.fill('#find','ltx23-22b-fp8_t2v_dev')
+    page.locator('.modelEntry').first.click()
     click('#styleTab')
     click('[data-look=watercolor]')
     click('#applyStyle')

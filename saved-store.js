@@ -1,5 +1,6 @@
 // Prompts and styles are personal to this browser profile or Android WebView.
 // This database is independent of the render queue and its media.
+import {shotPlan} from './engine.mjs'
 const database='TakechainSaved'
 const storeName='entries'
 const conflict='This item changed or was deleted in another tab. Reopen your library and try again.'
@@ -18,7 +19,7 @@ function styleFields(style){
 }
 function payloadFields(kind,payload){
  if(kind==='style')return styleFields(payload)
- const {media,shots,identity,duration,style}=payload??{}
+ const {media,shots,identity,duration,style,promptMode}=payload??{}
  if(typeof media!=='string'||!media.trim())throw Error('Choose a media type for the prompt.')
  if(!Array.isArray(shots)||shots.length>40||![...shots].every(s=>typeof s==='string')||!shots.some(s=>s.trim()))
   throw Error('Write at least one prompt and use up to 40 shots.')
@@ -26,6 +27,13 @@ function payloadFields(kind,payload){
  if(duration!==undefined){
   if(!Number.isInteger(duration)||duration<5||duration>600)throw Error('Choose 5–600 whole seconds.')
   result.duration=duration
+ }
+ // Older scripts omit the mode. Only store it for a single video brief,
+ // whose remaining render slots must be empty, never hidden user input.
+ if(promptMode==='whole'){
+  if(media!=='video'||duration===undefined||shots.length!==shotPlan(duration).length||
+     shots.slice(1).some(text=>text!==''))throw Error('Use one prompt for the full video or save separate shot prompts.')
+  result.promptMode='whole'
  }
  if(identity!==undefined){
   if(typeof identity!=='string')throw Error('Enter character details as text.')
@@ -118,17 +126,45 @@ function change({kind,id,revision},edit){
  })
 }
 
-export async function saveEntry({kind,name,payload,id,revision,pinned}){
+function fieldsFor({kind,name,payload,id}){
  checkKind(kind)
  name=typeof name==='string'?name.trim():''
- if(!name||name.length>80)throw Error('Enter a name of 1–80 characters.')
+ if(!name||name.length>80||/[\r\n\0]/.test(name))throw Error('Enter a name of 1–80 characters.')
+ return {id:id??crypto.randomUUID(),kind,name,nameKey:name.normalize('NFC').toLowerCase(),payload:payloadFields(kind,payload)}
+}
+export async function saveEntry({kind,name,payload,id,revision,pinned}){
  if(pinned!==undefined&&typeof pinned!=='boolean')throw Error('Choose whether to pin this item.')
- const fields=payloadFields(kind,payload)
- const newId=id??crypto.randomUUID()
- return change({kind,id,revision},current=>({
-  id:newId,kind,name,nameKey:name.normalize('NFC').toLowerCase(),payload:fields,
-  pinned:pinned??current?.pinned??false
- }))
+ const fields=fieldsFor({kind,name,payload,id})
+ return change({kind,id,revision},current=>({...fields,pinned:pinned??current?.pinned??false}))
+}
+
+// One approval, one transaction. A conflict in either collection rolls back
+// both additions. Only the approved wording goes into the syncable records.
+export async function saveCapturedStyle({name,notes,savePrompt=false}){
+ if(typeof notes!=='string'||!notes.trim()||notes.length>600||/@[\w-]+|\0/.test(notes))
+  throw Error('Use 1–600 characters of style direction without @mentions.')
+ if(typeof savePrompt!=='boolean')throw Error('Choose whether to save the style prompt.')
+ const rows=[fieldsFor({kind:'style',name,payload:{preset:'none',strength:'Balanced',notes}})]
+ if(savePrompt)rows.push(fieldsFor({kind:'prompt',name,payload:{media:'image',shots:[notes]}}))
+ return transact('style','readwrite',(entries,done,abort)=>{
+  const latest=entries.index('updated').openKeyCursor(null,'prev')
+  latest.onsuccess=()=>{
+   let updated=Math.max(Date.now(),(latest.result?.key??0)+1)
+   const result={}
+   for(const fields of rows){
+    const row={...fields,updated:updated++,revision:1,pinned:false}
+    const adding=entries.add(row)
+    adding.onerror=event=>{
+     if(adding.error?.name==='ConstraintError'){
+      event.preventDefault()
+      abort('A '+row.kind+' with this name already exists. Choose a different name.')
+     }
+    }
+    result[row.kind]=record(row)
+   }
+   done(result)
+  }
+ })
 }
 export async function setPinned(entry,pinned){
  if(typeof pinned!=='boolean')throw Error('Choose whether to pin this item.')

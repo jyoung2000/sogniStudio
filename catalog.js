@@ -1,4 +1,4 @@
-import {isControl} from './engine.mjs'
+import {isControl,isTextSequence} from './engine.mjs'
 // Workflow suggestions for the bundled catalog. Direct model IDs remain searchable.
 export const isSequence = id => isControl(id)||/^minimax-h3-.*_r2v/.test(id)
 export const isEdit = id => /^qwen_image_edit_2511/.test(id)
@@ -29,10 +29,10 @@ export function flow(m) {
 }
 const $=id=>document.getElementById(id)
 const el=(tag,text='',cls='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e}
-const family=m=>isSequence(m.id)?'H3':m.name.split(/[ .-]/)[0].slice(0,3).toUpperCase()
-export function modelBrowser({hasCast,choose,chooseTool,back,locked}){
+const family=m=>isSequence(m.id)||isTextSequence(m.id)?'H3':m.name.split(/[ .-]/)[0].slice(0,3).toUpperCase()
+export function modelBrowser({hasCast,hasReferences,choose,chooseTool,back,locked}){
  let items=[],hosted=[],active,source,medium='video',category='Reference to video',filtered=true,tool=''
- const defaults=['minimax-h3-fastvideo-omni-int8_r2v_turbo','z_image_turbo_bf16','qwen_image_edit_2511_fp8_lightning']
+ const defaults=['minimax-h3-fastvideo-int8_t2v_turbo','minimax-h3-fastvideo-omni-int8_r2v_turbo','z_image_turbo_bf16','qwen_image_edit_2511_fp8_lightning']
  function preferred(type,name){
   const matches=m=>m.mediaType===type&&(!name||flow(m)===name)
   return defaults.map(id=>items.find(m=>m.id===id)).find(m=>m&&matches(m))||items.find(matches)
@@ -94,7 +94,7 @@ export function modelBrowser({hasCast,choose,chooseTool,back,locked}){
   const type=b.dataset.medium
   if(!preferred(type))return
   if(b.closest('#models'))browse(type)
-  else if(!locked()&&(active?.mediaType!==type||tool))choose(preferred(type,type==='image'&&hasCast()?'Edit image':null)||preferred(type))
+  else if(!locked()&&(active?.mediaType!==type||tool))choose(preferred(type,type==='image'&&hasCast()?'Edit image':type==='video'&&hasReferences?.()?'Reference to video':null)||preferred(type))
  })
  $('workflow').onchange=()=>{
   const v=$('workflow').value
@@ -109,6 +109,7 @@ export function modelBrowser({hasCast,choose,chooseTool,back,locked}){
  return {
   sync,load(models,label,tools){items=models;source=label;hosted=tools},
   open(){if(items.length)browse(active?.mediaType||medium,active&&flow(active))},
+  text(){return items.find(m=>m.id===defaults[0])||items.find(m=>isTextSequence(m.id))},
   initial(){return preferred('video','Reference to video')}
  }
 }

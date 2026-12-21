@@ -35,6 +35,11 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
+node --test tests/text-video.mjs tests/style-test.mjs
+python -u tests/whole-studio.py
+python -u tests/style-test-vision.py
+python -u tests/style-capture.py
+python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs

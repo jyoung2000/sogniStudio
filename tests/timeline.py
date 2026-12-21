@@ -25,6 +25,7 @@ def exercise(browser,mobile):
     t.goto('http://127.0.0.1:8080/')
     t.wait_for_selector('#add:enabled')
     t.select_option('#workflow','Recreate video · H3 Control')
+    t.click('#perShot')
     t.set_input_files('#videos',source)
     expect(t.locator('#sourceRange')).to_be_visible()
     expect(t.locator('#cutCount')).to_have_text('40 renders')

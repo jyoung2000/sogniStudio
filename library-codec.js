@@ -39,6 +39,10 @@ function prompt(input){
     check(media==='video'&&shotPlan(duration).length===shots.length)
     value.duration=duration
   }else check(shots.length===1)
+  if(input.promptMode==='whole'){
+    check(duration!==undefined&&value.shots.slice(1).every(text=>text===''))
+    value.promptMode='whole'
+  }
   if(identity!==undefined)value.identity=text(identity,32768)
   if(input.style!==undefined)value.style=style(input.style,true)
   return value

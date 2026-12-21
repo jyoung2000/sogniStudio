@@ -209,6 +209,28 @@ def exercise(browser,url,folder):
     run(fresh,copies=0)
     assert fresh.evaluate("styles().then(rows=>rows.map(s=>s.name))")==['Noon ('+max(style_ids)[:8]+')']
 
+    # Sync the generated preset, its separate prompt, and a single video brief
+    # through the actual Docker hub into an independent browser database.
+    whole=fresh.evaluate("""saved.saveEntry({name:'Sailing',kind:'prompt',payload:{
+      media:'video',duration:60,promptMode:'whole',shots:['Cross the bay','','',''],identity:'Blue sails'}})""")
+    capture=fresh.evaluate("""saved.saveCapturedStyle({name:'Sea glass',notes:'Irregular blue facets',savePrompt:true})""")
+    run(fresh,sent=3)
+    other=open_profile(browser,url)
+    run(other,copies=0)
+    for item in (whole,capture['style'],capture['prompt']):
+        payload=other.evaluate("""record=>saved.listSaved(record.kind).then(rows=>rows.find(r=>r.id===record.id).payload)""",item)
+        assert payload==item['payload']
+    # A script with blank later shots is still a different mode. Verify
+    # that matching linked jobs across devices uses the saved mode too.
+    links=other.evaluate("""async entry=>{
+      const {generationLinks}=await import('/generation-links.js')
+      const job={...entry.payload,uid:'movie',state:'Done',mode:'sequence'}
+      const legacy={...job,uid:'script',promptMode:undefined}
+      const links=generationLinks({jobs:[job,legacy],scope:()=>'example',remote:()=>[],label:()=>'H3'})
+      return [await links.promptIds(job),await links.promptIds(legacy),links.results(entry).map(r=>r.id)]
+    }""",whole)
+    assert links==[[whole['id']],[],['movie']],links
+
 
 with tempfile.TemporaryDirectory() as directory:
     with subprocess.Popen(['node','-e',HOST,directory],cwd=ROOT,stdout=subprocess.PIPE,text=True) as proc:
