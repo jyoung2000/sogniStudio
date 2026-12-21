@@ -152,6 +152,30 @@ def exercise(page, mobile):
         assert prior['state'] == 'Waiting' and not prior['completed'] and not prior['output']
         assert first['output'] and second['output'] and first['output'] != second['output']
         assert runs == [('/run-selected', {'uids': [first['uid'], second['uid']]})], runs
+    # Decode the actual saved exports both immediately and after reopening.
+    for reopen in (False, True):
+        if reopen:
+            page.reload()
+            expect(generate).to_be_enabled()
+        click('[data-tab=queueTab]')
+        expect(jobs.nth(initial).locator('.queueThumb')).to_have_count(0)
+        for index in (initial + 1, initial + 2):
+            tile=jobs.nth(index).locator('.queueThumb')
+            tile.scroll_into_view_if_needed()
+            expect(tile.locator('img')).to_be_visible(timeout=16000)
+            assert tile.locator('img').evaluate('i=>i.complete && i.naturalWidth>0 && i.naturalWidth<=360')
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        tile.click()
+        player=loc('#queuePlayer video')
+        expect(player).to_be_visible()
+        expect(player).to_have_js_property('paused',False)
+        expect(player).not_to_have_js_property('currentTime',0)
+        assert player.get_attribute('src')==tile.get_attribute('data-src')
+        click('#queuePlayer button')
+        expect(loc('#queuePlayer')).to_be_hidden()
+        expect(player).not_to_have_attribute('src',tile.get_attribute('data-src'))
+        expect(loc('#queueTab')).to_be_visible()
+    if not mobile:
         for item in (prior, first, second):
             assert page.request.post(ORIGIN + '/remove/' + item['uid'], headers=headers).ok
     assert not errors, errors

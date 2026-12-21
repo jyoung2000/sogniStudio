@@ -160,6 +160,11 @@
 <p id=total></p><p id=catalogStatus></p><div id=modelList></div>
 </section>
 <section id=personas hidden></section>
+<dialog id=queuePlayer aria-labelledby=queuePlayerTitle>
+<form method=dialog><strong id=queuePlayerTitle></strong><button class=mini autofocus>Close</button></form>
+<video controls playsinline></video>
+<p role=status hidden>This video could not be opened. Check the saved file in Gallery.</p>
+</dialog>
 <section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter aria-label="Queue progress" value=0 max=2></progress><p id=summary></p><p id=backgroundState hidden role=status></p><button id=cancelBatch class=cancelJob hidden>Cancel batch</button><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
 <section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=historyBackup>Set up backup</button></div><div class=row id=historyFilters><input id=query type=search placeholder="Search generations"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
 <button id=sync>Refresh history</button><small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>

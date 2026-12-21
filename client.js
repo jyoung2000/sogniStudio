@@ -1,3 +1,4 @@
+import {videoTile,releaseTile} from './queue-preview.js'
 import {setupCreateReset} from './create-reset.js'
 import {setupVideoControls} from './video-controls.js'
 import {timedStep,videoSeconds} from './history-seconds.mjs'
@@ -438,7 +439,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#cancelBatch,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#pause,#cancelBatch,.queueThumb,#queuePlayer button,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -911,15 +912,17 @@ async function restore(){
  }
  status(list.length?'Queue restored · review before resuming':'Ready for references')
 }
-const displayed=new Set()
+const displayed=new Map()
 function gallery(j){
- if(displayed.has(j.uid)||!j.output)return
- displayed.add(j.uid)
+ if(!j.output||displayed.has(j.uid))return displayed.get(j.uid)
  const row=node('div'),url=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
+ const entry={row,url}
+ displayed.set(j.uid,entry)
  row.dataset.uid=j.uid
  const ext=j.ext,filename=mobile?'Takechain-'+j.uid+'.'+ext:j.output
  const title=node('small','Job '+j.id+' · '+filename);row.append(title)
- const tag=['mp4','webm'].includes(ext)?'video':['jpg','png','webp'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
+ const tag=['mp4','webm','mov'].includes(ext)?'video':['jpg','png','webp'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
+ entry.video=tag==='video'
  if(tag){const media=node(tag);media.controls=true;media.src=url;media.preload='metadata';row.append(media)}
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
@@ -937,6 +940,7 @@ function gallery(j){
   }catch(e){flash(safe(e))}
  }))
  $('output').prepend(row)
+ return entry
 }
 async function server(action,body,k){
  const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected'].includes(action)?{'Content-Type':'application/json'}:{})},body})
@@ -1004,6 +1008,13 @@ function meter(bar,items){
 }
 function draw(){
  $('queue').replaceChildren()
+ const present=new Set(jobs.map(j=>j.uid))
+ for(const [uid,entry] of displayed)if(!present.has(uid)){
+  releaseTile(entry.tile)
+  entry.row.remove()
+  if(mobile)URL.revokeObjectURL(entry.url)
+  displayed.delete(uid)
+ }
  const waiting=jobs.filter(pendingJob)
  const canceled=jobs.filter(j=>j.state==='Canceled').length
  const active=running||serverBusy
@@ -1022,7 +1033,16 @@ function draw(){
  $('summary').textContent=jobs.length?(jobs.length-waiting.length-canceled)+' of '+jobs.length+' completed · '+(canceled?canceled+' canceled · ':'')+waiting.reduce((n,j)=>n+j.shots.length-j.completed,0)+' renders left':'Add a draft or run it directly.'
  for(const j of jobs){
  const row=node('div','','job')
- row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
+ const result=gallery(j)
+ let heading=row
+ if(result?.video&&j.state==='Done'){
+  const summary=node('div','','queueVideo')
+  heading=node('div')
+  result.tile??=videoTile(j.id,result.url)
+  summary.append(result.tile,heading)
+  row.append(summary)
+ }
+ heading.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
  if(pendingJob(j)){
   const bar=node('progress')
   bar.setAttribute('aria-label','Job '+j.id+' progress')
@@ -1069,13 +1089,11 @@ function draw(){
  if(!busy&&!serverBusy&&!mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
   if(!confirm('Remove this job and its saved references from Docker? The finished export stays in the gallery folder.'))return
   await server('remove/'+j.uid)
-  for(const e of $('output').children)if(e.dataset.uid===j.uid)e.remove()
-  displayed.delete(j.uid)
  })))
  if(!busy&&!serverBusy&&j.state!=='Done')row.append(button('Remove',()=>lock(async()=>{
  if(mobile){jobs.splice(jobs.indexOf(j),1);await store()}else await server('remove/'+j.uid)
  })))
- $('queue').append(row);gallery(j)
+ $('queue').append(row)
  }
  $('run').textContent=serverBusy?'Running in Docker':!waiting.length?'Run current draft':waiting.some(j=>j.completed||j.state!=='Waiting')?'Resume batch':'Run batch'
  $('generateNow').disabled=$('run').disabled=$('add').disabled=!initialized||busy||serverBusy
