@@ -30,6 +30,12 @@ python -u tests/styles.py
 python -u tests/styles-named.py
 python -u tests/saved-store.py
 python -u tests/saved-ui.py
+python -u tests/prompt-results.py
+python -u tests/learning.py
+python -u tests/reverse-ui.py
+python -u tests/reverse-engine.py
+python -u tests/reverse-studio.py
+python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
 node --test tests/screenwriter.mjs
 node tests/sequences.mjs

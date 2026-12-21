@@ -172,3 +172,8 @@ nav .selected{background:transparent}
 #missingInputs input,#importResult{display:block;width:100%;max-width:100%;font-size:14px;margin-top:9px}
 #missingInputs input::file-selector-button,#importResult::file-selector-button{border:0;border-radius:9px;background:#443751;color:#faf3ff;padding:10px 12px;margin-right:10px}
 #reattachNotice{color:#ffceae}
+
+#reverseOpen{display:flex;align-items:center;gap:8px;padding:13px 12px;text-align:left;background:#23232e;color:#f5e6db;font-size:14px;border:1px solid #393641;border-radius:12px}
+#reverseOpen svg{color:var(--accent);flex:none;width:19px;height:19px}
+#reverseOpen small{margin-left:auto;text-align:right;color:#c8c6d0;font-size:12px;font-weight:400}
+@media(max-width:380px){#reverseOpen small{max-width:96px}}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {importFile,importProject} from '../history-import.js'
+import {importFile,importProject,listedPrompt} from '../history-import.js'
 import {readStorage} from '../history-inputs.js'
 import {render} from '../engine.mjs'
 
@@ -28,6 +28,52 @@ function storage(t,all={}){
  })
  return calls
 }
+
+test('list and import select the worker prompt matching a render, even under a shared project prompt',async t=>{
+ const calls=storage(t)
+ const record={positivePrompt:'Shared template',jobs:[
+  {id:'first',status:'jobCompleted',prompt:'A cat',seedUsed:5},
+  {id:'worker',imgID:'second',status:'jobCompleted',settings:{prompt:'A dog'},seedUsed:0}
+ ]}
+ assert.equal(listedPrompt(record),'A cat')
+ assert.equal(listedPrompt(record,'second'),'A dog')
+ const item=await importProject({j:{...j,record},client:client({completedWorkerJobs:[
+  {id:'first',positivePrompt:'Another cat'}, {id:'second',params:{height:512,width:512,steps:8}}
+ ]}),renderId:'second',withReferences:false})
+ assert.deepEqual(item.shots,['A dog'])
+ assert.deepEqual(item.params,{height:512,width:512,steps:8,seed:0})
+ assert.deepEqual(item.warnings,[])
+ assert.deepEqual(calls,[])
+})
+
+test('a missing render prompt falls back to project or exact embedded metadata, never a sibling',async t=>{
+ const calls=storage(t)
+ const jobs=[null,{id:'first',positivePrompt:'Sibling'},{id:'second'}]
+ assert.equal(listedPrompt({jobs},'second'),'')
+ assert.equal(listedPrompt({jobs,params:{positive_prompt:'Fallback'}},'second'),'Fallback')
+ assert.equal(listedPrompt({jobs:[{id:'second',parentRequest:{prompt:'Original'}}]},'second'),'Original')
+ assert.equal(listedPrompt(null,'second'),'')
+ assert.equal(listedPrompt({jobs:null}),'')
+ const lookups=[]
+ const item=await importProject({j,client:client({completedWorkerJobs:jobs}),renderId:'second',
+  getArchivedResult:async id=>{lookups.push(id);return tagged({prompt:'Original file'})}})
+ assert.deepEqual(item.shots,['Original file'])
+ assert.deepEqual(lookups,['second'])
+ assert.deepEqual(calls,[])
+})
+
+test('a restricted or unknown render cannot be restored by selecting it explicitly',async t=>{
+ const calls=storage(t)
+ const jobs=[{id:'a',prompt:'Visible'},{id:'b',prompt:'Unavailable'}]
+ const record={jobs:[...jobs,{id:'b',result:{mediaEncrypted:true}}],positivePrompt:'Parent'}
+ assert.equal(listedPrompt(record,'b'),'')
+ assert.equal(listedPrompt(record,'a'),'Visible')
+ assert.equal(listedPrompt({...record,sensitiveContentWithheld:true},'a'),'')
+ for(const renderId of ['b','missing','../bad']){
+  await assert.rejects(importProject({j:{...j,record},client:client({completedWorkerJobs:jobs}),renderId}),/render/)
+ }
+ assert.deepEqual(calls,[])
+})
 
 test('raw status and worker request restore nested settings, zero seed and the intended render',async t=>{
  const calls=storage(t,{[link('guide')]:image})

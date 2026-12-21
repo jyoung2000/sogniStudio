@@ -29,7 +29,7 @@ const link=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value:unde
 // project index. The render IDs let a saved record find its own local backup.
 export function renderIndex(record){
  if(restricted(record))return []
- const jobs=rows(record.jobs)
+ const jobs=rows(record?.jobs)
  const blocked=new Set(jobs.filter(x=>restricted(x)||restricted(x?.result)).map(renderId))
  return [...new Set(jobs.filter(delivered).map(renderId).filter(id=>validID(id)&&!blocked.has(id)))]
 }
@@ -46,6 +46,7 @@ export async function projectMedia(client,j,signal){
  signal.throwIfAborted()
  if(restricted(result))return []
  const current=rows(result?.jobs)
+ for(const job of current)if(restricted(job)||restricted(job?.result))blocked.add(renderId(job))
  const known=new Set(current.map(renderId))
  // A project response can be truncated. Only use previously indexed, already
  // delivered IDs for omitted renders. Look those up in the local backup.
@@ -72,25 +73,30 @@ export async function projectMedia(client,j,signal){
 async function workflowMedia(client,j){
  let artifacts
  try{artifacts=(await client.workflows.get(j.id)).artifacts}catch{}
- return rows(artifacts?.length?artifacts:j.artifacts)
-  .filter(f=>!restricted(f)&&link(f?.url))
-  .map(f=>({kind:jobKind(f)||j.media,url:f.url}))
-  .filter(f=>playable(f.kind))
+ // A signed URL changes on refresh. Keep a stable key separate from project
+ // render IDs, which are also used for the per-render local backup lookup.
+ return rows(artifacts?.length?artifacts:j.artifacts).flatMap((f,index)=>{
+  const kind=jobKind(f)||j.media
+  if(restricted(f)||restricted(f?.result)||!link(f?.url)||!playable(kind))return []
+  return [{kind,url:f.url,key:validID(f.id)?f.id:String(index)}]
+ })
 }
 
-export async function showMedia(client,j,panel,signal,backup){
- const files=j.mode==='workflow'?await workflowMedia(client,j):await projectMedia(client,j,signal)
+export async function showMedia(client,j,panel,signal,backup,rate){
+ let files=j.mode==='workflow'?await workflowMedia(client,j):await projectMedia(client,j,signal)
+ if(j.mode!=='workflow'&&j.onlyRender!==undefined)files=files.filter(file=>file.id===j.onlyRender)
  if(signal.aborted)return
  panel.replaceChildren()
  if(!files.length){
   panel.textContent='No playable result available. The file may have expired.'
   return
  }
- for(const file of files){
+ for(const [index,file] of files.entries()){
   if(signal.aborted)return
   const el=document.createElement(file.kind==='image'?'img':file.kind)
   el.controls=true;el.playsInline=true;el.referrerPolicy='no-referrer'
   panel.append(el)
+  rate?.(panel,file,index)
   let triedBackup=false,triedRefresh=false
   // Stop after one exact backup lookup and one new signature. No automatic
   // resubmission and no unbounded retries on missing or rate-limited files.

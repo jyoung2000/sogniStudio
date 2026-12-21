@@ -1,4 +1,4 @@
-// Local, reusable text only. Applying an entry never calls Sogni or queues work.
+// Entries store reusable text. Media previews are mounted from history on demand.
 import {listSaved,saveEntry,deleteEntry,setPinned} from './saved-store.js'
 import {styleTitle,styleSnapshot} from './styles.js'
 const $=id=>document.getElementById(id)
@@ -118,10 +118,22 @@ function promptFields(root,payload,active,editing){
  }
 }
 
-export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,locked}){
+const generationCount=n=>n+' generation'+(n===1?'':'s')
+function promptSnapshot(title,text){
+ const details=el('details','','savedSnapshot')
+ details.append(el('summary',title),el('p',text))
+ return details
+}
+
+export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,locked,results:findResults,onSave}){
  const dialog=$('savedDialog'),list=$('savedList'),form=$('savedForm'),search=$('savedSearch')
  const problem=$('savedProblem'),name=$('savedName'),results=$('savedResults')
- let kind,records=[],editing,read,returnToList=false,applyOnSave=false,writing=false,version=0
+ const generations=el('div')
+ generations.id='savedGenerations';generations.hidden=true
+ list.after(generations)
+ let kind,records=[],editing,read,saveSource,returnToList=false,applyOnSave=false,writing=false,version=0
+ let returnToPrompt
+ const unmount=[]
  const count=(type,n)=>$(type+'Count').textContent=n?String(n):''
  async function counts(){
   for(const type of ['prompt','style']){
@@ -129,6 +141,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   }
  }
  function screen(title,browse){
+  clearGenerations()
   $('savedTitle').textContent=title
   $('savedLabel').textContent=window.Takechain?'Saved on this phone':'Saved in this browser'
   list.hidden=!browse
@@ -152,9 +165,9 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   try{await fn()}catch(e){report(e)}
   finally{controls.forEach(e=>e.disabled=false);writing=false;dialog.removeAttribute('aria-busy')}
  }
- function editor(type,payload,{active=0,record=null,back=false,apply=false}={}){
+ function editor(type,payload,{active=0,record=null,back=false,apply=false,source}={}){
   if(locked())return flash('Wait for the current operation to finish.')
-  kind=type;editing=record;returnToList=back;applyOnSave=apply
+  kind=type;editing=record;returnToList=back;applyOnSave=apply;saveSource=source
   ++version
   name.value=record?.name||''
   name.placeholder=kind==='prompt'?'e.g. Harbor at dusk':'e.g. Faded copper'
@@ -171,12 +184,67 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   try{
    const {payload:p}=entry
    const ok=kind==='style'?applyStyle(p,entry.name):
-    applyPrompt(index===null?p:{media:p.media,shots:[p.shots[index]],style:p.style},append)
+    applyPrompt(index===null?p:{media:p.media,shots:[p.shots[index]],style:p.style},append,entry)
    if(ok!==false){
     closeDialog()
     flash(kind==='prompt'?(append?'Added to the prompt.':'Prompt loaded. Review any @mentions before queuing.'):'Applied '+entry.name+'.')
    }
   }catch(e){report(e)}
+ }
+ function clearGenerations(){
+  returnToPrompt=null
+  for(const release of unmount.splice(0)){
+   try{release()}catch{/* One failed preview must not prevent the others from closing. */}
+  }
+  generations.replaceChildren()
+  generations.hidden=true
+ }
+ function showGenerations(entry,items,opener){
+  const scroll=list.scrollTop
+  returnToPrompt=()=>{
+   screen('My prompts',true)
+   list.scrollTop=scroll
+   opener.focus({preventScroll:true})
+  }
+  const back=action('‹ My prompts','back',returnToPrompt,'savedBack')
+  list.hidden=true
+  generations.hidden=false
+  $('savedLabel').textContent=generationCount(items.length)
+  $('savedTitle').textContent=entry.name
+  generations.append(back,promptSnapshot('Saved prompt',content(entry)))
+  if(!items.length)generations.append(el('p','No matching generations in your current history. Use this prompt in Create or refresh History to check earlier results.','savedEmpty'))
+
+  // Load only a few previews at a time, even for a frequently reused prompt.
+  let shown=0
+  const more=action('Show more','more',()=>load(true),'savedMore')
+  function load(moveFocus){
+   more.remove()
+   const rows=items.slice(shown,shown+6)
+   for(const item of rows){
+    const card=el('article','','savedGeneration')
+    const preview=el('div','','savedResultMedia')
+    const time=item.when?new Date(item.when).toLocaleString():'Earlier generation'
+    const medium={video:'Video',image:'Image'}[item.media]||item.media||'Result'
+    card.append(el('small',medium+' · '+time),el('h3',item.modelName||'Unknown model'),preview)
+    if(item.text)card.append(promptSnapshot(item.exact?'Prompt used':'Prompt used · differs from saved',item.text))
+    if(item.reuse)card.append(action('Reuse settings','reuse',async()=>{
+     if(locked())return report(Error('Wait for the current operation to finish.'))
+     closeDialog()
+     try{await item.reuse()}catch(e){report(e)}
+    },'savedReuse'))
+    generations.append(card)
+    try{
+     const release=item.mount(preview)
+     if(typeof release==='function')unmount.push(release)
+    }catch{preview.textContent='Preview unavailable.'}
+    if(moveFocus&&item===rows[0]){card.tabIndex=-1;card.focus()}
+   }
+   shown+=rows.length
+   if(shown<items.length)generations.append(more)
+  }
+  load(false)
+  generations.scrollTop=0
+  back.focus({preventScroll:true})
  }
  function card(entry){
   const row=el('article','','savedEntry'),top=el('div','','savedTop'),details=el('div')
@@ -192,6 +260,22 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   top.append(details,pin)
   const preview=el('p',content(entry),'savedText')
   row.append(top,preview)
+  if(kind==='prompt'&&findResults){
+   const open=action('View generations','generations',()=>{
+    // History may have refreshed since the user opened the library.
+    try{
+     const items=findResults(entry)
+     updateCount(items.length)
+     showGenerations(entry,items,open)
+    }catch(e){report(e)}
+   },'savedGenerationCount')
+   function updateCount(n){
+    open.textContent=generationCount(n)
+    open.setAttribute('aria-label',open.textContent+' for '+entry.name)
+   }
+   try{updateCount(findResults(entry).length)}catch{/* Keep the prompt editable if history is unavailable. */}
+   row.append(open)
+  }
   let index=null
   const actions=el('div','','savedActions')
   const apply=action(p.duration?'Use sequence':'Use','use',()=>use(entry,false,index),'primary')
@@ -231,7 +315,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
  }
  async function browse(type,retain=false){
   const id=++version
-  kind=type;editing=null;read=null
+  kind=type;editing=null;read=null;saveSource=undefined
   if(!retain)search.value=''
   screen(kind==='style'?'My styles':'My prompts',true)
   results.replaceChildren(el('p','Loading…'))
@@ -242,15 +326,18 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   }catch(e){results.replaceChildren();report(e)}
  }
  function closeDialog(){
+  clearGenerations()
   dialog.close()
   ++version
   results.replaceChildren()
   $('savedFields').replaceChildren()
   read=editing=null
+  saveSource=undefined
   records=[]
  }
  function cancel(){
   if(writing)return
+  if(returnToPrompt)return returnToPrompt()
   if(!form.hidden&&returnToList)void browse(kind,true)
   else closeDialog()
  }
@@ -259,6 +346,10 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
   change(async()=>{
    const payload=read()
    const item=await saveEntry({kind,name:name.value,payload,id:editing?.id,revision:editing?.revision})
+   let linkFailed=false
+   if(kind==='prompt'&&onSave){
+    try{await onSave(item,saveSource,editing)}catch{linkFailed=true}
+   }
    if(applyOnSave)applyStyle(item.payload,item.name,true)
    if(returnToList)await browse(kind,true)
    else{
@@ -266,6 +357,7 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
     flash('Saved “'+item.name+'” to My '+kind+'s.')
     void counts()
    }
+   if(linkFailed)report(Error('Prompt saved, but its generation link could not be updated.'))
   })
  }
  $('deleteEntry').onclick=()=>{
@@ -290,11 +382,12 @@ export function savedLibrary({readPrompt,readStyle,applyPrompt,applyStyle,flash,
  $('savedCancel').onclick=cancel
  $('savedClose').onclick=()=>{if(!writing)closeDialog()}
  dialog.oncancel=e=>{e.preventDefault();cancel()}
+ dialog.onclose=()=>{if(!dialog.open)clearGenerations()}
  search.oninput=render
  window.addEventListener('focus',()=>{if(!dialog.open)void counts()})
  void counts()
  return {refresh:async()=>{
   await counts()
   if(dialog.open&&!list.hidden&&!writing)await browse(kind,true)
- },savePrompt:payload=>editor('prompt',payload),saveStyle:payload=>editor('style',payload)}
+ },savePrompt:(payload,source)=>editor('prompt',payload,{source}),saveStyle:payload=>editor('style',payload)}
 }

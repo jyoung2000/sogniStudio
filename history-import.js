@@ -1,15 +1,12 @@
-// The account API returns summaries. Recover the first available render from
+// The account API returns summaries. Recover the selected or first render from
 // the owner's project, its original list entry, and (as a fallback) metadata
 // embedded in that render. Keep signed links and raw request data out of drafts.
-import {jobKind,mediaKind} from './history-media.js'
+import {jobKind,mediaKind,renderId as renderID,restricted as blocked,validID} from './history-media.js'
 import {readMetadata} from './history-metadata.js'
 import {readStorage,restoreInputs} from './history-inputs.js'
 
 const array=x=>Array.isArray(x)?x:[]
 const id=x=>typeof x==='string'&&/^[\w-]{1,150}$/.test(x)
-const renderID=x=>x?.imgID||x?.id
-const blocked=x=>x?.sensitiveContentWithheld||x?.urlUnavailable==='sensitiveContent'||
- (x?.triggeredNSFWFilter===true&&x?.nsfwDetected!==true)
 const normal=k=>k.replace(/[_ -]/g,'').toLowerCase()
 const string=x=>typeof x==='string'&&x.trim()&&x.length<=100000?x:undefined
 function number(x){
@@ -53,6 +50,27 @@ function sources(...roots){
 function positive(get){
  return string(get('positivePrompt','positive','promptText','textPrompt'))||
   string(get('prompt'))||string(get('originalPrompt','expandedPrompt','userPrompt','caption'))
+}
+
+// Worker records can appear in multiple places. Combine only entries for the
+// same render, and honor restrictions from any copy before reading its prompt.
+function selectRender(records,renderId){
+ const jobs=records.flatMap(x=>[...array(x?.completedWorkerJobs),...array(x?.workerJobs),...array(x?.jobs)])
+ const withheld=new Set(jobs.filter(x=>blocked(x)||blocked(x?.result)).map(renderID))
+ const available=jobs.filter(x=>x&&!withheld.has(renderID(x))&&(!x.status||['completed','jobCompleted'].includes(x.status)))
+ const selected=renderId===undefined?renderID(available[0]):renderId
+ const same=available.filter(x=>renderID(x)===selected)
+ const restricted=records.some(x=>blocked(x)||blocked(x?.result))||(!same.length&&withheld.size>0)
+ return {same,restricted,batch:new Set(available.map(renderID)).size>1}
+}
+
+// This path only inspects the account list. Opening a prompt library should
+// never trigger a separate metadata or media request for each result.
+export function listedPrompt(record,renderId){
+ if(!record||renderId!==undefined&&!validID(renderId))return ''
+ const {same,restricted}=selectRender([record],renderId)
+ if(restricted)return ''
+ return positive(sources(...same))||positive(sources(...same.map(x=>x.parentRequest),record))||''
 }
 const scalarKeys={
  width:['imageWidth','outputWidth'],height:['imageHeight','outputHeight'],steps:['stepCount','numInferenceSteps','samplingSteps'],
@@ -113,7 +131,7 @@ function settings(get,seed){
 }
 async function embedded({client,projectId,job,media,signal,getArchivedResult}){
  const jobId=renderID(job)
- if(!id(jobId))return {}
+ if(!validID(jobId))return {}
  const read=async blob=>{
   signal?.throwIfAborted()
   if(blob instanceof Blob&&blob.size)return await readMetadata(blob)
@@ -141,8 +159,9 @@ async function embedded({client,projectId,job,media,signal,getArchivedResult}){
  return {}
 }
 
-export async function importProject({client,j,signal,getArchivedResult,withReferences=true}){
- if(!id(j.id))throw Error('Invalid Sogni project ID.')
+export async function importProject({client,j,signal,getArchivedResult,withReferences=true,renderId}){
+ if(!id(j?.id))throw Error('Invalid Sogni project ID.')
+ if(renderId!==undefined&&!validID(renderId))throw Error('Invalid Sogni render ID.')
  signal?.throwIfAborted()
  const warnings=[]
  let project=j.statusRecord
@@ -157,28 +176,26 @@ export async function importProject({client,j,signal,getArchivedResult,withRefer
  signal?.throwIfAborted()
  if(project?.id&&project.id!==j.id||j.record?.id&&j.record.id!==j.id)throw Error('Project ID mismatch.')
  const record=j.record||{}
- const jobs=[...array(project?.completedWorkerJobs),...array(project?.workerJobs),...array(record.jobs)]
- const withheld=new Set(jobs.filter(blocked).map(renderID))
- const available=jobs.filter(x=>x&&!withheld.has(renderID(x))&&(!x.status||['completed','jobCompleted'].includes(x.status)))
- const job=available[0],same=available.filter(x=>renderID(x)===renderID(job))
- const roots=[...same,project,...same.map(x=>x.parentRequest),record]
+ const {same,restricted,batch}=selectRender([project,record],renderId)
+ const job=same[0]
+ if(renderId!==undefined&&(!job||restricted))throw Error('The selected render is unavailable.')
+ const roots=[...same,...same.map(x=>x.parentRequest),project,record]
  const raw=sources(...roots)
+ const rawPrompt=positive(sources(...same))||positive(raw)
  let model=project?.model?.id||raw('modelId')||j.model||record.model?.id||string(raw('model'))
  const media=mediaKind(j.media,project?.model?.mediaType,project?.model?.type,raw('mediaType'),record.model?.type)||jobKind(job)
- const encrypted=project?.mediaEncrypted||record.mediaEncrypted||job?.mediaEncrypted
- const restricted=encrypted||blocked(project)||blocked(record)||(!job&&withheld.size>0)
  let extra={}
- if(!restricted&&job&&['image','video'].includes(media)&&(!positive(raw)||!raw('width')||!raw('height')||!raw('steps','stepCount'))){
+ if(!restricted&&job&&['image','video'].includes(media)&&(!rawPrompt||!raw('width')||!raw('height')||!raw('steps','stepCount'))){
   extra=await embedded({client,projectId:j.id,job,media,signal,getArchivedResult})
  }
  signal?.throwIfAborted()
  const get=sources(...roots,extra)
- const prompt=positive(raw)||positive(sources(extra))||''
+ const prompt=rawPrompt||positive(sources(extra))||''
  model=string(model)||string(extra.modelId)
  const params=settings(get,number(raw('seedUsed')))
  if(!prompt)warnings.push('No original prompt was available in the project or its media.')
  if(restricted)warnings.push('Encrypted or withheld media could not be restored.')
- if(new Set(available.map(renderID)).size>1)warnings.push('Using the first available render from this batch.')
+ if(renderId===undefined&&batch)warnings.push('Using the first available render from this batch.')
  const inputs=withReferences?await restoreInputs({client,projectId:j.id,get,model,media,params,signal,restricted,prompt,warnings}):{refs:[],missing:[]}
  signal?.throwIfAborted()
  const {record:omit,statusRecord:skip,...summary}=j

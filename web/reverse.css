@@ -1,0 +1,58 @@
+html:has(#reverseDialog[open]){overflow:hidden}
+#reverseDialog{
+ --pad:20px;--violet:#d8c9fe;
+ width:min(550px,calc(100% - 24px));max-width:none;max-height:92vh;max-height:92dvh;
+ margin:auto;padding:0;background:#16171e;color:inherit;
+ border:1px solid #393a45;border-radius:22px;overflow:hidden;overscroll-behavior:contain
+}
+#reverseDialog[open]{display:flex;flex-direction:column}
+#reverseDialog::backdrop{background:#05050ace;backdrop-filter:blur(5px)}
+#reverseDialog .reverseHead{padding:14px var(--pad);border-bottom:1px solid var(--line)}
+#reverseDialog .reverseHead small{font-weight:650;font-size:10px;color:var(--violet);letter-spacing:1.35px}
+#reverseDialog .reverseHead h2{font-size:21px;margin-top:2px}
+#reverseClose{width:42px;height:42px;padding:0;font-size:23px;border-radius:50%;background:#272832}
+#reverseBody{padding:14px var(--pad);overflow:auto;overscroll-behavior:contain}
+#reverseDialog p,#reverseDialog small{font-size:13px}
+#reverseDialog label{font-size:14px}
+#reverseDialog input,#reverseDialog textarea{font-size:16px}
+#reverseDialog label :is(input[type=number],textarea){margin-top:6px}
+#reverseDialog .link{flex:none;color:var(--violet);min-height:42px}
+#reverseDialog .types{margin:8px 0}
+#reverseDialog .types button{min-height:43px;padding:9px}
+#reverseDialog #reverseEmpty p{margin:0 0 14px}
+#reversePick{
+ display:grid;gap:6px;justify-items:center;padding:29px 10px;
+ color:var(--accent);background:#241f21;border:1px dashed #826253;font-size:16px
+}
+#reversePick svg{width:42px;height:42px;margin-bottom:5px}
+#reversePick small{font-weight:400}
+#reverseViewer :is(img,video){
+ display:block;width:100%;height:clamp(125px,24vh,240px);
+ object-fit:contain;background:#101116;border-radius:14px
+}
+#reverseInfo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#reverseDialog label[for=reverseDirection]{display:flex;justify-content:space-between;gap:7px}
+#reverseDirection{min-height:75px}
+#reverseDialog #reverseTarget,#reverseDialog #reverseSummary{color:var(--violet)}
+#reverseDialog #reverseWarning{margin-top:8px;color:#ffbe99}
+#reverseDetails{margin-top:8px;border-bottom:1px solid var(--line)}
+#reverseScrub button{width:44px;height:44px;padding:0;flex:none;font-size:24px}
+#reverseScrub input{padding:0;margin:0;height:44px;accent-color:var(--accent)}
+#reverseNotes{white-space:pre-wrap;max-height:200px;overflow:auto;overscroll-behavior:contain}
+#reverseWork{padding:12px 0}
+#reverseWork progress{display:block}
+#reverseDialog #reverseProgress{color:#f3efe9}
+#reverseFoot{padding:12px var(--pad) 15px;border-top:1px solid var(--line);background:#1b1c24}
+#reverseFoot small:not(:empty){display:block;margin-bottom:10px}
+#reverseDialog #reverseError{color:#ffad9c}
+#reverseDialog #reverseCost{color:#c9c9d4}
+#reverseFoot button{min-height:46px;padding:10px 6px}
+@media(max-width:480px){
+ #reverseDialog{--pad:16px;width:100%;max-height:100vh;max-height:100dvh;margin:auto auto 0;border-radius:22px 22px 0 0;border-bottom:0}
+ #reverseFoot{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+ #reverseDialog #reverseEmpty{padding-bottom:env(safe-area-inset-bottom)}
+}
+@media(max-height:520px){
+ #reverseDialog{overflow:auto;max-height:98vh;max-height:98dvh}
+ #reverseBody{overflow:visible}
+}

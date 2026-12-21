@@ -22,6 +22,42 @@ test('keep the right media kind and include additional cached renders if the sta
  assert.deepEqual(items.map(x=>[x.id,x.kind]),[['out','video'],['more','image']])
  assert.deepEqual(await projectMedia(client,{...j,record:{...j.record,mediaEncrypted:true}},signal),[])
 })
+test('preview callbacks are attached only to the requested project render and fail closed on missing IDs',async t=>{
+ const old=globalThis.document
+ t.after(()=>{globalThis.document=old})
+ globalThis.document={createElement:tag=>({tag})}
+ const elements=[],rated=[]
+ const panel={replaceChildren(){elements.length=0},append:el=>elements.push(el)}
+ const rate=(container,file,index)=>{
+  assert.equal(container,panel)
+  rated.push([elements.at(-1).tag,file.id,index])
+ }
+ await showMedia(client,{...j,onlyRender:'out'},panel,signal,null,rate)
+ assert.deepEqual(rated,[['video','out',0]])
+ for(const onlyRender of ['hidden','absent']){
+  await showMedia(client,{...j,onlyRender},panel,signal,null,rate)
+  assert.deepEqual(elements,[])
+  assert.match(panel.textContent,/No playable/)
+ }
+ assert.equal(rated.length,1)
+ const sdk={projects:{getResult:async()=>({jobs:[...response.jobs,{id:'out',result:{mediaEncrypted:true}}]})}}
+ assert.deepEqual((await projectMedia(sdk,j,signal)).map(f=>f.id),['more'])
+})
+test('workflow ratings use artifact IDs or the original slot, independent of expiring links',async t=>{
+ const old=globalThis.document
+ t.after(()=>{globalThis.document=old})
+ globalThis.document={createElement:tag=>({tag})}
+ const calls=[],elements=[]
+ const panel={replaceChildren(){elements.length=0},append:el=>elements.push(el)}
+ const url='https://media.example.org/movie.mp4?sig=123'
+ const artifacts=[null,{id:'hidden',sensitiveContentWithheld:true,url},{id:'take',url},{url},{id:url,url}]
+ await showMedia({}, {mode:'workflow',artifacts},panel,signal,null,(container,file,index)=>{
+  assert.equal(container,panel)
+  assert.equal(file.id,undefined)
+  calls.push([elements.at(-1).tag,file.key,index])
+ })
+ assert.deepEqual(calls,[['video','take',0],['video','3',1],['video','4',2]])
+})
 test('an expired URL uses the matching backup or a single fresh signature, never a new generation',async t=>{
  const elements=[],messages=[],requested=[],backupCalls=[]
  const old=globalThis.document

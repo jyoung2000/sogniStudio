@@ -1,4 +1,8 @@
-import {mediaKind,jobKind,showMedia} from './history-media.js'
+import {setupLearning} from './learning.js'
+import {generationLinks,details} from './generation-links.js'
+import {setupReverse} from './reverse-ui.js'
+import {reverseEngineer} from './reverse-engine.js'
+import {mediaKind,jobKind,showMedia,renderIndex} from './history-media.js'
 import {originalFiles,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
 import {getArchivedResult} from './archived-result.js'
 import {importProject,importFile} from './history-import.js'
@@ -11,7 +15,7 @@ import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
 import {render,extension,shotPlan,sequencePlan,sourceWindow,isControl} from './engine.mjs'
-import {modelBrowser,isSequence,isEdit} from './catalog.js'
+import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
 import {styleControls} from './styles.js'
@@ -170,7 +174,7 @@ for(const f of fields){
 const control=()=>sequence()&&isControl($('model').value)
 const guideSettings=()=>control()?{name:$('guide').value,strength:+$('guideStrength').value,preserveAudio:$('keepAudio').checked}:undefined
 function sourceAsset(){
- return sequence()?assets.find(a=>a.kind==='video'&&(a.seconds>15.0001||control())):null
+ return sequence()?assets.find(a=>a.kind==='video'&&(a.timeline||a.seconds>15.0001||control())):null
 }
 function sourceDisplay(){
  const a=sourceAsset()
@@ -279,7 +283,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button'))
+  !el.matches('#pause,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -534,17 +538,26 @@ $('ai').onclick=()=>lock(async()=>{
  const apiKey=key()
  $('writerStatus').textContent='Drafting with Sogni Intelligence…'
  try{
-  const improved=await writeShots({apiKey,model:$('llm').value,shots,durations:plan(),task,continuity:identity,
+  const media=sequence()?'video':$('kind').value,targetModel=picked().id
+  await profileReady
+  const memory=await learning.context({model:targetModel,media,text:shots.join(' ')})
+  if(apiKey!==account.value())return
+  const improved=await writeShots({apiKey,memory,model:$('llm').value,shots,durations:plan(),task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
-   includeVideoFrames:$('videoVision').checked,assets:files,personas,media:sequence()?'video':$('kind').value,style:$('genre').value,
-   targetModel:sequence()?$('model').value:$('pick').value,instructions:$('writerNotes').value,includePhotos:$('vision').checked})
+   includeVideoFrames:$('videoVision').checked,assets:files,personas,media,style:$('genre').value,
+   targetModel,instructions:$('writerNotes').value,includePhotos:$('vision').checked})
+  if(apiKey!==account.value())return
+  void learning.record({id:'draft/'+crypto.randomUUID(),kind:'prompt',model:targetModel,media,text:improved.join('\n')})
+  account.generation(apiKey)
+  links.rewritten(original,improved)
   previous=original;improved.forEach((s,i)=>fields[i+1].value=s)
   showShot(current)
-  $('writerStatus').textContent='Draft applied. Review each shot or undo before queuing.'
+  const examples=memory?Object.values(memory).flat().length:0
+  $('writerStatus').textContent='Draft applied.'+(examples?' Used '+examples+' model example'+(examples===1?'':'s')+'.':'')+' Review each shot or undo before queuing.'
   $('shotTitle').scrollIntoView({block:'start'})
  }catch(e){$('writerStatus').textContent=safe(e);throw e}
 })
-$('undo').onclick=()=>{if(!previous)return;previous.forEach((s,i)=>fields[i+1].value=s);previous=null;$('undo').disabled=true;showShot(current);$('writerStatus').textContent='Original prompts restored.'}
+$('undo').onclick=()=>{if(!previous)return;links.rewritten(texts(),previous);previous.forEach((s,i)=>fields[i+1].value=s);previous=null;$('undo').disabled=true;showShot(current);$('writerStatus').textContent='Original prompts restored.'}
 const mobile=!!window.Takechain,api='https://api.sogni.ai/v1/'
 $('help').textContent=mobile?'The queue stays on this phone. Start a batch, then leave the screen. Finished videos go to Movies/Takechain.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
 let catalog=[],templates=[],tools=[],source='Bundled',serverBusy=false
@@ -652,6 +665,18 @@ function gallery(j){
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
+ rate(row,j)
+ if(['jpg','png','webp','mp4'].includes(ext))row.append(button('Reverse engineer',async()=>{
+  try{
+   let blob=j.output
+   if(!mobile){
+    const response=await fetch(url,{redirect:'error'})
+    if(!response.ok)throw Error('Could not open that result.')
+    blob=await response.blob()
+   }
+   reverse.open(new File([blob],filename,{type:blob.type||({mp4:'video/mp4',jpg:'image/jpeg',png:'image/png',webp:'image/webp'})[ext]}))
+  }catch(e){flash(safe(e))}
+ }))
  $('output').prepend(row)
 }
 async function server(action,body,k){
@@ -661,6 +686,7 @@ async function server(action,body,k){
  const prior=new Map(jobs.map(j=>[j.uid,j.completed]))
  const advanced=d.jobs.some(j=>prior.has(j.uid)&&j.completed>prior.get(j.uid))
  jobs.splice(0,jobs.length,...d.jobs)
+ pendingLearning()
  if(advanced)account.generation(account.value())
  serverBusy=d.running;status(d.message);draw()
  return d
@@ -771,8 +797,9 @@ async function enqueue(){
  shots[0]=params.input?.title||params.workflowId||'Workflow';model='Sogni workflow';media='artifact';refs=[]
  if(!confirm('Queue this workflow with subscription billing? Starting it authorizes the selected steps. External vendors can charge Premium Spark even with a subscription. Check your plan and models before proceeding.'))return false
  }
+ const promptIds=await links.promptIds({mode,model,media,params,shots,identity,duration:sequence()?+$('length').value:undefined})
  for(let i=0;i<n;i++){
- const j={mode,model,media,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={mode,model,media,promptIds,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&catalog.find(m=>m.id===model)?.tags?.includes('premium'),params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
@@ -799,6 +826,7 @@ async function batch(){
  $('pause').textContent='Pause after current shot'
  if(!mobile){
  if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+ await profileReady;pendingLearning(jobs)
  await server('run',null,apiKey)
  return
  }
@@ -806,6 +834,7 @@ async function batch(){
  let client,current
  try{
  if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+ await profileReady;pendingLearning(jobs)
  paused=false;running=true;draw()
  client=await SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
  for(const j of jobs){
@@ -828,7 +857,7 @@ async function batch(){
  j.ext=extension(result.type,j.media)
  if(['mp4','webm'].includes(j.ext)&&!await save(result,'Takechain-'+j.uid+'.'+j.ext))throw Error('Gallery save failed. Free space and resume.')
  j.output=result;j.files=[];j.finished=Date.now();j.state='Done'
- await store();draw()
+ await store();pendingLearning();draw()
  }
  status(jobs.every(j=>j.state==='Done')?'Batch complete · videos saved to Movies/Takechain':'Paused · resume when ready')
  }catch(e){if(current){current.state='Stopped';await store()}throw e}
@@ -842,11 +871,12 @@ $('join').onclick=()=>lock(async()=>{
 async function init(){
  $('add').disabled=$('run').disabled=true
  await account.ready
+ await profileReady
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
  pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]))
- if(mobile){await restore();navigator.storage?.persist?.().catch(()=>{})}
+ if(mobile){await restore();pendingLearning();navigator.storage?.persist?.().catch(()=>{})}
  else{
  await server('status')
  const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
@@ -957,7 +987,7 @@ function applySavedStyle(payload,name,fromEditor=false){
    !confirm('Replace the current style with “'+name+'”? Your prompt will stay the same.'))return false
  visual.restore({...payload,customName:name})
 }
-function applySavedPrompt(p,append){
+function applySavedPrompt(p,append,entry){
  const workflow=$('mode').value==='workflow'
  const full=Number.isInteger(p.duration)
  const target=workflow?$('brief'):fields[current+1]
@@ -988,6 +1018,7 @@ function applySavedPrompt(p,append){
   if(workflow)editPlan()
   else showShot(current)
  }
+ links.applied(entry,p,append)
  if(withStyle)visual.restore(p.style)
  previous=null;$('undo').disabled=true
  $('writerStatus').textContent=''
@@ -1011,9 +1042,154 @@ async function saveHistoryPrompt(j){
    p.duration=job.duration??shots.length*15
    p.identity=job.identity||''
   }
-  saved.savePrompt(p)
+  const info=details({...job,origin:undefined})
+  const render=j.origin==='remote'?renderIndex(j.record)[0]:undefined
+  const resultId=job.origin?j.uid+(render?'/'+render:''):job.uid
+  links.remember(j,{...info,id:resultId})
+  saved.savePrompt(p,{resultId,model:info.model,media:info.media})
  }catch(e){if(epoch===historyGeneration)flash(safe(e))}
 }
+let learning,links,reverse,profile='device',profileReady=Promise.resolve()
+
+// Store only a domain-separated fingerprint in the local learning database.
+// Invalidate the previous identity synchronously, even on rapid key edits.
+async function changeProfile(){
+ const epoch=historyGeneration,k=account.value()
+ profile=''
+ void learning.refresh()
+ links.changeAccount()
+ reverse.cancel()
+ if($('savedDialog').open)$('savedClose').click()
+ let next='device'
+ if(k){
+  try{
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('Takechain learning v1\0'+k))
+   next=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
+  }catch{next=''}
+ }
+ if(epoch!==historyGeneration)return
+ profile=next
+ await learning.refresh()
+ if(epoch!==historyGeneration)return
+ pendingLearning()
+ for(const row of $('output').querySelectorAll('[data-uid]')){
+  row.querySelector('.learningRating')?.remove()
+  const j=jobs.find(x=>x.uid===row.dataset.uid)
+  if(j)rate(row,j)
+ }
+ if(!$('history').hidden)historyView()
+}
+function selectedModel(media){
+ if($('mode').value==='workflow'||picked()?.mediaType!==media)return
+ return picked()?.id
+}
+function reverseTarget(media,attach){
+ let model=picked()
+ if(media==='video'){
+  if(!model||!isSequence(model.id))model=catalogUI.initial()
+ }else if(attach){
+  if(!model||!isEdit(model.id))model=catalog.find(m=>m.id==='qwen_image_edit_2511_fp8')||catalog.find(m=>isEdit(m.id))
+ }else if(!model||flow(model)!=='Text to image'){
+  model=catalog.find(m=>m.id==='z_image_turbo_bf16')||catalog.find(m=>flow(m)==='Text to image')
+ }
+ if(!model)throw Error('Refresh the model catalog and try again.')
+ return {id:model.id,name:model.name,requiresAttach:media==='video'}
+}
+async function runReverse(options){
+ const apiKey=account.value()
+ if(!apiKey)throw Error('Enter your Sogni key in Settings before analyzing.')
+ const {targetModel,file,direction,signal}=options
+ if(file.size>=(mobile?2:4)*1024**3)throw Error('Use a source under '+(mobile?2:4)+' GiB.')
+ const media=file.type==='video/mp4'?'video':'image'
+ await profileReady
+ const memory=await learning.context({model:targetModel,media,text:direction})
+ signal.throwIfAborted()
+ try{
+  const result=await reverseEngineer({...options,apiKey,model:$('llm').value,memory})
+  signal.throwIfAborted()
+  await learning.record({id:'reverse/'+crypto.randomUUID(),kind:'reverse',model:targetModel,
+   media,text:result.shots.join('\n'),notes:result.identity||result.notes})
+  return result
+ }finally{account.generation(apiKey)}
+}
+async function applyReverse(result,options){
+ const {media,shots,identity,duration,seconds,width,height}=result
+ const video=media==='video',model=options.targetModel,refs=[],warnings=[]
+ if(video&&seconds<2)warnings.push('Attach a photo or a video of at least 2 seconds to generate.')
+ else if(options.attach){
+  const epoch=historyGeneration,file=await keepFile(options.file)
+  if(epoch!==historyGeneration)return false
+  const timeline=video&&seconds>4.0001
+  refs.push({file,kind:media,name:file.name,tag:'@'+media+'1',role:video?'Motion':'Character A',
+   seconds,timeline,start:timeline?options.start:undefined})
+ }
+ // Preserve the source proportions within practical image-model dimensions.
+ const side=n=>width&&height?Math.max(512,Math.round(n*16/Math.max(width,height))*64):1024
+ const params=video?{}:{width:side(width),height:side(height),...(refs.length?{contextImages:['@image1']}:{})}
+ const item={mode:video?'sequence':'single',fromReverse:true,media,model,shots,identity,duration,
+  portrait:height>width*1.1,square:Math.abs(height-width)<=width*.1,params,refs,warnings}
+ return !!await reuse(item)
+}
+function saveReverse({media,shots,identity,duration},options){
+ saved.savePrompt({media,shots,...(duration?{duration,identity}:{})},{model:options.targetModel,media})
+}
+function rate(container,j,file){
+ const local=j.origin&&jobs.find(x=>x.state==='Done'&&(x.remote===j.id||x.projectIds?.includes(j.id)))
+ const mirror=local&&j.mode!=='workflow'&&local.projectIds?.length===1&&(j.record?.jobs?.length||0)<=1
+ const info=mirror?details(local):details(j,file?.id||file?.key)
+ if(file)info.media=file.kind
+ if(!['video','image'].includes(info.media))return
+ if(j.origin&&!mirror&&(!info.model||!info.text)){
+  const epoch=historyGeneration
+  info.resolve=async()=>{
+   const item=await remoteSettings({...j,onlyRender:file?.id},undefined,false)
+   if(epoch!==historyGeneration)return
+   const learned={...details({...item,origin:undefined}),id:info.id,media:info.media}
+   links.remember(j,learned)
+   return learned
+  }
+ }
+ learning.mount(container,info)
+}
+async function loadResult(j,panel,signal){
+ const c=await accountClient()
+ if(signal.aborted)return
+ await showMedia(c,j,panel,signal,
+  id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress),
+  (container,file)=>rate(container,j,file))
+}
+function mountResult(container,j){
+ if(j.origin){
+  const controller=new AbortController()
+  container.append(button('View result',async()=>{
+   container.textContent='Loading result…'
+   try{await loadResult(j,container,controller.signal)}
+   catch{if(!controller.signal.aborted)container.textContent='Could not load result. Refresh History and try again.'}
+  }))
+  return ()=>controller.abort()
+ }
+ const info=details(j)
+ if(!j.output||!['image','video'].includes(info.media))return
+ const el=node(info.media==='image'?'img':'video')
+ const url=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
+ el.src=url;el.controls=el.playsInline=true;el.preload='metadata';el.loading='lazy'
+ container.append(el);rate(container,j)
+ return ()=>{el.pause?.();el.removeAttribute('src');if(mobile)URL.revokeObjectURL(url)}
+}
+// Remember new completions even when Docker finishes while the tab is closed.
+// The queue never receives a learning profile or any feedback.
+function pendingLearning(jobsToRun=[]){
+ if(!profile)return
+ const name='takechain.pending.'+profile
+ try{
+  const pending=new Set(JSON.parse(localStorage.getItem(name)||'[]'))
+  for(const j of jobsToRun)if(j.state!=='Done')pending.add(j.uid)
+  if(!pending.size)return
+  for(const j of jobs)if(j.state==='Done'&&pending.delete(j.uid))void learning.record(details(j))
+  localStorage.setItem(name,JSON.stringify([...pending].slice(-1000)))
+ }catch{} // Optional device storage must never prevent a render.
+}
+
 function installUI(){
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
@@ -1024,6 +1200,7 @@ function installUI(){
  account=setupAccount(()=>{
   backup?.updateControls()
   historyGeneration++
+  profileReady=changeProfile()
   closeAllPreviews()
   restoring?.abort()
   historySync?.abort()
@@ -1046,7 +1223,11 @@ function installUI(){
   }
  },{stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
  backup=setupBackup({account,tab,flash})
- saved=savedLibrary({readPrompt:promptDraft,readStyle:visual.snapshot,
+ learning=setupLearning({scope:()=>profile,flash})
+ links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
+ reverse=setupReverse({run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,locked:()=>busy,flash})
+ $('reverseOpen').onclick=()=>reverse.open()
+ saved=savedLibrary({results:links.results,onSave:links.onSave,readPrompt:promptDraft,readStyle:visual.snapshot,
   applyStyle:applySavedStyle,applyPrompt:applySavedPrompt,flash,locked:()=>busy})
  for(const filter of document.querySelectorAll('.historyKinds button'))filter.onclick=()=>{
   selectMedia(filter.dataset.media)
@@ -1214,11 +1395,11 @@ async function remoteSettings(j,signal,withReferences=true){
   if(j.params)return j
   throw Error('Sogni did not return a reusable plan for this workflow.')
  }
- return importProject({client:c,j,signal,withReferences,
+ return importProject({client:c,j,signal,withReferences,renderId:j.onlyRender,
   getArchivedResult:jobId=>getArchivedResult(j.id,jobId,signal,c.account?.currentAccount?.walletAddress)})
 }
 async function restoredJob(j,signal){
- const local=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id)):j
+ const local=j.origin&&j.onlyRender&&j.record?.jobs?.length>1?null:j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id)):j
  if(!local)return remoteSettings(j,signal)
  const item=await originalFiles(local,mobile,signal)
  // An older Docker export may have dropped all the originals. Try the
@@ -1271,6 +1452,7 @@ async function reuse(j,trigger){
  }
  if((fields.some(f=>f.value.trim())||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
  !confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
+ links.reset()
  for(const a of assets)URL.revokeObjectURL(a.url)
  attached.splice(0,attached.length,...people);assets.splice(0);ids={image:0,video:0,audio:0}
  missingInputs=missing
@@ -1313,7 +1495,8 @@ async function reuse(j,trigger){
  if(m==='workflow'&&item.params?.mediaReferences)warnings.push('Check hosted reference links before running.')
  const pending=node('span',missingNotice())
  pending.id='reattachNotice'
- $('notice').replaceChildren(['Settings restored as a draft.',...new Set(warnings)].join(' '),pending,' Nothing has been submitted.')
+ $('notice').replaceChildren([item.fromReverse?'Reverse-engineered draft ready.':'Settings restored as a draft.',...new Set(warnings)].join(' '),pending,' Nothing has been submitted.')
+ return true
  }catch(e){if(!request.signal.aborted)flash(safe(e))}
  finally{
   if(trigger){trigger.disabled=false;trigger.textContent='Reuse settings'}
@@ -1382,9 +1565,7 @@ function historyView(){
   body.append(panel)
   view.textContent='Close'
   try{
-   const c=await accountClient()
-   if(signal.aborted)return
-   await showMedia(c,j,panel,signal,id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress))
+   await loadResult(j,panel,signal)
   }catch{if(!signal.aborted)panel.textContent='Could not load this result. Try Refresh history.'}
  })
  foot.append(view,button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
@@ -1392,6 +1573,7 @@ function historyView(){
  saveActions.append(button('Save prompt',()=>saveHistoryPrompt(j),'link'))
  if(j.visualStyle?.direction)saveActions.append(button('Save style',()=>saved.saveStyle(j.visualStyle),'link'))
  card.append(saveActions)
+ if(local)rate(card,j)
  list.append(card)
  }
 }
