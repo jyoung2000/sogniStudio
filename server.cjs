@@ -211,7 +211,7 @@ http.createServer(async(req,res)=>{
  const history=req.method==='GET'&&/^\/sogni\/(v1\/(account\/me|jobs\/list|image\/downloadUrl|media\/downloadUrl|creative-agent\/workflows(\/[a-zA-Z0-9_-]+)?)|v2\/projects\/[a-zA-Z0-9_-]+)(\?.*)?$/.test(p)
  const accountRead=req.method==='GET'&&['/sogni/v2/account/me','/sogni/v4/account/balance','/sogni/v1/subscriptions/status'].includes(p)
  if(accountRead||history||/^\/sogni\/v1\/(chat\/completions|models|model-catalog|creative-agent\/workflows\/(templates|[a-zA-Z0-9_-]+\/confirm-cost))(\?.*)?$/.test(p)){
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.15'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.16'},method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }
  if(p==='/status'&&req.method==='GET'){}

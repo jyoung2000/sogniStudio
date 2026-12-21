@@ -7,66 +7,22 @@
 <section id=create>
 <div id=choices><button data-medium=video class=selected data-icon=film>Video</button><button data-medium=image data-icon=image>Image</button></div>
 <p id=notice role=status></p>
-<div id=director>
-<div id=visualStyle hidden>
-<div id=styleTabs role=tablist aria-label="Prompt and visual style">
-<button id=promptTab role=tab aria-controls=promptPanel aria-selected=true>Prompt</button>
-<button id=styleTab role=tab aria-controls=styleEditor aria-selected=false>Style</button>
+<div id=modelCard><div id=workflowRow>
+<label for=workflow>Workflow</label><select id=workflow></select>
 </div>
-<div id=styleSummary hidden><button id=editStyle></button><button id=clearStyle aria-label="Clear style">×</button></div>
-<div id=styleEditor role=tabpanel aria-labelledby=styleTab hidden>
-<button id=captureStyle data-icon=spark><span>Match a style<small>Upload a photo and preview the look</small></span><span aria-hidden=true>›</span></button>
-<div class="spread sectionTitle"><h2 id=activeStyleTitle>Visual style</h2><button class=link id=resetStyle>Reset</button></div>
-<div class=savedTools>
-<button id=myStyles data-icon=collection>My styles<span id=styleCount></span></button>
-<button id=saveStyle data-icon=bookmark disabled>Save style</button>
+<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small id=modelCaption>Browse models</small></span><span>›</span></button></div>
+<select hidden id=mode aria-label="Studio mode"><option value=sequence>H3 sequence</option><option value=single>Model catalog</option><option value=workflow>Cloud workflows</option></select>
+<select id=model hidden></select>
+<div id=browser hidden>
+<select hidden id=kind><option value="">All models</option><option value=image>Image</option><option value=video>Video</option><option value=audio>Audio</option><option value=model>3D</option><option value=text>Text</option></select>
+<select hidden id=pick aria-label="Catalog model"></select><p id=info></p>
+<div class=dual id=dimensions><div><label for=width>Width</label><input id=width type=number min=1 value=1024></div><div><label for=height>Height</label><input id=height type=number min=1 value=1024></div></div>
+<div id=timing><label for=seconds>Seconds</label><input id=seconds type=number min=1 value=5></div>
+<details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
+
+<div id=cloud hidden><select hidden id=tool></select>
+<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select></div><button id=templates>Load my Sogni templates</button><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
 </div>
-<div id=looks role=group aria-label="Style presets"></div>
-<label for=visualNotes>Custom direction</label>
-<textarea id=visualNotes rows=2 maxlength=600 placeholder="Soft window light, cobalt shadows, handmade textures…"></textarea>
-<h3>Style strength</h3>
-<div id=strengths role=group aria-label="Style strength"><button>Subtle</button><button>Balanced</button><button>Bold</button></div>
-<p id=stylePreview aria-live=polite></p>
-<small id=styleScope></small>
-<button id=applyStyle>Back to prompt</button>
-</div></div>
-<div id=promptPanel>
-<div id=promptTools>
-<button id=myPrompts data-icon=collection aria-label="My prompts" title="My prompts"><span class=accessOnly>My prompts</span><span id=promptCount></span></button>
-<button id=savePrompt data-icon=bookmark aria-label="Save prompt" title="Save prompt"><span class=accessOnly>Save prompt</span></button>
-</div>
-<div id=cloud hidden><select hidden id=tool></select><button id=templates>Load my Sogni templates</button>
-<div id=cloudFields><label for=cloudModel>Model</label><select id=cloudModel></select><label for=brief>Instructions</label><textarea id=brief placeholder="What should this workflow create?"></textarea></div><p id=explain></p><details id=advancedPlan><summary>Workflow steps and inputs</summary><textarea id=plan rows=9></textarea><p>Cloud steps use hosted media URLs. Review model requirements before running.</p></details><p>Vendor models can charge Premium Spark. Review your steps before starting.</p></div>
-<div id=directFields>
-<div id=promptMode role=group aria-label="Video prompts">
-<button id=wholePrompt aria-pressed=true>One prompt</button>
-<button id=perShot aria-pressed=false>Per shot</button>
-</div>
-<div class=spread id=shotHeader><h2 id=shotTitle>Prompt</h2><button id=fill class=link>Fill empty shots</button></div>
-<div id=shotTabs></div>
-<div id=composer>
-<div id=shots></div>
-<div id=promptActions>
-<button id=mention title="Mention a reference" aria-label="Mention a reference">@</button>
-<button id=reverseOpen data-icon=film title="Reverse engineer an image or video" aria-label="Reverse engineer an image or video">From media</button>
-<button id=openWriter data-icon=spark aria-controls=assistant aria-expanded=false>Screenwriter</button>
-</div></div>
-<details id=assistant><summary>Screenwriter settings</summary>
-<div id=writerTask>
-<label for=style>Task</label><select id=style><option>Polish all shots and complete empty shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
-</div>
-<label for=genre>Direction</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
-<label for=writerNotes>Additional direction</label><textarea rows=2 id=writerNotes placeholder="Camera moves, pacing, dialogue, things to avoid…"></textarea>
-<details id=writerMore><summary>Writing model and references</summary>
-<label for=llm>Writing model</label><select id=llm><option>qwen4-35b-a3b-gguf-iq4xs</option></select>
-<label><input type=checkbox id=vision> Include reference photos in the AI request</label>
-<label><input type=checkbox id=videoVision> Include sampled video frames (no audio)</label>
-</details>
-<small>Screenwriter sends your brief and selected references to Sogni. AI requests may use Sparks.</small>
-<div class=writerActions><button id=ai>Improve prompt</button><button id=expandShots>Write shot prompts</button></div>
-<div id=writerReply><p id=writerStatus role=status></p><button id=undo class=link disabled>Undo</button></div>
-</details>
-</div></div></div>
 <div id=h3>
 <div class="spread sectionTitle"><h2>Duration</h2><button id=clock class=link></button></div>
 <div class=lengths><button data-secs=15>15s</button><button data-secs=30>30s</button><button data-secs=60>1 min</button><button data-secs=120>2 min</button><button id=custom>Custom</button></div>
@@ -85,19 +41,6 @@
 <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect x="6.0" y="6.0" width="24" height="24" rx="3" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity=".08"/></svg><span>Square</span><small>1:1</small></button>
 </div>
 <select id=shape hidden aria-label="Format"><option>Landscape · 16:9</option><option>Portrait · 9:16</option><option>Square · 1:1</option></select>
-</div>
-<div id=modelCard><div id=workflowRow>
-<label for=workflow>Workflow</label><select id=workflow></select>
-</div>
-<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small id=modelCaption>Browse models</small></span><span>›</span></button></div>
-<select hidden id=mode aria-label="Studio mode"><option value=sequence>H3 sequence</option><option value=single>Model catalog</option><option value=workflow>Cloud workflows</option></select>
-<select id=model hidden></select>
-<div id=browser hidden>
-<select hidden id=kind><option value="">All models</option><option value=image>Image</option><option value=video>Video</option><option value=audio>Audio</option><option value=model>3D</option><option value=text>Text</option></select>
-<select hidden id=pick aria-label="Catalog model"></select><p id=info></p>
-<div class=dual id=dimensions><div><label for=width>Width</label><input id=width type=number min=1 value=1024></div><div><label for=height>Height</label><input id=height type=number min=1 value=1024></div></div>
-<div id=timing><label for=seconds>Seconds</label><input id=seconds type=number min=1 value=5></div>
-<details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
 </div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
@@ -118,6 +61,28 @@
 <p id=cutSummary role=status></p>
 <small>Each shot uses its matching section of the MP4. Adjust Duration above to use a shorter section. For longer footage, queue another range.</small>
 </section>
+<section id=visualStyle aria-labelledby=styleLabel hidden>
+<div id=styleRow>
+<button id=styleTab aria-expanded=false aria-controls=styleEditor data-icon=spark><span id=styleLabel>Style</span><span id=styleChoice>Choose a look</span></button>
+<div id=styleSummary hidden><button id=editStyle aria-controls=styleEditor></button><button id=clearStyle aria-label="Clear style">×</button></div>
+</div>
+<div id=styleEditor hidden>
+<button id=captureStyle data-icon=spark><span>Match a style<small>Upload a photo and preview the look</small></span><span aria-hidden=true>›</span></button>
+<div class="spread sectionTitle"><h2 id=activeStyleTitle>Visual style</h2><button class=link id=resetStyle>Reset</button></div>
+<div class=savedTools>
+<button id=myStyles data-icon=collection>My styles<span id=styleCount></span></button>
+<button id=saveStyle data-icon=bookmark disabled>Save style</button>
+</div>
+<div id=looks role=group aria-label="Style presets"></div>
+<label for=visualNotes>Custom direction</label>
+<textarea id=visualNotes rows=2 maxlength=600 placeholder="Soft window light, cobalt shadows, handmade textures…"></textarea>
+<h3>Style strength</h3>
+<div id=strengths role=group aria-label="Style strength"><button>Subtle</button><button>Balanced</button><button>Bold</button></div>
+<p id=stylePreview aria-live=polite></p>
+<small id=styleScope></small>
+<button id=applyStyle>Continue to prompt</button>
+</div>
+</section>
 <details id=createAdvanced><summary data-icon=settings>More options <span id=batchHint></span></summary>
 <div class=spread><label for=copies>Batch size</label><input type=number value=1 id=copies min=1 max=100 step=1></div>
 <div id=sequenceOptions>
@@ -125,6 +90,48 @@
 <label class=spread>Match the previous closing frame<input type=checkbox id=pin checked></label>
 <details><summary>Shot seeds</summary><label for=shotSeeds>Seeds in shot order</label><input id=shotSeeds autocomplete=off placeholder="Random by default"><small>Separate seeds with commas. Clear them for a fresh take.</small></details>
 </div></details>
+<div id=director>
+<div id=promptPanel>
+<div id=promptHeader>
+<h2 id=promptTitle tabindex=-1>Prompt</h2>
+<div id=promptTools>
+<button id=myPrompts data-icon=collection aria-label="My prompts" title="My prompts"><span class=accessOnly>My prompts</span><span id=promptCount></span></button>
+<button id=savePrompt data-icon=bookmark aria-label="Save prompt" title="Save prompt"><span class=accessOnly>Save prompt</span></button>
+</div>
+</div>
+<div id=hostedPrompt hidden>
+<textarea id=brief aria-labelledby=promptTitle rows=4 placeholder="What should this workflow create?"></textarea>
+</div>
+<div id=directFields>
+<div id=promptMode role=group aria-label="Video prompts">
+<button id=wholePrompt aria-pressed=true>One prompt</button>
+<button id=perShot aria-pressed=false>Per shot</button>
+</div>
+<details id=assistant><summary>Screenwriter settings</summary>
+<div id=writerTask>
+<label for=style>Task</label><select id=style><option>Polish all shots and complete empty shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
+</div>
+<label for=genre>Direction</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
+<label for=writerNotes>Additional direction</label><textarea rows=2 id=writerNotes placeholder="Camera moves, pacing, dialogue, things to avoid…"></textarea>
+<details id=writerMore><summary>Writing model and references</summary>
+<label for=llm>Writing model</label><select id=llm><option>qwen4-35b-a3b-gguf-iq4xs</option></select>
+<label><input type=checkbox id=vision> Include reference photos in the AI request</label>
+<label><input type=checkbox id=videoVision> Include sampled video frames (no audio)</label>
+</details>
+<small>Screenwriter sends your brief and selected references to Sogni. AI requests may use Sparks.</small>
+<div class=writerActions><button id=ai>Improve prompt</button><button id=expandShots>Write shot prompts</button></div>
+<div id=writerReply><p id=writerStatus role=status></p><button id=undo class=link disabled>Undo</button></div>
+</details>
+<div class=spread id=shotHeader><h2 id=shotTitle>Prompt</h2><button id=fill class=link>Fill empty shots</button></div>
+<div id=shotTabs></div>
+<div id=composer>
+<div id=shots></div>
+<div id=promptActions>
+<button id=mention title="Mention a reference" aria-label="Mention a reference">@</button>
+<button id=reverseOpen data-icon=film title="Reverse engineer an image or video" aria-label="Reverse engineer an image or video">From media</button>
+<button id=openWriter data-icon=spark aria-controls=assistant aria-expanded=false>Screenwriter</button>
+</div></div>
+</div></div></div>
 <p id=note role=status></p>
 <div class=addBar><button id=add disabled>Add to queue</button></div>
 </section>

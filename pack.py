@@ -18,7 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 
-VERSION = '0.15'
+VERSION = '0.16'
 
 
 def metadata(info):

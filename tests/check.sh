@@ -37,6 +37,7 @@ python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
 node --test tests/text-video.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
+python -u tests/create-order.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
 python -u tests/style-match-studio.py

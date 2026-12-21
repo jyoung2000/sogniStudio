@@ -144,7 +144,7 @@ def exercise(browser, url, bundle, mobile):
     expect(style).to_contain_text(EDIT)
     style.locator('[data-action=use]').click()
     expect(loc('#visualNotes')).to_have_value(EDIT)
-    click('#promptTab')
+    click('#applyStyle')
     click('#myPrompts')
     prompt = loc('.savedEntry').filter(has_text='Cobalt sketch')
     expect(prompt).to_contain_text(EDIT)

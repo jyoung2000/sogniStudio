@@ -40,7 +40,7 @@ export function styleSnapshot(payload={},customName=payload?.customName){
 }
 export function styleControls(onPaint=()=>{}){
   let preset='none',strength='Balanced',customName='',originalNotes=''
-  const notes=$('visualNotes'),tabs=[$('promptTab'),$('styleTab')],editor=$('styleEditor')
+  const notes=$('visualNotes'),toggle=$('styleTab'),editor=$('styleEditor')
   function read(){
     if($('visualStyle').hidden)return
     // Textarea values normalize CRLF on assignment. Preserve imported notes
@@ -58,8 +58,9 @@ export function styleControls(onPaint=()=>{}){
     for(const b of $('strengths').children)b.setAttribute('aria-pressed',b.textContent===strength)
     const scope=$('mode').value==='sequence'?'all shots':$('mode').value==='workflow'?'visual prompts':$('kind').value
     $('styleSummary').hidden=!editor.hidden||!selection
-    $('editStyle').textContent=selection?[selection.name,selection.strength,scope].join(' · '):''
-    $('styleTab').classList.toggle('has-look',!!selection)
+    $('editStyle').textContent=selection?[selection.name,selection.strength].join(' · '):''
+    $('styleChoice').hidden=!$('styleSummary').hidden
+    $('styleChoice').textContent=editor.hidden?(warning?'Check style':'Choose a look'):'Done'
     notes.setAttribute('aria-invalid',String(!!warning))
     $('stylePreview').textContent=warning||selection?.direction||'Select a look or describe your own. You can also combine both.'
     $('styleScope').textContent=$('mode').value==='workflow'
@@ -67,16 +68,11 @@ export function styleControls(onPaint=()=>{}){
       :'Adds direction to '+(scope==='all shots'?'every shot':'the prompt')+' at render time. Your original text stays editable.'
     onPaint(selection)
   }
-  function switchTab(style,scroll=false){
-    editor.hidden=!style
-    $('promptPanel').hidden=style
-    tabs.forEach((b,i)=>{
-      const selected=i===Number(style)
-      b.setAttribute('aria-selected',selected)
-      b.tabIndex=selected?0:-1
-    })
+  function expand(open,scroll=false){
+    editor.hidden=!open
+    toggle.setAttribute('aria-expanded',String(open))
     paint()
-    if(scroll)$('styleTabs').scrollIntoView({block:'start'})
+    if(scroll)$('visualStyle').scrollIntoView({block:'start'})
   }
   function sync(){
     const mode=$('mode').value
@@ -85,7 +81,7 @@ export function styleControls(onPaint=()=>{}){
       try{enabled=JSON.parse($('plan').value)?.input?.steps?.some(visualStep)}catch{enabled=false}
     }
     $('visualStyle').hidden=!enabled
-    switchTab(false)
+    expand(false)
   }
   function restore(saved){
     preset=presetFor(saved?.preset)[0]
@@ -107,19 +103,16 @@ export function styleControls(onPaint=()=>{}){
     if(strength!==b.textContent)customName=''
     strength=b.textContent;paint()
   }
-  tabs.forEach((b,i)=>{
-    b.onclick=()=>switchTab(!!i,true)
-    b.onkeydown=e=>{
-      if(!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return
-      e.preventDefault()
-      const next=e.key==='Home'?0:e.key==='End'?1:1-i
-      switchTab(!!next);tabs[next].focus()
-    }
-  })
+  toggle.onclick=()=>expand(editor.hidden,true)
   notes.oninput=paint
   $('resetStyle').onclick=$('clearStyle').onclick=()=>restore()
-  $('editStyle').onclick=()=>switchTab(true,true)
-  $('applyStyle').onclick=()=>switchTab(false,true)
+  $('editStyle').onclick=()=>expand(true,true)
+  $('applyStyle').onclick=()=>{
+    if(notes.getAttribute('aria-invalid')==='true'){notes.focus();return}
+    expand(false)
+    $('promptTitle').focus({preventScroll:true})
+    $('director').scrollIntoView({block:'center'})
+  }
   $('plan').addEventListener('input',sync)
-  return {sync,restore,prompt:()=>switchTab(false),snapshot:read}
+  return {sync,restore,prompt:()=>expand(false),snapshot:read}
 }

@@ -200,13 +200,14 @@ const assets=[],jobs=[],fields=[$('identity'),...document.querySelectorAll('#sho
 let active=fields[1],busy=false,previous=null,paused=false,seq=0
 const button=(name,fn,cls='mini')=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;b.className=cls;return b}
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e}
-function insert(a){
+function insert(a,focus=true){
  if(!$('styleEditor').hidden)visual.prompt()
  if(active.parentElement.hidden)active=fields[current+1]
  const t=active,end=t.selectionEnd,pre=t.value.slice(0,t.selectionStart)
  const start=pre.search(/@[a-z0-9_-]*$/i)
  t.setRangeText((start<0&&pre&&!/\s$/.test(pre)?' ':'')+a.tag+' ',start<0?t.selectionStart:start,end,'end')
- t.focus();suggest()
+ if(focus)t.focus()
+ suggest()
 }
 const menu=node('div')
 function suggest(){
@@ -543,7 +544,8 @@ async function startLibrary(){
   onUse:p=>{
    if(busy||!attach(p))return
    tab('create')
-   if(!mentions(active.value).includes(personaTag(p)))insert({tag:personaTag(p)})
+   if(!mentions(active.value).includes(personaTag(p)))insert({tag:personaTag(p)},false)
+   $('references').scrollIntoView({block:'center'})
    flash('Attached '+personaTag(p)+' to the draft.')
   },
   enhance:async(profile,includePhotos)=>enhancePersona({apiKey:key(),model:$('llm').value,profile,includePhotos})
@@ -725,6 +727,7 @@ $('templates').onclick=()=>lock(async()=>{
 $('mode').onchange=()=>{
  const m=$('mode').value
  $('browser').hidden=m!=='single';$('cloud').hidden=m!=='workflow'
+ showPromptFields()
  $('h3').hidden=m!=='sequence'
  $('references').hidden=$('directFields').hidden=m==='workflow'
  $('sequenceOptions').hidden=m!=='sequence'
@@ -1049,10 +1052,19 @@ function modelFields(){
  for(const [id,k] of [['width','width'],['height','height'],['seconds','duration']])$(id).value=v?.[k]??''
 }
 const cloudOptions={generate_image:['krea-2-turbo','z-turbo','ming-image-design','flux-3-klein','qwen-2512','gpt-image-2','seedream-5-5'],generate_video:['ltx25','ltx23','wan22','minimax-h3-t2v','minimax-h3-fasth3-t2v-turbo','minimax-h3-r2v-turbo','seedance2','seedance2-5','happywan','wan3.0-video']}
+// Hosted templates may expose only JSON inputs. Keep model selection in
+// setup and show the final prompt card only when there is a writable target.
+function showPromptFields(){
+ const hosted=$('mode').value==='workflow'
+ $('hostedPrompt').hidden=!hosted||$('cloudFields').hidden
+ $('director').hidden=hosted&&$('cloudFields').hidden
+ $('promptTitle').textContent=hosted?'Instructions':'Prompt'
+}
 function cloudFields(){
  let p;try{p=JSON.parse($('plan').value)}catch{return}
  const {step,args,key}=workflowTarget(p)
  $('cloudFields').hidden=!args
+ showPromptFields()
  const options=cloudOptions[step?.toolName]||[]
  const m=args?.model||''
  $('cloudModel').replaceChildren(new Option('Workflow default',''),...[...new Set([...options,...(m?[m]:[])])].map(x=>new Option(x,x)))

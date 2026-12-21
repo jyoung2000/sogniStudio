@@ -53,7 +53,7 @@ with sync_playwright() as runner:
     click('#perShot')
     page.fill('#s0', 'The ship approaches the harbor')
     click('#styleTab')
-    assert page.get_attribute('#styleTab','aria-selected')=='true'
+    assert page.get_attribute('#styleTab','aria-expanded')=='true'
     click('[data-look=film]')
     click('#strengths button:last-child')
     page.fill('#visualNotes','Copper reflections')
@@ -96,7 +96,7 @@ with sync_playwright() as runner:
     click('#editStyle')
     click('#resetStyle')
     page.fill('#visualNotes','Silver paper cutouts')
-    click('#promptTab')
+    click('#applyStyle')
     page.fill('#s0','A fox')
     add(3)
     click('[data-tab=create]')

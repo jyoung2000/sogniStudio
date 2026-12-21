@@ -10,7 +10,7 @@
 #create button {min-width:0}
 #create :is(input,select,textarea):not([type=file],[type=checkbox]){font-size:16px}
 #create .link {min-height:36px; padding:4px 0; color:var(--action);font-weight:570}
-#create :is(#director,#h3,#modelCard,#references,#createAdvanced,#controlGuide,#sourceRange){
+#create :is(#director,#h3,#visualStyle,#modelCard,#references,#createAdvanced,#controlGuide,#sourceRange){
  padding:var(--pad);margin:16px 0 0;background:var(--surface);border:1px solid #e5eaf2;
  border-radius:21px;box-shadow:var(--shadow);min-width:0;
 }
@@ -26,19 +26,25 @@
 #create #choices button.selected,#promptMode [aria-pressed=true],#create #strengths [aria-pressed=true] {
  background:#fff;color:var(--action);box-shadow:var(--raised);font-weight:650;
 }
-#create #director {position:relative;padding-top:0}
-#create #visualStyle {margin:0}
-#styleTabs {border-bottom:1px solid var(--line);padding:0;gap:24px;margin:0 0 16px;background:none;border-radius:0;scroll-margin-top:10px}
-#create #styleTabs button {
- padding:17px 1px 14px;line-height:1.35;background:none;box-shadow:none;width:auto;
- border-radius:0;color:var(--muted);font-size:16px;font-weight:600;border-bottom:2.5px solid transparent;
-}
-#create #styleTabs [aria-selected=true]{color:var(--action);border-bottom-color:var(--accent)}
-#promptTools {display:flex;position:absolute;right:calc(var(--pad) - 8px);top:5px;gap:3px}
+#create #director {padding-top:0;scroll-margin:12px}
+#promptHeader {display:flex;align-items:center;justify-content:space-between;min-height:56px}
+#promptTools {display:flex;gap:3px;margin-right:-8px}
+#hostedPrompt textarea {display:block;background:#f7f9fc;line-height:1.48;border-radius:15px;padding:14px 15px}
+#create #visualStyle{padding-block:3px;scroll-margin-top:12px}
+#styleRow {display:flex;align-items:center;gap:8px}
+#styleRow button{display:flex;align-items:center;min-height:48px;background:none;padding:4px 0;text-align:left}
+#styleRow #styleTab {flex:1;gap:10px;color:var(--ink);font-size:15px;font-weight:580;min-height:52px}
+#styleTab svg {flex:none;width:20px;height:20px;color:var(--action)}
+#styleChoice {margin-left:auto;color:var(--action);font-size:14px;font-weight:520}
+#styleChoice::after{content:'›';margin-left:10px;display:inline-block;line-height:1;color:var(--muted);font-size:22px;transform:rotate(90deg);vertical-align:middle}
+#styleTab[aria-expanded=true] #styleChoice::after{transform:rotate(-90deg)}
+#styleSummary{display:flex;align-items:center;gap:8px;max-width:65%;margin-right:-6px}
+#styleSummary #editStyle {color:var(--action);font-size:14px;line-height:1.4}
+#styleSummary #clearStyle {justify-content:center;width:36px;flex:none;color:var(--muted);font-size:21px}
+#styleEditor {border-top:1px solid var(--line);padding:16px 0 12px}
 #promptTools button {position:relative;background:none;padding:9px;display:grid;place-items:center;color:var(--action);width:42px;height:44px}
 #promptTools svg {width:21px;height:21px}
 #promptTools #promptCount:not(:empty) {position:absolute;top:0;right:0;color:white;background:var(--accent);border:2px solid white;border-radius:24px;min-width:19px;font-size:10px;padding:1px 3px;}
-#visualStyle[hidden]+#promptPanel {padding-top:55px}
 #promptMode {background:#edf2f8;margin:0 0 14px;border-radius:13px}
 #promptMode button{min-height:37px;padding:8px 2px;border-radius:10px}
 #composer {background:#f7f9fc;border-radius:16px;min-width:0;border:1px solid var(--line);overflow:hidden}
@@ -59,6 +65,7 @@
 #shotTabs button {padding:9px 12px;border:1px solid var(--line);background:white;color:var(--muted)}
 #shotTabs button.selected {background:var(--tint);color:var(--action);border-color:#95bef1}
 #create #assistant{background:none;margin:0;padding:0}
+#create #assistant[open]{padding:0 0 17px;margin:0 0 15px;border-bottom:1px solid var(--line);border-radius:0}
 #assistant>summary {display:none}
 #assistant label {display:block;margin:13px 0 6px}
 #assistant label:has([type=checkbox]){display:flex;align-items:center;gap:8px}
@@ -102,8 +109,11 @@
 #browser {border-top:1px solid var(--line);padding:10px 0 3px}
 #browser #info {color:var(--muted);font-size:12px}
 #browser details,#cloud details {margin-top:4px}
+#cloud {border-top:1px solid var(--line)}
+#cloud #cloudModel {color:var(--ink);background:var(--subtle)}
 #cloud button,#cloud p {margin:10px 0}
-#references .sectionTitle {margin:-6px 0 10px}
+#create #references .sectionTitle {margin:-6px 0 10px}
+#references :is(#cast,#missingInputs,#castFiles):empty {display:none}
 #references #refCount {color:var(--muted);font-size:12px}
 #references .upload {gap:9px;margin:9px 0 12px}
 #create .upload label {display:flex;justify-content:center;align-items:center;gap:6px;margin:0;padding:13px 2px;background:#f5f9ff;border-color:#c2d8ef;color:var(--action);font-size:13px}
@@ -132,7 +142,6 @@
 #captureStyle svg {width:24px;height:24px;flex:none}
 #captureStyle span:last-child {font-size:21px;margin-left:auto}
 #captureStyle small {color:#415e7e;font-size:12px;font-weight:450;display:block;margin-top:2px}
-#create #styleSummary {background:var(--subtle);border-color:var(--line);margin:0 0 14px}
 #create .savedTools button,#create #strengths {background:#eef3fa;color:var(--action)}
 #create .savedTools span:not(:empty) {background:#cfe5ff;color:var(--action)}
 #looks button {background:white;color:var(--ink);border-color:var(--line)}
@@ -140,8 +149,14 @@
 #create #styleEditor :is(h3,p,small:not(#captureStyle small)){color:var(--muted)}
 #create #stylePreview {background:var(--subtle);border-color:var(--line);color:var(--ink)}
 #applyStyle {color:white;background:var(--accent);margin-top:16px}
-#create .addBar {background:#ffffffeb;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);box-shadow:0 -1px #e1e7ef}
+.addBar {margin-top:16px}
 #create #add {background:var(--accent);border-radius:15px;color:white;min-height:51px;font-weight:620;font-size:16px;box-shadow:0 3px 8px #0069d51c}
+@media(max-width:599px){
+ #create :is(#modelCard,#h3,#visualStyle,#references,#director,#createAdvanced){margin-top:13px}
+ #create #browseModel{padding-block:11px}
+ #workflowRow{min-height:50px}
+ #references .upload{margin-block:8px}
+}
 @media(max-width:380px){
  #create{--pad:13px}
  #promptActions{gap:1px;padding-inline:4px}
@@ -154,7 +169,7 @@
  #formatIcons button{font-size:12px}
  #create #add {font-size:14px}
 }
-@media(max-width:342px){#promptActions #reverseOpen svg{display:none}#styleTabs{gap:16px}}
+@media(max-width:342px){#promptActions #reverseOpen svg{display:none}}
 @media(min-width:600px){
  #create #shots textarea{min-height:135px}
  #formatIcons button{flex-direction:row;justify-content:center;gap:8px;min-height:61px}
@@ -163,7 +178,7 @@
  #promptMode{max-width:350px}
  #looks{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-/* On shorter phone screens keep all three format choices above the queue bar. */
+/* On smaller phones show the format icon and ratio side by side. */
 @media(max-width:599px) and (max-height:914px){
  #create #shots textarea{min-height:98px}
  #formatTitle{margin:15px 0 10px}
@@ -172,6 +187,5 @@
  #formatIcons svg{margin:0;width:26px;height:26px}
  #formatIcons small{font-size:13px;font-weight:580}
  #h3 #ruler{margin:10px 0 4px}
- #styleTabs{margin-bottom:13px}
  #promptMode{margin-bottom:12px}
 }

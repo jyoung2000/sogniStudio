@@ -1,13 +1,7 @@
 /* Visual direction. The repeating landscape is an original CSS swatch,
    never an uploaded reference or an example returned by a model. */
-#visualStyle{margin-top:18px}
-#styleTabs,#strengths{display:flex;gap:5px;padding:4px;border-radius:13px;background:#1e1f26;scroll-margin-top:10px}
-#styleTabs button,#strengths button{color:#aaaab7;background:none;padding:10px 4px;border-radius:10px}
-#styleTabs [aria-selected=true],#strengths [aria-pressed=true]{background:#412e29;color:var(--accent)}
-#styleTab.has-look:after{content:'';display:inline-block;width:6px;height:6px;background:var(--accent);border-radius:50%;margin:0 0 2px 7px}
-#styleSummary{display:flex;align-items:center;border:1px solid #50403c;border-radius:11px;margin-top:10px;background:#282120}
-#styleSummary button{font-size:13px;color:var(--accent);text-align:left;background:none;padding:10px 12px}
-#styleSummary #clearStyle{width:40px;flex:none;text-align:center;font-size:18px;padding:8px}
+#strengths{display:flex;gap:5px;padding:4px;border-radius:13px}
+#strengths button{background:none;padding:10px 4px;border-radius:10px}
 #looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #looks button{font-size:12px;padding:0 0 8px;overflow:hidden;border:1px solid #383943;background:#1c1d24;font-weight:550;border-radius:12px}
 #looks [aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#352722;box-shadow:0 0 0 1px var(--accent)}
