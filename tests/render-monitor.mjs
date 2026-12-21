@@ -48,3 +48,33 @@ test('reject wrong project, withheld result, repeated outages, failed jobs and a
  await assert.rejects(monitor({...base,limit:30,project:{waitForCompletion:()=>never}}),/has not finished/)
  await assert.rejects(bounded(never,5,'timed out'),/timed out/)
 })
+test('cancel releases the live monitor even when the provider refuses the request',async()=>{
+ const stop=new AbortController(),calls=[]
+ const project=Object.assign(new EventEmitter(),{id,waitForCompletion:()=>never})
+ const api={create:async()=>project,cancel:async key=>{calls.push(key);throw Error('declined')}}
+ const job={mode:'single',media:'image',params:{},refs:[],shots:['test']}
+ const run=render(job,0,{projects:api},null,async()=>{},'demo',null,download,
+  phase=>{if(phase.startsWith('Waiting'))queueMicrotask(()=>stop.abort())},stop.signal)
+ await assert.rejects(run,{name:'AbortError'})
+ assert.deepEqual(calls,[id])
+ assert.equal(project.listenerCount('progress'),0)
+ assert.equal(job.projectId,id)
+})
+test('a canceled submission uses a late ID only to request a stop',async()=>{
+ const stop=new AbortController(),calls=[]
+ const api={create:()=>new Promise(ok=>{
+  stop.abort()
+  setTimeout(()=>ok({id}),15)
+ }),cancel:async key=>calls.push(key)}
+ const job={mode:'single',media:'image',params:{},refs:[],shots:['test']}
+ await assert.rejects(render(job,0,{projects:api},null,async()=>{},'demo',null,download,()=>{},stop.signal),{name:'AbortError'})
+ assert.deepEqual(calls,[id])
+ assert.equal(job.projectId,undefined)
+})
+test('cancel an active workflow without another start, poll, approval or output',async()=>{
+ const stop=new AbortController(),calls=[]
+ const workflows={get:key=>{calls.push(key);queueMicrotask(()=>stop.abort());return never},
+  cancel:async key=>calls.push('cancel '+key)}
+ await assert.rejects(render({mode:'workflow',remote:id},0,{workflows},null,async()=>{},null,null,download,()=>{},stop.signal),{name:'AbortError'})
+ assert.deepEqual(calls,[id,'cancel '+id])
+})

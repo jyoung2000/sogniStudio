@@ -61,6 +61,7 @@ python -u tests/image-upload.py
 python -u tests/cloud-inputs.py
 python -u tests/cloud-ui.py
 python -u tests/generate-now.py
+python -u tests/cancel.py
 python -u tests/sdk-queue.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py

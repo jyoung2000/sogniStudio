@@ -21,3 +21,9 @@ test('no automatic submission after an ambiguous interruption, changed key, poli
  await assert.rejects(check(job,await selection(token,[job],'',true,true)))
  await assert.rejects(check(job,null))
 })
+test('a canceled job cannot restart even if an earlier Android selection still contains its ID',async()=>{
+ const canceled={...job,state:'Canceled',projectId:null,approval:{},pendingSubmission:true}
+ assert.deepEqual((await selection(token,[idle,canceled],key,false,true)).ids,['A'])
+ const [row]=await check(canceled)
+ assert.equal(row.state,'Canceled')
+})

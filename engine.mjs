@@ -275,6 +275,7 @@ export function workflowClient(apiKey){
     app_source:'takechain',confirm_cost:true},idempotencyKey)
    return workflowSnapshot(data)
   },
+  cancel(id){return request(workflowPath(id)+'/cancel',{})},
   async get(id){
    const w=workflowSnapshot(await request(workflowPath(id)))
    if(w.workflowId!==id)throw Error('Sogni returned a different workflow.')
@@ -424,26 +425,29 @@ async function workflowOutput(w,api,download,expectMedia){
  }
  throw Error('Workflow result unavailable. Resume to retry the download or check Sogni History.')
 }
-async function renderWorkflow(j,api,checkpoint,download,report){
+async function renderWorkflow(j,api,checkpoint,download,report,signal){
  const end=Date.now()+90*60000
  report(j.remote?'Checking workflow':'Submitting workflow')
  let w
  if(!j.remote){
   const plan=j.params
-  w=await api.start({input:workflowInput(j),workflowId:plan.workflowId??plan.workflow_id,inputs:plan.inputs,
+  w=await submitted(api.start({input:workflowInput(j),workflowId:plan.workflowId??plan.workflow_id,inputs:plan.inputs,
    mediaReferences:plan.mediaReferences??plan.media_references,tokenType:'spark',billingMode:'subscription',
-   idempotencyKey:j.uid,confirmCost:true})
+   idempotencyKey:j.uid,confirmCost:true}),api,signal)
   workflowPath(w.workflowId)
   j.remote=w.workflowId
-  j.approval=w.approval||null
-  j.waitingReason=w.waitingReason||null
+  if(!signal?.aborted){
+   j.approval=w.approval||null
+   j.waitingReason=w.waitingReason||null
+  }
   await checkpoint()
   if(!w.status||['queued','running','pending','processing'].includes(w.status)||costReason(w.waitingReason)&&!w.approval)
    w=null
  }
  for(;;){
+  signal?.throwIfAborted()
   if(Date.now()>end)throw Error('Workflow still pending. Refresh it in Queue.')
-  w??=await bounded(api.get(j.remote),45000,'Workflow status timed out. Refresh it in Queue.')
+  w??=await bounded(api.get(j.remote),45000,'Workflow status timed out. Refresh it in Queue.',signal)
   report(w.status==='completed'?'Downloading result':w.status==='queued'?'Waiting for a Sogni worker':'Running workflow')
   // A later GET may omit the sibling preview from the original 202.
   const waiting=w.waitingReason||(w.awaitingCostApproval?'cost_approval_required':null)
@@ -453,30 +457,43 @@ async function renderWorkflow(j,api,checkpoint,download,report){
    j.approval=approval
    await checkpoint()
   }
+  signal?.throwIfAborted()
   if(costReason(waiting))throw Error('Workflow waiting for cost approval. Review the estimate in Queue.')
   if(w.status==='waiting_for_user')throw Error('Workflow paused · '+(waiting||'input required').replaceAll('_',' ')+'. Check Sogni before resuming.')
   if(w.status==='completed'){
    const expectMedia=!!j.params?.input?.steps?.some(s=>visualStep(s)||/^generate_|^upscale_|^restore_/.test(s.toolName))
-   return workflowOutput(w,api,download,expectMedia&&!!w.workflowId)
+   return interruptible(workflowOutput(w,api,download,expectMedia&&!!w.workflowId),signal)
   }
   if(w.status==='partial_failure')throw Error('Some workflow steps failed. Check Sogni History for the completed steps.')
   if(!['queued','running','pending','processing'].includes(w.status))
    throw Error('Workflow '+(w.status||'unavailable')+' · '+(workflowError(w)||'Check Sogni before resuming.'))
-  await wait(6500)
+  await interruptible(wait(6500),signal)
   w=null
  }
 }
 
 // The socket is the fast path. A read-only lookup of the same project can
 // finish a render after a lost completion event or an interrupted app session.
-export async function bounded(promise,ms,message){
+// Stop waiting even when a provider cannot interrupt its socket or SDK call.
+async function interruptible(promise,signal){
+ if(!signal)return promise
+ let stop
+ const canceled=new Promise((_,reject)=>{
+  stop=()=>reject(signal.reason)
+  if(signal.aborted)stop()
+  else signal.addEventListener('abort',stop,{once:true})
+ })
+ try{return await Promise.race([promise,canceled])}
+ finally{signal.removeEventListener('abort',stop)}
+}
+export async function bounded(promise,ms,message,signal){
  let timer
- try{return await Promise.race([promise,new Promise((_,reject)=>{
+ try{return await Promise.race([interruptible(promise,signal),new Promise((_,reject)=>{
   timer=setTimeout(()=>reject(Error(message)),ms)
  })])}finally{clearTimeout(timer)}
 }
-export async function connected(pending){
- try{return await bounded(pending,45000,'Sogni did not connect. Check your network and key, then resume.')}
+export async function connected(pending,signal){
+ try{return await bounded(pending,45000,'Sogni did not connect. Check your network and key, then resume.',signal)}
  catch(e){pending.then(c=>c?.dispose?.(),()=>{});throw e}
 }
 const waiting={
@@ -487,7 +504,8 @@ const waiting={
 function reason(value){
  return typeof value==='string'&&Object.hasOwn(waiting,value)?waiting[value]:'Waiting for a Sogni worker'
 }
-export async function monitor({project,api,id,media,download,report,poll=25000,limit=90*60000}){
+export async function monitor({project,api,id,media,download,report,signal,poll=25000,limit=90*60000}){
+ signal?.throwIfAborted()
  let timer,expiry,done=false,downloading=false,lastUpdate=Date.now()
  const subscriptions=[]
  function update(phase,percent){
@@ -509,7 +527,7 @@ export async function monitor({project,api,id,media,download,report,poll=25000,l
   downloading=true
   const job=project.jobs[0]
   update('Downloading result',100)
-  const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.')
+  const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.',signal)
   return {blob,seed:job.seed}
  }
  const fallback=new Promise((resolve,reject)=>{
@@ -525,7 +543,7 @@ export async function monitor({project,api,id,media,download,report,poll=25000,l
    if(project&&Date.now()-lastUpdate<poll)return schedule()
    let data
    try{
-    data=await bounded(api.getResult(id,{kind:media}),25000,'Status timed out')
+    data=await bounded(api.getResult(id,{kind:media}),25000,'Status timed out',signal)
     if(done||downloading)return
     if(!data||typeof data.id!=='string'||data.id.toUpperCase()!==id.toUpperCase())throw Error('Project unavailable')
     errors=0
@@ -552,10 +570,10 @@ export async function monitor({project,api,id,media,download,report,poll=25000,l
    update('Downloading result',100)
    try{
     const blob=await bounded((async()=>{
-     const r=await download(job.url,{credentials:'omit',referrerPolicy:'no-referrer'})
+     const r=await download(job.url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
      if(!r.ok)throw Error()
      return r.blob()
-    })(),600000,'Download timed out')
+    })(),600000,'Download timed out',signal)
     resolve({blob,seed:job.seed})
    }catch{reject(Error('Result download failed. Resume to check this project again.'))}
   }
@@ -564,27 +582,61 @@ export async function monitor({project,api,id,media,download,report,poll=25000,l
   else void check()
  })
  try{
-  if(!project)return await fallback
+  if(!project)return await interruptible(fallback,signal)
   listen('progress',progress)
   listen('jobStarted',()=>update('Rendering'))
   update(reason(project.waitingReason))
   progress(project.progress)
-  return await Promise.race([live(),fallback])
+  return await interruptible(Promise.race([live(),fallback]),signal)
  }finally{
   done=true;clearTimeout(expiry);clearTimeout(timer)
   for(const off of subscriptions)off()
  }
 }
 
-export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch,report=()=>{}){
+async function requestStop(api,id){
+ if(!id||!api?.cancel)return
+ try{await bounded(api.cancel(id),6500,'Cancel request timed out')}catch{
+  // Providers can decline a stop. Never retry the submission or block the queue.
+ }
+}
+async function submitted(request,api,signal){
+ try{
+  return await bounded(request,300000,'Submission timed out. Check Sogni History before retrying.',signal)
+ }catch(e){
+  if(signal?.aborted){
+   // The server may have accepted the job before the SDK returned its ID.
+   // Allow a short grace period before disposing the socket. A later receipt
+   // can only trigger a stop request, never publish a result or change state.
+   const late=Promise.resolve(request).then(r=>requestStop(api,r.workflowId||r.id),()=>{})
+   try{await bounded(late,2000,'Submission still pending')}catch{}
+  }
+  throw e
+ }
+}
+export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch,report=()=>{},signal){
+ signal?.throwIfAborted()
+ const workflow=j.mode==='workflow'
+ const api=workflow?(apiKey?workflowClient(apiKey):client.workflows):client?.projects
+ try{
+  return await renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal)
+ }catch(e){
+  if(signal?.aborted){
+   const sameShot=(j.projectShot??j.completed??i)===i
+   await requestStop(api,workflow?j.remote:sameShot&&j.projectId)
+  }
+  throw e
+ }
+}
+async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal){
  report('Preparing references')
  if(j.media==='text'){
- const r=await fetch('https://api.sogni.ai/v1/chat/completions',{method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
+ const r=await fetch('https://api.sogni.ai/v1/chat/completions',{signal,method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
  const d=await r.json()
  if(!r.ok||!d.choices?.length)throw Error(d.error?.message||'Chat failed')
  return new Blob([d.choices[0].message.content],{type:'text/plain'})
  }
- if(j.mode==='workflow')return renderWorkflow(j,apiKey?workflowClient(apiKey):client.workflows,checkpoint,download,report)
+ if(j.mode==='workflow')return renderWorkflow(j,api,checkpoint,download,report,signal)
  let project
  if(!j.projectId||(j.projectShot??j.completed??i)!==i){
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
@@ -595,15 +647,16 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fet
  // An imported draft cannot change this device preference. Take a
  // snapshot at enqueue time, so a later settings change cannot edit a batch.
  if(['image','video'].includes(j.media))p.disableNSFWFilter=j.disableNSFWFilter===true
+ signal?.throwIfAborted()
  report('Submitting to Sogni')
- project=await bounded(client.projects.create(p),300000,'Submission timed out. Check Sogni History before retrying.')
+ project=await submitted(api.create(p),api,signal)
  j.projectId=project.id;j.projectShot=i;await checkpoint()
  }else report('Checking previous submission')
  let result
  try{
-  result=await monitor({project,api:client.projects,id:j.projectId,media:j.media,download,report})
+  result=await monitor({project,api,id:j.projectId,media:j.media,download,report,signal})
  }catch(e){
-  if(e.terminal||['canceled','failed'].includes(project?.status)){j.projectId=null;await checkpoint()}
+  if(!signal?.aborted&&(e.terminal||['canceled','failed'].includes(project?.status))){j.projectId=null;await checkpoint()}
   throw e
  }
  const {blob,seed}=result

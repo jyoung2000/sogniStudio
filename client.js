@@ -36,7 +36,7 @@ import {cutReference} from './sourcecuts.js'
 import {render,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {connected,bounded} from './engine.mjs'
-import {selection,recoverSelection} from './queue-recovery.mjs'
+import {selection,recoverSelection,pendingJob,canCancel,markCanceled,batchResult,QueueRun} from './queue-recovery.mjs'
 import {readMetadata} from './history-metadata.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
@@ -204,9 +204,10 @@ async function frame(blob,seconds){
  v.src=src
  })
 }
-async function join(files,durations=files.map(()=>15)){
+async function join(files,durations=files.map(()=>15),signal){
  if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
  for(const [i,file] of files.entries()){
+ signal?.throwIfAborted()
  if(mobile&&Takechain.beginQueue){
   const {movieSeconds}=await readMetadata(file)
   if(!(movieSeconds>=durations[i]-.08&&movieSeconds<17))throw Error('A clip is too short or too long for its target duration.')
@@ -216,16 +217,20 @@ async function join(files,durations=files.map(()=>15)){
  const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{URL.revokeObjectURL(v.src);if(v.duration>=durations[i]-.08&&v.duration<17)ok();else no(Error('A clip is too short or too long for its target duration.'))};v.onerror=()=>no(Error('Unsupported video'));v.src=URL.createObjectURL(file)
  })
  }
+ signal?.throwIfAborted()
  status('Loading local encoder…')
  const w=new Worker('render.js')
+ let stop
  try{
  const blob=await new Promise((ok,no)=>{
+ stop=()=>no(signal.reason)
+ signal?.addEventListener('abort',stop,{once:true})
  w.onerror=e=>no(Error(e.message||'Encoder unavailable'))
  w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?status(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
  w.postMessage({files,durations})
  })
  return blob
- }finally{w.terminate()}
+ }finally{signal?.removeEventListener('abort',stop);w.terminate()}
 }
 const assets=[],jobs=[],fields=[$('identity'),...document.querySelectorAll('#shots textarea')]
 let active=fields[1],busy=false,previous=null,paused=false,seq=0
@@ -433,7 +438,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#pause,#cancelBatch,#directLink,#clips button,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -900,7 +905,7 @@ async function restore(){
  db=await new Promise((ok,no)=>{const r=indexedDB.open('Takechain03',1);r.onupgradeneeded=()=>r.result.createObjectStore('batch');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
  const list=await new Promise((ok,no)=>{const r=db.transaction('batch').objectStore('batch').get('queue');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})
  for(const j of list){
- if(!['Waiting','Done','Paused'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
+ if(!['Waiting','Done','Paused','Canceled'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
  jobs.push(j);seq=Math.max(seq,j.id)
  if(j.mode==='sequence')for(const [i,b] of j.files.entries())show(b,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
@@ -934,7 +939,7 @@ function gallery(j){
  $('output').prepend(row)
 }
 async function server(action,body,k){
- const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(action==='run-selected'?{'Content-Type':'application/json'}:{})},body})
+ const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected'].includes(action)?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()
  if(!r.ok)throw Error(d.error)
  protection.status(d)
@@ -943,6 +948,7 @@ async function server(action,body,k){
  jobs.splice(0,jobs.length,...d.jobs)
  pendingLearning()
  if(advanced)account.generation(account.value())
+ serverSelection=new Set(d.activeUids||[])
  serverBusy=d.running;status(d.message);draw()
  return d
 }
@@ -966,7 +972,31 @@ function progressLabel(j){
  const shot=j.shots.length>1?'Shot '+(j.completed+1)+' of '+j.shots.length+' · ':''
  return j.phase?shot+j.phase+(Number.isFinite(j.percent)?' · '+Math.round(j.percent)+'%':''):j.state
 }
+let activeRun,serverSelection=new Set(),canceling=false
+async function cancelJobs(targets,label){
+ if(canceling||!targets.length||busy&&!running)return
+ const warning='Cancel '+label+'? Completed results will stay in Gallery. Sogni may still finish or charge for work already submitted.'
+ if(!confirm(warning))return
+ canceling=true
+ try{
+  if(mobile){
+   const selected=targets.filter(j=>jobs.includes(j)&&canCancel(j))
+   if(!selected.length)return
+   for(const j of selected)markCanceled(j)
+   const saved=store()
+   activeRun?.stopCanceled()
+   draw()
+   await saved
+   if(!running)status(selected.length===1?'Job '+selected[0].id+' canceled':selected.length+' jobs canceled')
+  }else{
+   draw()
+   await server('cancel',JSON.stringify({uids:targets.map(j=>j.uid)}))
+  }
+ }catch(e){flash('Could not confirm cancellation. Check Queue. '+safe(e))}
+ finally{canceling=false;draw()}
+}
 function meter(bar,items){
+ items=items.filter(j=>j.state!=='Canceled')
  bar.max=items.reduce((n,j)=>n+j.shots.length,0)||1
  const value=items.reduce((n,j)=>n+j.completed+(j.phase&&Number.isFinite(j.percent)?j.percent/100:0),0)
  if(!value&&items.some(j=>j.phase)&&(running||serverBusy))bar.removeAttribute('value')
@@ -974,12 +1004,26 @@ function meter(bar,items){
 }
 function draw(){
  $('queue').replaceChildren()
- const waiting=jobs.filter(j=>j.state!=='Done')
- $('summary').textContent=jobs.length?(jobs.length-waiting.length)+' of '+jobs.length+' completed · '+waiting.reduce((n,j)=>n+j.shots.length-j.completed,0)+' renders left':'Add a draft or run it directly.'
+ const waiting=jobs.filter(pendingJob)
+ const canceled=jobs.filter(j=>j.state==='Canceled').length
+ const active=running||serverBusy
+ const scope=mobile?activeRun?.jobs||[]:waiting.filter(j=>serverSelection.has(j.uid))
+ const targets=(active?scope:waiting).filter(canCancel)
+ const cancel=$('cancelBatch')
+ cancel.hidden=!targets.length
+ cancel.disabled=canceling||busy&&!running
+ cancel.textContent=(active?'Cancel batch':'Cancel all queued')+' ('+targets.length+')'
+ cancel.onclick=()=>cancelJobs(targets,(active?'this batch of ':'all ')+targets.length+' pending '+(targets.length===1?'job':'jobs'))
+ const groups=new Map()
+ for(const j of waiting)if(j.batchId&&canCancel(j)){
+  if(!groups.has(j.batchId))groups.set(j.batchId,[])
+  groups.get(j.batchId).push(j)
+ }
+ $('summary').textContent=jobs.length?(jobs.length-waiting.length-canceled)+' of '+jobs.length+' completed · '+(canceled?canceled+' canceled · ':'')+waiting.reduce((n,j)=>n+j.shots.length-j.completed,0)+' renders left':'Add a draft or run it directly.'
  for(const j of jobs){
  const row=node('div','','job')
  row.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
- if(j.state!=='Done'){
+ if(pendingJob(j)){
   const bar=node('progress')
   bar.setAttribute('aria-label','Job '+j.id+' progress')
   meter(bar,[j]);row.append(bar)
@@ -989,7 +1033,7 @@ function draw(){
  }
  const info=node('details');info.append(node('summary',j.model))
  if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
- if(j.mode==='workflow'&&j.remote&&j.state!=='Done'){
+ if(j.mode==='workflow'&&j.remote&&pendingJob(j)){
   if(j.approval)row.append(node('p','Sogni estimate · '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units'))
   else if(j.waitingReason)row.append(node('p',j.waitingReason.replaceAll('_',' ')))
   if(!busy&&!serverBusy&&!protection.enabled()){
@@ -1004,6 +1048,20 @@ function draw(){
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
  j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
  row.append(info)
+ if(canCancel(j)&&(!busy||running)){
+  const actions=node('div','','cancelActions')
+  const addCancel=(text,list,label)=>{
+   const b=button(text,()=>cancelJobs(list,label),'mini cancelJob')
+   b.disabled=canceling
+   actions.append(b)
+  }
+  addCancel('Cancel job',[j],'job '+j.id)
+  const group=groups.get(j.batchId)
+  if(group?.length>1&&group[0]===j&&
+    (group.length!==targets.length||group.some((copy,index)=>copy!==targets[index])))
+   addCancel('Cancel '+group.length+' copies',group,'these '+group.length+' copies')
+  row.append(actions)
+ }
  if(!busy&&!serverBusy&&mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
  if(!confirm('Remove this result and queue record from Takechain? Published gallery videos stay on the phone.'))return
  jobs.splice(jobs.indexOf(j),1);await store();location.reload()
@@ -1025,11 +1083,12 @@ function draw(){
  showDirectProgress()
  $('pause').hidden=mobile?!running:!serverBusy
  $('backgroundState').hidden=$('pause').hidden
- if(!$('backgroundState').hidden)$('backgroundState').textContent=mobile?
+ const stopping=active&&!targets.length&&!scope.some(pendingJob)
+ if(!$('backgroundState').hidden)$('backgroundState').textContent=stopping?'Finishing the batch…':mobile?
   'Rendering in the background. You can leave the app.'+(account.savedKey()===account.value()?'':' Save your key before the next run for restart recovery.'):
   'Docker is rendering. You can close this tab.'
  meter($('meter'),jobs)
- $('statusLine').textContent=running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
+ $('statusLine').textContent=stopping?'Finishing the batch…':running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
 }
@@ -1120,8 +1179,9 @@ async function enqueue(direct=false){
  await indexInputs(refs)
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
+ const batchId=crypto.randomUUID()
  for(let i=0;i<n;i++){
- const j={mode,model,media,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={batchId,mode,model,media,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
@@ -1149,12 +1209,14 @@ function showDirectProgress(){
  const selected=jobs.filter(j=>directIds.has(j.uid))
  if(selected.length!==directIds.size){directIds=null;panel.hidden=true;return}
  meter($('directMeter'),selected)
- const step=selected.find(j=>j.phase)
+ const unfinished=selected.filter(pendingJob)
+ const step=unfinished.find(j=>j.phase)
  const complete=selected.every(j=>j.state==='Done')
  const active=running||serverBusy
- const completed=selected.reduce((n,j)=>n+j.completed,0)
- const total=selected.reduce((n,j)=>n+j.shots.length,0)
- $('directMessage').textContent=complete?'Saved to Gallery':selected.some(j=>j.approval)?'Review the cost in Queue.':active?
+ const included=selected.filter(j=>j.state!=='Canceled')
+ const completed=included.reduce((n,j)=>n+j.completed,0)
+ const total=included.reduce((n,j)=>n+j.shots.length,0)
+ $('directMessage').textContent=complete?'Saved to Gallery':!unfinished.length?batchResult(selected):selected.some(j=>j.approval)?'Review the cost in Queue.':active?
   (completed===total?'Saving…':step?progressLabel(step):'Generating · '+completed+' of '+total+' renders complete'):
   $('msg').textContent||'Check the job in Queue.'
  $('directLink').textContent=complete?'View gallery':'View queue'
@@ -1186,8 +1248,8 @@ async function withService(token,operation){
 }
 async function prepareBatch(apiKey,direct,collect,token){
  if(collect)protection.check(collect)
- else if(direct||!jobs.some(j=>j.state!=='Done'))protection.check({mode:$('mode').value,model:picked()?.id,media:picked()?.mediaType})
- else for(const j of jobs)if(j.state!=='Done')protection.check(j)
+ else if(direct||!jobs.some(pendingJob))protection.check({mode:$('mode').value,model:picked()?.id,media:picked()?.mediaType})
+ else for(const j of jobs)if(pendingJob(j))protection.check(j)
  await protection.verify(apiKey)
  let verifiedAt=Date.now()
  directIds=null;note('')
@@ -1197,12 +1259,12 @@ async function prepareBatch(apiKey,direct,collect,token){
   if(!uids)return
   directIds=new Set(uids)
  }else{
-  if(jobs.some(j=>j.paid&&j.state!=='Done')&&!confirm('Run the marked paid jobs using Premium Spark?'))return
+  if(jobs.some(j=>j.paid&&pendingJob(j))&&!confirm('Run the marked paid jobs using Premium Spark?'))return
   if(jobs.some(j=>j.state==='Interrupted'||j.state==='Stopped')&&!confirm('Resume this batch? Saved Sogni IDs will be checked first. Check History for any jobs without an ID before retrying.'))return
-  if(!jobs.some(j=>j.state!=='Done')&&!await enqueue())return
+  if(!jobs.some(pendingJob)&&!await enqueue())return
  }
- const work=direct?jobs.filter(j=>directIds.has(j.uid)):jobs
- for(const j of work)if(j.state!=='Done')protection.check(j)
+ const work=jobs.filter(j=>pendingJob(j)&&(!direct||directIds.has(j.uid)))
+ for(const j of work)if(pendingJob(j))protection.check(j)
  if(direct&&work.length!==directIds.size)throw Error('The queue changed. Review it before running.')
  await profileReady
  if(apiKey!==account.value())throw Error('Account changed. Review the queue before running.')
@@ -1223,18 +1285,21 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  if(!token)Takechain.background(true,'Preparing your batch')
  let client,current
  try{
- paused=false;running=true
- current=work.find(j=>j.state!=='Done')
+ paused=false;running=true;activeRun=new QueueRun(work)
+ current=work.find(pendingJob)
  if(current){current.phase='Connecting to Sogni';current.error=null;current.percent=null}
  draw()
- if(work.some(j=>j.state!=='Done'&&j.completed<j.shots.length&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}))
+ if(work.some(j=>pendingJob(j)&&j.completed<j.shots.length&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}),activeRun.connection.signal)
  for(const j of work){
- if(j.state==='Done')continue
+ if(!pendingJob(j))continue
  if(paused)break
  current=j
+ const signal=activeRun.begin(j)
+ try{
  while(j.completed<j.shots.length&&!paused){
  protection.check(j)
  if(protection.enabled()&&Date.now()-verifiedAt>=60000){await protection.verify(apiKey);verifiedAt=Date.now()}
+ signal.throwIfAborted()
  const i=j.completed
  j.phase=null;j.error=null;j.percent=null;j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
@@ -1243,28 +1308,36 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  j.pendingSubmission=true
  await store()
  const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference,fetch,(phase,percent)=>{
-  if(j.phase===phase&&j.percent===percent)return
+  if(signal.aborted||j.phase===phase&&j.percent===percent)return
   j.phase=phase;j.percent=percent
   status('Job '+j.id+' · '+progressLabel(j))
   Takechain.progress($('msg').textContent)
   draw()
- })
+ },signal)
+ signal.throwIfAborted()
  account.generation(apiKey)
  j.pendingSubmission=false;j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
+ signal.throwIfAborted()
  if(j.mode==='sequence')show(blob,'Job-'+j.id+'-Shot-'+(i+1),'clips')
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
  j.state='Exporting';draw();Takechain.progress('Saving job '+j.id)
- const result=j.mode==='sequence'?await join(j.files,sequencePlan(j)):j.files[0]
+ const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal):j.files[0]
+ signal.throwIfAborted()
+ j.state='Saving';draw()
  j.ext=extension(result.type,j.media)
  if(['mp4','webm'].includes(j.ext)&&!await save(result,'Takechain-'+j.uid+'.'+j.ext))throw Error('Gallery save failed. Free space and resume.')
  j.output=result;j.files=[];j.finished=Date.now();j.state='Done'
  await store();pendingLearning();draw()
+ }catch(e){if(!signal.aborted)throw e}
  }
- status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):'Paused · resume when ready')
- return work.every(j=>j.state==='Done')?'Batch complete · saved to Gallery':'Queue paused · resume when ready'
- }catch(e){if(current){current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
- finally{running=false;if(!token)Takechain.background(false,'');client?.dispose?.()}
+ status(work.every(j=>j.state==='Done')?(direct?'Saved to Gallery':'Batch complete · videos saved to Movies/Takechain'):batchResult(work))
+ return batchResult(work)
+ }catch(e){
+ if(activeRun.connection.signal.aborted){status(batchResult(work));return batchResult(work)}
+ if(!current||!pendingJob(current))current=work.find(pendingJob)
+ if(current){current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
+ finally{activeRun=null;running=false;if(!token)Takechain.background(false,'');client?.dispose?.()}
 }
 // The native service can start us after Android reclaimed the whole process,
 // or reattach to a document already initializing in a newly opened Activity.
@@ -1278,8 +1351,8 @@ function recoverQueue(){
   const key=account.savedKey()
   const work=await recoverSelection(saved,token,jobs,key,protection.enabled())
   directIds=saved.direct?new Set(saved.ids):null
-  if(work.every(j=>j.state==='Done'))return 'Batch complete · saved to Gallery'
-  for(const j of work)if(j.state!=='Done')protection.check(j)
+  if(!work.some(pendingJob))return batchResult(work)
+  for(const j of work)if(pendingJob(j))protection.check(j)
   await protection.verify(key)
   if(account.value()!==key||account.savedKey()!==key)throw Error('Account changed. Check the queue.')
   pendingLearning(work)
@@ -1738,7 +1811,7 @@ function pendingLearning(jobsToRun=[]){
  const name='takechain.pending.'+profile
  try{
   const pending=new Set(JSON.parse(localStorage.getItem(name)||'[]'))
-  for(const j of jobsToRun)if(j.state!=='Done')pending.add(j.uid)
+  for(const j of jobsToRun)if(pendingJob(j))pending.add(j.uid)
   if(!pending.size)return
   for(const j of jobs)if(j.state==='Done'&&pending.delete(j.uid))void learning.record(details(j))
   localStorage.setItem(name,JSON.stringify([...pending].slice(-1000)))

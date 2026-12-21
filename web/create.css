@@ -231,3 +231,10 @@
 #purposeOptions .roleChoices{display:flex;flex-wrap:wrap;gap:8px}
 #purposeOptions button{width:auto;min-height:42px;padding:10px 14px}
 #purposeOptions [aria-pressed=true]{background:#1668dc;color:white}
+
+/* Keep stop controls available independently of the generation lock. */
+#batch .cancelJob { color:#b42335; background:#fff5f6; border:1px solid #f6cdd2; min-height:44px; }
+#batch .cancelJob:active { background:#ffe3e6; }
+#cancelBatch { width:100%; margin:8px 0; }
+#queue .cancelActions { display:flex; flex-wrap:wrap; gap:8px; flex:1 0 100%; }
+#queue .cancelActions button { width:auto; flex:1 1 116px; white-space:normal; }

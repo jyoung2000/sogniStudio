@@ -1,4 +1,4 @@
-# Takechain Studio 0.22
+# Takechain Studio 0.23
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -109,6 +109,16 @@ Screenwriter uses the selected workflow, model, framing and shot lengths. When e
 **Add to queue** saves a waiting draft. Tap **Run batch** in Queue to start it. **Generate now** starts only the new copies. Create and Queue show submission, worker availability, reported progress, download and export. A moving bar without a percentage means the service has not provided a measurement yet. The queue bar counts completed shots plus reported progress for the current shot.
 
 If updates stop, the worker checks the same Sogni project for a result or waiting reason. **Resume batch** checks a saved project ID before starting a new submission for that shot. Review History before retrying any interrupted job without an ID. A submission may have reached Sogni before the connection dropped.
+
+### Cancel jobs in Queue
+
+- **Cancel job** stops one job and skips its remaining shots. The next pending job can still run.
+- **Cancel batch** stops the unfinished jobs in the active run. If you used **Generate now**, older waiting drafts stay queued.
+- **Cancel all queued** is available while idle. To cancel just one set of copies among other drafts, use **Cancel N copies** on the first pending copy.
+
+Check the count before confirming. Jobs already saving to Gallery finish saving. Completed results stay in Gallery. **Canceled** jobs stay in the list until you remove them. Restarting the app or resuming the queue skips them. To continue a video later, choose **Pause after current shot** instead.
+
+Cancellation stops local processing. During an active generation Takechain also requests cancellation from Sogni when a project or workflow ID is available. A request may already have been accepted or billed. Check Sogni History for any result that finishes remotely.
 
 ### Reset a draft
 
@@ -247,7 +257,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.21 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+Install the signed APK over 0.3 through 0.22 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -268,8 +278,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.22-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.22
+    docker load -i Takechain-0.23-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.23
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

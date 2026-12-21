@@ -22,12 +22,14 @@ test('Generate now runs only the requested waiting jobs, leaving older paid work
    const fs=require('node:fs')
    let fail=true
    const release=new Promise(resolve=>process.once('message',resolve))
-   exports.SogniClient={createInstance:async()=>({projects:{create:async p=>{
+   exports.SogniClient={createInstance:async()=>({projects:{
+    cancel:async id=>fs.writeFileSync('cancel',id),
+    create:async p=>{
     const prompt=p.positivePrompt
     fs.appendFileSync('calls',prompt+' '+p.billingMode+'\\n')
     if(prompt==='first')await release
     if(prompt==='retry'&&fail){fail=false;throw Error('Stopped by fixture')}
-    return {id:'project-'+prompt,waitForCompletion:async()=>{},jobs:[{
+    return {id:'project-'+prompt,waitForCompletion:async()=>{if(prompt==='busy')await new Promise(()=>{})},jobs:[{
       getResultData:async()=>new Blob([prompt],{type:'image/png'})
     }]}
    }}})}
@@ -92,5 +94,24 @@ test('Generate now runs only the requested waiting jobs, leaving older paid work
  await post('/run')
  assert.ok((await done()).every(j=>j.state==='Done'))
  assert.deepEqual(calls().slice(3),['older tokens','retry subscription'])
+ // Cancellation never expands to other IDs, even on a malformed request.
+ const cancel=(uids,expected)=>post('/cancel',JSON.stringify({uids}),'application/json',expected)
+ const busy=await queue('busy'),skip=await queue('skip'),last=await queue('last')
+ for(const ids of [[],[last,last],['*'],[last,crypto.randomUUID()]])await cancel(ids,400)
+ const run=await post('/run')
+ assert.deepEqual(run.activeUids,[busy,skip,last])
+ for(let i=0;i<200;i++){
+  if(fs.readFileSync(tmp+'/queue.json','utf8').includes('project-busy'))break
+  await delay(10)
+ }
+ await cancel([first,busy,skip])
+ const finished=await done()
+ assert.equal(finished[1].output,selected[1].output)
+ assert.deepEqual(finished.slice(-3).map(j=>j.state),['Canceled','Canceled','Done'])
+ assert.equal(fs.readFileSync(tmp+'/cancel','utf8'),'project-busy')
+ assert.deepEqual(calls().slice(5),['busy subscription','last subscription'])
+ await cancel([busy,skip])
+ await select([skip],400)
+ await post('/run',undefined,undefined,400)
  assert.ok(!fs.readFileSync(tmp+'/queue.json','utf8').includes(headers['api-key']))
 })
