@@ -20,7 +20,7 @@ def fixture(route):
         return route.fulfill(content_type='text/html', body=body)
     if '/' not in path and path.endswith('.css'):
         return route.fulfill(path=ROOT / 'web' / path)
-    if path in {'saved.js', 'saved-store.js', 'styles.js', 'engine.mjs'}:
+    if path in {'saved.js', 'saved-store.js', 'styles.js', 'engine.mjs', 'h3.mjs', 'storyboard.mjs'}:
         return route.fulfill(content_type='text/javascript', path=ROOT / path)
     route.abort()
 
@@ -40,6 +40,7 @@ def exercise(browser):
       window.testState = {saves:[],mounted:0,released:0}
       const s = testState
       window.library = savedLibrary({
+        bikes:{paint(){}},
         readPrompt:()=>payload, locked:()=>false, flash:msg=>s.notice=msg,
         onSave:(entry,source)=>s.saves.push([entry,source]),
         applyPrompt:(prompt,append,entry)=>{s.applied={prompt,append,entry}},

@@ -1,0 +1,18 @@
+#writer2 {padding-bottom:8px}
+#writer2 details {border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0;background:var(--surface)}
+#writer2 summary {font-size:14px;font-weight:650;color:var(--ink);cursor:pointer}
+#writer2 .swGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+#writer2 .swGrid>* {margin:0;min-width:0}
+#writer2 select,#writer2 input:not([type=checkbox]),#writer2 textarea {width:100%;margin-top:5px}
+#writer2 label {display:block;margin:10px 0;color:var(--muted);font-size:13px}
+#writer2 small,#boardStatus {display:block;margin:8px 0;font-size:13px;line-height:1.45}
+#writer2 #planBoard,#writer2 .generateStill {background:var(--action);color:white}
+#writer2 button {font-size:13px;padding:10px 7px}
+#boardCount,#boardStatus {color:var(--action)}
+#panels article {padding:12px;border-radius:14px;background:var(--subtle);margin:12px 0;border:1px solid var(--line)}
+#panels img {max-height:260px;object-fit:contain;display:block;width:100%;margin:10px auto;border-radius:9px;background:#141b29}
+#panels input[type=file] {font-size:12px}
+#writer2 #clearBoard,#writer2 .removeStill {color:var(--danger)}
+#swStill {max-width:min(92vw,900px);padding:12px;border:0;border-radius:14px}
+#swStill img {display:block;max-width:100%;max-height:75vh;margin:0 auto 10px}
+.swReport {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}

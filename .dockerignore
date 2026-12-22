@@ -4,3 +4,8 @@ data
 *.jks
 *.keystore
 .env
+
+tooling
+.agents
+.codex
+.mcp.json

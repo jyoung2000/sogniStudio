@@ -20,7 +20,7 @@ const server=http.createServer((req,res)=>{
     res.setHeader('Content-Type','text/html')
     return res.end('<!doctype html><section id="personas"></section>')
   }
-  if(!/^\\/[a-z-]+\\.m?js$/.test(req.url)){res.statusCode=404;return res.end()}
+  if(!/^\\/[a-z0-9-]+\\.m?js$/.test(req.url)){res.statusCode=404;return res.end()}
   res.setHeader('Content-Type','text/javascript')
   res.end(fs.readFileSync('.'+req.url))
 })

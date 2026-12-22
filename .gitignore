@@ -21,3 +21,5 @@ __pycache__/
 web/app.js
 web/ffmpeg-core.*
 worker.cjs
+
+.agents/skills/sogni-creative-agent

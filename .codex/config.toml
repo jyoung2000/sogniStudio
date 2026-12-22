@@ -1,0 +1,11 @@
+# Runs the project-local official Sogni MCP after npm run setup in tooling.
+[mcp_servers.sogni]
+command = "node"
+args = ["tooling/node_modules/@sogni-ai/sogni-creative-agent-skill/desktop-extension/server/index.mjs"]
+env_vars = ["SOGNI_API_KEY"]
+
+# Optional hosted alternative. Enable in a trusted checkout with a dedicated key.
+[mcp_servers.sogni_hosted]
+enabled = false
+url = "https://mcp.sogni.ai/mcp"
+bearer_token_env_var = "SOGNI_API_KEY"

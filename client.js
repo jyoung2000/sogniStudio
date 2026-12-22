@@ -1,3 +1,4 @@
+import {setupWriter,addReview} from './studio-writer.js'
 import {roles,newImageRole,imageRole,videoRole,audioRole} from './h3.mjs'
 import {videoTile,imageTile,releaseTile,shotList,releaseShots} from './queue-preview.js'
 import {setupCreateReset} from './create-reset.js'
@@ -86,7 +87,15 @@ function switchPromptMode(next){
 }
 $('wholePrompt').onclick=()=>switchPromptMode('whole')
 $('perShot').onclick=()=>switchPromptMode('shots')
+const writerAccess={lock,key,active:k=>account.value()===k,refresh:k=>account.generation(k)}
+const studioWriter=setupWriter({...writerAccess,enabled:()=>sequence()&&!control()&&!textVideo(),plan,generate:generateSheet,frame,
+ context:()=>{
+  const refs=referenceDraft()
+  const cast=prepareCast(texts(),$('identity').value.trim(),refs)
+  return {...cast,refs,pin:$('pin').checked,model:$('model').value,look:visual.snapshot()?.direction}
+ }})
 function paintPromptMode(){
+ studioWriter.sync()
  const single=whole()
  $('promptMode').hidden=!sequence()
  $('h3Help').hidden=!sequence()
@@ -653,7 +662,7 @@ async function openPersonas(id){
 $('showPersonas').onclick=()=>openPersonas()
 let makingSheet=false
 async function generateSheet({photos,...profile}){
- if(makingSheet||busy)throw Error('Wait for the current operation to finish.')
+ if(makingSheet||busy&&profile.purpose!=='storyboard')throw Error('Wait for the current operation to finish.')
  const apiKey=account.value(),epoch=historyGeneration
  if(!apiKey)throw Error('Enter your Sogni key in Settings and return to this editor.')
  if(photos.reduce((sum,f)=>sum+f.size,0)>63*1024**2)throw Error('Choose smaller reference photos, up to 63 MB combined.')
@@ -664,7 +673,7 @@ async function generateSheet({photos,...profile}){
   await protection.preview(apiKey)
   let blob
   if(mobile){
-   Takechain.background?.(true,'Generating a character sheet')
+   Takechain.background?.(true,profile.purpose==='storyboard'?'Generating a storyboard still':'Generating a character sheet')
    blob=await createSheet(SogniClient,apiKey,profile,photos,currentAccount)
   }else{
    const data=new FormData()
@@ -689,7 +698,7 @@ async function generateSheet({photos,...profile}){
   }finally{image.close()}
  }catch{
   if(!currentAccount())return null
-  throw Error('Could not open a new sheet. Check your Sogni key, plan and History before retrying.')
+  throw Error('Could not open the preview. Check your Sogni key, plan and History before retrying.')
  }finally{
   makingSheet=false
   protection.controls()
@@ -775,7 +784,7 @@ function improve(expand=false){
   const memory=await learning.context({model:targetModel,media,text:shots.join(' ')})
   if(apiKey!==account.value())return
   const keepWhole=single&&!expand
-  const improved=await writeShots({apiKey,memory,model:$('llm').value,
+  const improved=await writeShots({...studioWriter.writing(files,apiKey),apiKey,memory,model:$('llm').value,
    shots:keepWhole?[shots[0]]:shots,durations:keepWhole?[+$('length').value]:plan(),
    treatment:single?(expand?'expand':'whole'):undefined,task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
@@ -803,7 +812,7 @@ $('previewH3').onclick=()=>lock(async()=>{
  const refs=referenceDraft()
  const cast=prepareCast(texts(),$('identity').value.trim(),refs)
  if(!cast.shots[0])throw Error('Write the first action to preview H3.')
- const job={...cast,refs,model:$('model').value,duration:+$('length').value,promptMode,
+ const job={...cast,refs,board:studioWriter.snapshot(refs),model:$('model').value,duration:+$('length').value,promptMode,
   visualStyle:visual.snapshot(),pin:$('pin').checked&&!control()&&!textVideo(),controlNet:guideSettings()}
  const list=$('h3Requests')
  list.replaceChildren()
@@ -974,6 +983,7 @@ function gallery(j){
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
+ if(j.mode==='sequence'&&entry.video)addReview(row,{...j,durations:sequencePlan(j)},url,writerAccess,()=>reuse(j))
  rate(row,j)
  if(['jpg','png','webp','mp4'].includes(ext))row.append(button('Reverse engineer',async()=>{
   try{
@@ -1125,6 +1135,7 @@ function draw(){
  }
  if(j.projectId&&['Interrupted','Stopped'].includes(j.state))row.append(node('small','Resume checks the existing Sogni project first.'))
  if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
+ if(j.board?.length)info.append(node('p',j.board.length+' storyboard frames · '+j.direction?.mode))
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
  j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
  row.append(info)
@@ -1255,18 +1266,21 @@ async function enqueue(direct=false){
  if(JSON.stringify(params).includes('https://takechain.invalid/'))throw Error('Replace missing workflow media before submitting.')
  }
  await indexInputs(refs)
+ const board=sequence()?studioWriter.snapshot(refs):[]
+ if(board.length&&plan().some((_,i)=>board.filter(p=>p.clip===i).length+(i&&$('pin').checked?1:0)>2)&&
+   !confirm('More than two keyframes in a clip can cost extra. Continue with this storyboard?'))return false
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  const batchId=crypto.randomUUID()
  for(let i=0;i<n;i++){
- const j={batchId,mode,model,media,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={batchId,mode,model,media,direction:studioWriter.settings(),board:board.length?board:undefined,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
  const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
- for(const [index,asset] of refs.entries()){
+ for(const [index,asset] of refs.concat(board).entries()){
   if(!asset.timeline){form.append('asset'+index,asset.file);continue}
   note('Saving the source MP4 to Docker…')
   const response=await fetch('/source/'+j.uid,{method:'POST',headers:{'x-takechain':'1'},body:asset.file})
@@ -1909,6 +1923,7 @@ function pendingLearning(jobsToRun=[]){
 // Reset the active medium in place. Reloading the WebView would interrupt
 // active work and discard session-only credentials.
 function resetCreate(){
+ studioWriter.restore()
  const medium=$('choices').querySelector('.selected')?.dataset.medium||'video'
  links.reset()
  for(const a of assets)URL.revokeObjectURL(a.url)
@@ -2218,6 +2233,15 @@ async function restoredJob(j,signal){
  const local=j.origin&&j.onlyRender&&j.record?.jobs?.length>1?null:j.origin?jobs.find(x=>x.remote===j.id||x.projectId===j.id||x.projectIds?.includes(j.id)):j
  if(!local)return remoteSettings(j,signal)
  const item=await originalFiles(local,mobile,signal,sameInput)
+ if(local.board?.length){
+  const full={...local,refs:local.refs.concat(local.board)}
+  item.board=[]
+  for(const [i,p] of local.board.entries()){
+   const file=await readOriginal(full,local.refs.length+i,mobile,signal)
+   if(!file)throw Error('A saved storyboard image is missing. Original draft retained.')
+   item.board.push({...p,file})
+  }
+ }
  if(item.refs.some(a=>!a.file)){
   await findCopies(item,jobs,library?.list()||[],(job,i)=>readOriginal(job,i,mobile,signal),signal)
  }
@@ -2298,6 +2322,7 @@ async function reuse(j,trigger){
  $('guideStrength').value=String(item.controlNet?.strength??1).replace(/^0\./,'.')
  $('keepAudio').checked=item.controlNet?.preserveAudio??true
  $('pin').checked=!!item.pin
+ studioWriter.restore(item)
  $('smooth').checked=item.smooth!==false
  $('identity').value=item.identity||'';$('copies').value='1'
  fields.slice(1).forEach((f,i)=>f.value=item.shots[i]||'')

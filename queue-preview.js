@@ -182,7 +182,7 @@ export function shotList(job,plan,output,mobile,save){
  for(const [i,seconds] of plan.entries()){
   const row=document.createElement('li'),label=document.createElement('span')
   label.textContent='Shot '+(i+1)+' · '+seconds+'s'
-  const ready=i<job.completed&&(mobile?job.files?.[i]||output:true)
+  const ready=i<job.completed&&(mobile?job.files?.[i]||output:job.state!=='Done'||job.shotFiles||output)
   if(ready){
    const tile=shotPreview(job,i,start,seconds,output,mobile,save)
    row.append(tile)

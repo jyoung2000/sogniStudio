@@ -9,6 +9,8 @@ assets = {
     origin: ('text/html', (root/'web/index.html').read_text().split('<script')[0]),
     origin+'styles.js': ('text/javascript', (root/'styles.js').read_text()),
     origin+'engine.mjs': ('text/javascript', (root/'engine.mjs').read_text()),
+    origin+'h3.mjs': ('text/javascript', (root/'h3.mjs').read_text()),
+    origin+'storyboard.mjs': ('text/javascript', (root/'storyboard.mjs').read_text()),
 }
 
 def respond(route):

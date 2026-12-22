@@ -1,3 +1,4 @@
+import {validateBoard,boardPrompt} from './storyboard.mjs'
 import {basePrompt,framePrompt,sceneParts,beatList,imageRole,videoRole,audioRole} from './h3.mjs'
 // Some vendor models require URLs for loose references. Keep local tags
 // on disk. Materialize those particular links only at render time, after
@@ -63,6 +64,7 @@ export const isTextSequence=id=>textModels.has(id)
 // cumulative offset (the two final shots can be shorter than 15 seconds).
 export function sourceWindow(job,index){
  const plan=sequencePlan(job)
+ if(job.board?.length)validateBoard(job,plan,index)
  if(!Number.isInteger(index)||!plan[index])throw Error('Invalid shot number.')
  if((isTextSequence(job.model)||job.promptMode==='whole')&&!job.shots[0]?.trim())
   throw Error('Write a video prompt first.')
@@ -357,6 +359,11 @@ async function request(j,i){
  }
  const pin=j.pin&&i>0,pic='<Picture '+(images.length+1)+'>'
  if(pin){defs.push(pic+' is the keyframe of [Shot 1], showing the previous closing pose.');retain.push(pic+' ([Shot 1] keyframe): fully_preserved - match framing.')}
+ const points=(j.board||[]).filter(b=>b.clip===i).sort((a,b)=>a.frameIndex-b.frameIndex)
+ const timed=boardPrompt(points,images.length+Number(!!pin),replace)
+ defs.push(...timed.defs)
+ retain.push(...timed.retain)
+ if(points.length)video.keyframes=points.map(({file,frameIndex})=>({image:file,frameIndex}))
  const {scene,sound:ambience,score,synopsis}=sceneParts(replace(raw))
  const style=j.visualStyle?.direction
  const anchors=replace([j.personaText,j.identity].filter(Boolean).join(' '))
@@ -368,13 +375,13 @@ async function request(j,i){
 ${defs.join('\n')}
 
 summary:
-[reference generation${audio.length?' + audio reference':''}${pin?' + keyframe completion':''}] ${summary}
+[reference generation${audio.length?' + audio reference':''}${pin||points.length?' + keyframe completion':''}] ${summary}
 
 retention_analysis:
 ${retain.join('\n')}
 
 detailed_description:
-${style?style+'\n':''}[Shot 1] ${[pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":'',anchors,scene,guidance,...sound].filter(Boolean).join(' ')}
+${style?style+'\n':''}[Shot 1] ${[pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":'',anchors,scene,guidance,...sound,...timed.cues].filter(Boolean).join(' ')}
 
 overall_soundscape:
 ${ambience}
@@ -655,7 +662,7 @@ async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,si
   p.positivePrompt=framed===p.positivePrompt?styled(framed,j):framed
  }
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
- if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
+ if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1},...(p.keyframes||[])]
  // An imported draft cannot change this device preference. Take a
  // snapshot at enqueue time, so a later settings change cannot edit a batch.
  if(['image','video'].includes(j.media))p.disableNSFWFilter=j.disableNSFWFilter===true

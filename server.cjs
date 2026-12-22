@@ -1,3 +1,4 @@
+const {validateBoard}=require('./storyboard.mjs')
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
 const {connected}=require('./engine.mjs')
 const {SogniClient}=require('@sogni-ai/sogni-client')
@@ -83,7 +84,7 @@ function status(){return {unlimitedOnly,running,message,activeUids:activeRun?.jo
 // exported results only. Never copy a large source timeline on completion.
 function finishFiles(j){
  const root=locationOf(j)
- const keep=new Set(j.refs.map((_,i)=>'asset'+i))
+ const keep=new Set(j.refs.concat(j.board||[]).map((_,i)=>'asset'+i))
  if(j.shotFiles)for(let i=0;i<j.completed;i++)keep.add(i+'.mp4')
  if(!keep.size)return fs.rmSync(root,{recursive:true,force:true})
  for(const name of fs.readdirSync(root))if(!keep.has(name))fs.rmSync(path.join(root,name),{force:true})
@@ -225,7 +226,7 @@ async function processQueue(apiKey,queue){
  signal.throwIfAborted()
  const i=j.completed
  message='Job '+j.id+' · shot '+(i+1)+' of '+j.shots.length;j.state='Generating';j.error=null;j.percent=null;persist()
- const work={...j,refs}
+ const work={...j,refs,board:j.board?.map((b,k)=>({...b,file:b.clip===i?fs.readFileSync(root+'/asset'+(j.refs.length+k)):undefined}))}
  const sync=()=>{if(!signal.aborted){j.approval=work.approval;j.waitingReason=work.waitingReason}j.remote=work.remote;j.projectId=work.projectId;j.projectShot=work.projectShot;persist()}
  const blob=await render(work,i,client,async()=>{
  fs.rmSync(root+'/guide.jpg',{force:true})
@@ -277,19 +278,23 @@ async function upload(req){
  if(typeof j.uid!=='string'||!/^[a-f0-9-]{36}$/.test(j.uid)||!['sequence','single','workflow'].includes(j.mode)||!Array.isArray(j.shots)||!j.shots.length||!Array.isArray(j.refs))throw Error('Invalid job')
  if(unlimitedOnly)assertIncluded(j,models)
  if(j.mode==='workflow'&&j.shots.length!==1)throw Error('A cloud workflow must be one queued run.')
- if(j.mode==='sequence')sourceWindow(j,0)
+ if(j.board!=null)validateBoard(j,sequencePlan(j),false)
+ if(j.mode==='sequence')sourceWindow({...j,board:[]},0)
  if(j.refs.some(a=>a.timeline&&(a.kind!=='video'||j.mode!=='sequence')))throw Error('Invalid source timeline.')
  if(jobs.some(x=>x.uid===j.uid))return
  const root=locationOf(j)
  fs.mkdirSync(root)
  try{
-  for(const [i,a] of j.refs.entries()){
+  for(const [i,a] of j.refs.concat(j.board||[]).entries()){
+   const keyframe=i>=j.refs.length
+   if(keyframe&&(a.timeline||a.file))throw Error('Invalid storyboard input.')
    if(a.timeline){
     fs.renameSync(staging+'/'+j.uid,root+'/asset'+i)
     a.mimeType='video/mp4'
    }else{
     const input=form.get('asset'+i)
     if(!(input instanceof Blob)||!input.size)throw Error('Missing input '+(i+1))
+    if(keyframe&&(!['image/jpeg','image/webp','image/png'].includes(input.type)||input.size>8*1024**2))throw Error('Invalid storyboard image.')
     const bytes=Buffer.from(await input.arrayBuffer())
     const hash=require('node:crypto').createHash('sha256').update(bytes).digest('hex')
     if(!archive.link(hash,root+'/asset'+i))write(root+'/asset'+i,bytes)
@@ -321,7 +326,7 @@ function shotFile(req,res,p){
 function inputFile(req,res,p){
  const match=p.match(/^\/input\/([a-f0-9-]{36})\/(0|[1-9]\d{0,8})$/)
  const job=match&&jobs.find(j=>j.uid===match[1])
- const ref=job?.refs?.[match[2]]
+ const ref=job?.refs?.concat(job.board||[])[match[2]]
  if(ref){
   const root=locationOf(job),input=root+'/asset'+match[2]
   // No caller-supplied path or filename is used. Reject symlinks in the volume.
@@ -424,7 +429,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.26'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.27'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sogni": {
+      "command": "node",
+      "args": ["tooling/node_modules/@sogni-ai/sogni-creative-agent-skill/desktop-extension/server/index.mjs"]
+    }
+  }
+}

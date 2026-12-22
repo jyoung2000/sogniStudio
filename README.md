@@ -1,4 +1,4 @@
-# Takechain Studio 0.26
+# Takechain Studio 0.27
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -96,15 +96,42 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 6. Optionally open **Screenwriter → Improve prompt**. **Write 4 shot prompts** turns a one-minute brief into an editable timeline. Review the result or tap **Undo**. Screenwriter runs only on request and can use Sparks.
 7. Review the copy count, duration and render count. Tap **Generate now** to run this draft, or **Add to queue** to save it for later. Takechain renders up to 15 seconds at a time and joins the results into one video per copy. A minute uses four requests. A 2:01 video uses seven 15-second shots and two 8-second shots. At 10:00 there are 40 requests per copy. Plan limits, GPU availability and charges apply per request.
 
+### Screenwriter 2.0
+
+Choose **Create → Video → Reference to video**, attach a photo or persona, describe the action and open **Screenwriter**. Quick makes one concise rewrite. Cinematic emphasizes blocking, lighting and framing. Precision prioritizes timing, choreography and continuity. Studio makes a second request to review and correct the draft. **Undo** restores the original. Choose the model under **Writing model and references**.
+
+**Direction and continuity** controls creative latitude, camera movement, action detail, character consistency, continuity, reference priority and speech. These guide the writing model. Explicit quotes and speaker bindings such as `@Nova (S1) whispers [English] "Wait."` are also checked locally. Use **Elements** to assign each file a specific role. Use **Settings → Prompt learning** to opt in to sharing prior rated examples with the writer.
+
+#### Build a storyboard
+
+1. In **Storyboard**, select a clip and a panel count. **Plan with AI** uses the script and reference descriptions to suggest evenly spaced moments in that clip. It sends one text request. **Add frame** inserts a blank card locally.
+2. Edit the time, description and clip. Select **Hard cut** for an intentional angle or location change. Keep a consistent layout for a continuous shot. Times round to the nearest frame at 24 fps.
+3. Upload a JPEG, PNG or WebP, or choose **Generate still**. Each generation uses one Qwen Image Edit request with up to three reference photos, prioritizing tags named in the card. With video alone it uses one sampled frame. Inspect the result and choose **Use this still** or **Discard**. Regenerating keeps your previous image until you accept the new one.
+4. **Improve prompt** receives card times and captions. Sharing the actual stills for writing is opt-in. The writing request supports up to 20 images including reference photos and sampled video frames. **Preview H3 prompts** checks the final text locally. All attached keyframe images are sent when rendering.
+5. Queue the draft. The app saves the board with the local job for **History → Reuse settings**. An unqueued board is temporary. Saved text prompts and library sync do not include board images.
+6. On a finished sequence, **Gallery → Review against script** requests a visual critique using up to 80 sampled frames. **Revise in Screenwriter** restores the draft and adds the critique to the direction for review. It does not trigger another render.
+
+The timeline editor supports H3 Reference. The optional previous closing frame uses one of the eight keyframe slots on subsequent clips. Each clip requires distinct intermediate frames within its trimmed duration. Sogni can charge extra beyond two keyframes per clip. Check the [H3 guide](https://docs.sogni.ai/models/minimax-h3/) for availability. Text, stills and review requests can use Sparks. A visual review cannot check spoken words, sound or motion between samples. A timed image guides composition without guaranteeing exact motion.
+
+#### Development tools
+
+Use Node 24.15 or newer in the 24 series. Run `npm ci`, then `npm run setup:writer` from the repository root. This installs the pinned official [Sogni Creative Agent](https://github.com/Sogni-AI/sogni-creative-agent-skill) package, its CLI and plugin files, local MCP server and Promptfoo in tooling. Setup links the project skill under .agents/skills and verifies the composition, quality, asset, persona, media and video manifests. The project link needs symlink support. For shell use, add `$PWD/tooling/node_modules/.bin` to PATH. Run `npm run sogni --prefix tooling -- --help` to inspect the CLI.
+
+The project MCP definitions in .codex/config.toml and .mcp.json launch the same local stdio server. Use the one your host reads, from a trusted checkout. A hosted Sogni alternative is disabled by default. Enable that entry only if needed. Configure a separate, spending-limited SOGNI_API_KEY in the host environment for authenticated calls. Never commit a key. The local plugin files do not change a separate global agent installation. Android and Docker implement these writing and audit steps directly with the app's Sogni key and SDK. They do not launch an MCP process or require Promptfoo.
+
+- `npm test` runs writer, keyframe and SDK request tests. `npm test --prefix tooling` verifies the MCP handshake and runs 100 offline Promptfoo cases. These check request construction, not the quality of a generated movie.
+- `npm run test:writer` includes the browser storyboard test. It needs FFmpeg, Python Playwright, Chromium and an unused port 8080. Set CHROMIUM to a browser executable if needed.
+- Optional live comparison uses `node tooling/compare.mjs 1` for one synthetic scene on Qwen and DeepSeek. It requires SOGNI_API_KEY and CONFIRM_SOGNI_REQUESTS set to twice the case count. Results are printed as JSON lines. Each call can consume plan capacity or Sparks. It never requests a video.
+
 ### References and Screenwriter
 
 <img alt="Saved persona picker and a reference image with the tag and remove button side by side" src="docs/references.png" width="285"> <img alt="Mention menu in the prompt with a matching image and upload shortcuts" src="docs/mentions.png" width="260">
 
-Select **Add a persona** to attach a saved character. Image, video and audio previews sit above a single row with a blue @ tag and a remove button. Tap the tag to insert it into the prompt, or × to remove the file. **Elements** opens the reference assignments for H3 Reference in the updated source. The 0.26 binaries call this **Roles**. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
+Select **Add a persona** to attach a saved character. Image, video and audio previews sit above a single row with a blue @ tag and a remove button. Tap the tag to insert it into the prompt, or × to remove the file. **Elements** opens the reference assignments for H3 Reference. The 0.26 binaries call this **Roles**. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
 
 Screenwriter uses the selected workflow, model, framing and shot lengths. When expanding a single brief, it can place dialogue in a later shot while checking quoted text and mentions across the whole sequence. Per-shot editing keeps quoted lines in their original shots.
 
-#### H3 direction in the updated source
+#### H3 direction
 
 - In **References → Elements**, each new image starts separately. Pick the same character letter only for multiple views of one person. Assign a setting, prop, wardrobe or visual style explicitly. A motion video supplies the subject movement. A camera guide supplies camera travel. Name the intended wearer or speaker in your prompt.
 - Under **Screenwriter**, select Cinematic for help with lighting and blocking. Choose **Writing model and references** to enable reduced photo or frame analysis. The writer cannot see unshared files or hear sample frames. Qwen 4 stays selected by default. Verified Unlimited accounts get a shortcut to DeepSeek V4 Flash Vision. Check [plan coverage](https://docs.sogni.ai/pricing/unlimited-plan-details/) before requesting a rewrite.
@@ -278,7 +305,9 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-Install the signed APK over 0.3 through 0.25 without uninstalling. The package ID, signing key and existing queue database are unchanged. Finish any active queue first. Version 0.2 uses a separate application ID and does not migrate. Keep Android System WebView current.
+The 0.27 parallel-install APK appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+
+Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -299,8 +328,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.26-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.26
+    docker load -i Takechain-0.27-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.27
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

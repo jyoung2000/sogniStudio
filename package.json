@@ -6,5 +6,10 @@
     "mp4-muxer": "^5.2.2",
     "mp4box": "^2.6.0",
     "node-forge": "1.4.5"
+  },
+  "scripts": {
+    "test": "node --test tests/storyboard.mjs tests/h3-director.mjs tests/screenwriter.mjs && node tests/sequences.mjs",
+    "setup:writer": "npm ci --prefix tooling && npm run setup --prefix tooling",
+    "test:writer": "npm test && npm test --prefix tooling && bash tests/check-storyboard.sh"
   }
 }

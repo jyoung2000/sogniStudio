@@ -2,6 +2,14 @@
 // arbitrary model, billing, tool or upload options from the persona form.
 export function sheetRequest(profile,photos){
  if(!Array.isArray(photos)||photos.length<1||photos.length>3)throw Error('Choose one to three character photos.')
+ if(profile?.purpose==='storyboard'){
+  if(typeof profile.scene!=='string'||!profile.scene.trim()||profile.scene.length>4000)throw Error('Describe the frame first.')
+  const [width,height]=profile.shape===1?[768,1344]:profile.shape===2?[1024,1024]:[1344,768]
+  const positivePrompt='Create a single full-bleed movie still at the specified instant. Preserve the assigned identities, wardrobe and setting. No grid, annotations, labels, montage or timecode. '+profile.scene
+  return {type:'image',modelId:'qwen_image_edit_2511_fp8',contextImages:photos,positivePrompt,
+   numberOfMedia:1,steps:20,guidance:4,network:'fast',sizePreset:'custom',width,height,
+   seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1,billingMode:'subscription',tokenType:'spark'}
+ }
  const details=[
   ['name','Character',64],['description','Appearance',4000],['wardrobe','Clothing',700],
   ['relationship','Role',240],['personality','Personality',700],['backstory','Background',2000],['direction','Additional direction',600]

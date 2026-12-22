@@ -1,0 +1,10 @@
+description: Takechain Screenwriter 2.0 offline H3 request checks
+prompts:
+  - '{{scene}}'
+providers:
+  - file://provider.cjs
+tests: file://cases.cjs
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://check.cjs

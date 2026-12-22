@@ -68,6 +68,7 @@ python -u tests/style-capture.py
 python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
+node --test tests/storyboard.mjs
 node --test tests/h3-director.mjs tests/screenwriter.mjs tests/render-monitor.mjs tests/queue-recovery.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
@@ -78,3 +79,9 @@ python -u tests/sourcecuts.py
 python -u tests/pair-ui.py
 python -u tests/timeline.py
 python -u tests/long-export.py
+# Give storyboard tests a fresh Docker queue, independent of prior batch fixtures.
+kill "$pid"
+wait "$pid" || true
+export DATA_DIR="$tmp/storyboard"
+node "$tmp/test.cjs" & pid=$!
+python -u tests/storyboard.py
