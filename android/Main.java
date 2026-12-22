@@ -37,8 +37,7 @@ public class Main extends Activity {
  static volatile boolean trustedDocument;
  // Only an authenticated local lookup can issue a URL for the current process.
  static final String videoPrefix="archive-stream/"+java.util.UUID.randomUUID().toString().replace("-","")+"/";
- static WebResourceResponse streamVideo(Context app,String token,WebResourceRequest request,java.util.Map<String,String> headers)throws IOException{
-  ArchiveStore.Result file=ArchiveStore.result(app,token,true);
+ static WebResourceResponse streamMedia(ArchiveStore.Result file,WebResourceRequest request,java.util.Map<String,String> headers)throws IOException{
   try{
    String range=null;
    for(java.util.Map.Entry<String,String> e:request.getRequestHeaders().entrySet())
@@ -267,19 +266,18 @@ public class Main extends Activity {
     try{
      String path=u.getPath().substring(1);
      if(!"GET".equals(r.getMethod())||!path.matches("[a-zA-Z0-9_./-]+")||path.contains("..")||path.startsWith("/"))return denied();
-     boolean thumbnail=trustedDocument&&path.matches("archive-thumb/[0-9a-f]{32}");
+     boolean gallery=trustedDocument&&path.matches("archive-gallery/[0-9a-f]{32}");
+     boolean stream=trustedDocument&&path.startsWith(videoPrefix)&&path.substring(videoPrefix.length()).matches("[0-9a-f]{64}");
      boolean result=trustedDocument&&path.matches("archive-result/[0-9a-f]{64}");
      boolean recipes=trustedDocument&&path.matches("archive-recipes/[0-9a-f]{64}/[0-9]{1,9}");
      boolean inputs=recipes||trustedDocument&&path.matches("archive-(input|inputs|projects)/[0-9a-f]{64}");
-     String mime=thumbnail?"image/jpeg":result||inputs?"application/octet-stream":assetMime(path);
-     if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      java.util.Map<String,String> headers=new java.util.HashMap<>();
      headers.put("Content-Security-Policy",POLICY);
      headers.put("X-Content-Type-Options","nosniff");
      headers.put("Referrer-Policy","no-referrer");
      headers.put("Cache-Control","no-store");
-     if(trustedDocument&&path.startsWith(videoPrefix)&&path.substring(videoPrefix.length()).matches("[0-9a-f]{64}"))
-      return streamVideo(app,path.substring(videoPrefix.length()),r,headers);
+     if(stream)return streamMedia(ArchiveStore.result(app,path.substring(videoPrefix.length()),true),r,headers);
+     if(gallery)return streamMedia(ArchiveStore.gallery(app,path.substring("archive-gallery/".length())),r,headers);
      boolean playback=trustedDocument&&path.matches("archive-playback/[0-9a-f]{64}");
      if(result||inputs||playback){
       boolean local=false;
@@ -299,10 +297,10 @@ public class Main extends Activity {
       headers.put("Content-Length",Long.toString(saved.size));
       return new WebResourceResponse(saved.mime,null,200,"OK",headers,saved.stream);
      }
-     if(thumbnail){
-      InputStream preview=ArchiveStore.thumbnail(app,path.substring("archive-thumb/".length()));
-      return new WebResourceResponse("image/jpeg",null,200,"OK",headers,preview);
-     }
+     // Only bundled assets use extension-based MIME detection. Opaque archive
+     // routes above provide the verified MediaStore MIME instead.
+     String mime=assetMime(path);
+     if(mime.equals("text/html")&&!r.isForMainFrame())return denied();
      return new WebResourceResponse(mime,mime.equals("application/wasm")||mime.startsWith("image/")?null:"UTF-8",200,"OK",headers,app.getAssets().open(path));
     }catch(Exception e){return denied();}
    }
@@ -504,7 +502,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.29 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.30 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -544,7 +542,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.29 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.30 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

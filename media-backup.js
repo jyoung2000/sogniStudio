@@ -90,47 +90,84 @@ export function setupBackup({account,tab,flash,onSaved}){
  $('historyBackup').onclick=$('manageBackup').onclick=showSettings
  $('viewBackups').onclick=()=>{tab('gallery');$('backupGallery').scrollIntoView({block:'start'})}
 
+ // Keep loaded players attached across backup polls and page additions.
+ // Images use native lazy loading. Videos request metadata near the viewport.
+ const observer=window.IntersectionObserver&&new IntersectionObserver(changes=>{
+  for(const {target,isIntersecting} of changes){
+   if(!isIntersecting||!files.contains(target))continue
+   observer.unobserve(target)
+   target.src=target.dataset.src
+  }
+ },{rootMargin:'350px'})
+ function removeRow(row){
+  const video=row.querySelector('video')
+  if(video){
+   observer?.unobserve(video)
+   video.onerror=null
+   video.removeAttribute('src')
+   video.load()
+  }
+  row.remove()
+ }
+ function previewRow(item){
+  const row=element('div','','backupFile'),info=element('div','')
+  row.dataset.file=item.token||item.name
+  const format=item.name.split('.').pop().slice(0,5).toUpperCase()
+  const bytes=item.size?' · '+(item.size/1048576).toFixed(1)+' MB':''
+  const title=element('strong',(item.media==='video'?'Video':'Image')+' · '+format)
+  title.title=item.name
+  info.append(title,element('small',(item.time?time(item.time):'Saved')+bytes))
+  const box=element('div','','savedPreview')
+  const url=native?'/archive-gallery/'+item.token:'/gallery/'+encodeURIComponent(item.name)
+  const video=item.media==='video'
+  const media=document.createElement(video?'video':'img')
+  media.onerror=()=>media.replaceWith(element('p','This saved file could not be displayed.'))
+  if(video){
+   media.controls=true
+   media.playsInline=true
+   media.preload='metadata'
+   media.setAttribute('aria-label','Saved video · '+item.name)
+   media.dataset.src=url
+   if(observer)observer.observe(media)
+   else media.src=url
+  }else{
+   media.alt='Saved image · '+item.name
+   media.loading='lazy'
+   media.decoding='async'
+   media.src=url
+  }
+  box.append(media)
+  row.append(box,info)
+  if(native){
+   const open=element('button','Open in…')
+   open.onclick=async()=>{
+    try{
+     const result=await request('open:'+item.token)
+     if(!result.opened)throw Error()
+    }catch{flash('Could not open this file. Check your phone gallery.')}
+   }
+   row.append(open)
+  }else{
+   const download=element('a','Download '+format)
+   download.href=url;download.download=item.name
+   row.append(download)
+  }
+  return row
+ }
  function renderFiles(){
   const results=entries.filter(x=>kind==='all'||kind===x.media)
   filters.hidden=!entries.length
-  files.replaceChildren()
+  const page=results.slice(0,limit)
+  const wanted=new Set(page.map(item=>item.token||item.name))
+  const existing=new Map()
+  for(const row of [...files.children]){
+   if(wanted.has(row.dataset.file))existing.set(row.dataset.file,row)
+   else removeRow(row)
+  }
   if(entries.length&&!results.length)files.append(element('p','No matching files on this page.'))
-  for(const item of results.slice(0,limit)){
-   const row=element('div','','backupFile'),info=element('div','')
-   const format=item.name.split('.').pop().slice(0,5).toUpperCase()
-   const bytes=item.size?' · '+(item.size/1048576).toFixed(1)+' MB':''
-   const title=element('strong',(item.media==='video'?'Video':'Image')+' · '+format)
-   title.title=item.name
-   info.append(title,element('small',(item.time?time(item.time):'Saved')+bytes))
-   const tile=element('span',format)
-   const thumb=document.createElement(native||item.media==='image'?'img':'video')
-   thumb.loading='lazy';thumb.muted=true;thumb.preload='metadata';thumb.playsInline=true
-   thumb.setAttribute('aria-hidden','true')
-   thumb.onerror=()=>{tile.textContent=format}
-   tile.replaceChildren(thumb)
-   thumb.src=native?'archive-thumb/'+encodeURIComponent(item.token):'/gallery/'+encodeURIComponent(item.name)
-   const open=element('button',native?'Open':'View')
-   row.append(tile,info,open)
-   open.onclick=async()=>{
-    if(native){
-     try{
-      const result=await request('open:'+item.token)
-      if(!result.opened)throw Error()
-     }catch{flash('Could not open this file. Check your phone gallery.')}
-     return
-    }
-    const preview=row.querySelector('.savedPreview')
-    if(preview){preview.remove();open.textContent='View';return}
-    const box=element('div','','savedPreview')
-    const el=document.createElement(item.media==='video'?'video':'img')
-    el.controls=true;el.playsInline=true;el.preload='metadata'
-    el.onerror=()=>el.replaceWith(element('p','This local file is unavailable.'))
-    el.src='/gallery/'+encodeURIComponent(item.name)
-    const download=element('a','Download '+format)
-    download.href=el.src;download.download=item.name
-    box.append(el,download);row.append(box);open.textContent='Close'
-   }
-   files.append(row)
+  for(const [index,item] of page.entries()){
+   const row=existing.get(item.token||item.name)||previewRow(item)
+   if(files.children[index]!==row)files.insertBefore(row,files.children[index]||null)
   }
   $('moreFiles').hidden=results.length<=limit&&next===null
  }
@@ -151,7 +188,7 @@ export function setupBackup({account,tab,flash,onSaved}){
   const stamp=[state.saved,state.lastSync,state.added,state.items?.[0]?.file].join('/')
   if(stamp===lastList)return
   const page=native?await request('list'):state
-  if(id!==revision)return
+  if(id!==revision||currentTab!=='gallery')return
   lastList=stamp
   entries=[]
   append(page.items)
@@ -165,7 +202,7 @@ export function setupBackup({account,tab,flash,onSaved}){
    limit+=12
    if(next!==null&&entries.filter(x=>kind==='all'||x.media===kind).length<limit){
     const page=await request('list:'+next)
-    if(id!==revision)return
+    if(id!==revision||currentTab!=='gallery')return
     append(page.items)
     next=Number.isSafeInteger(page.next)&&page.next>next?page.next:null
    }
@@ -258,6 +295,10 @@ export function setupBackup({account,tab,flash,onSaved}){
  function visible(tabName){
   currentTab=tabName
   if(tabName==='gallery')lastList=''
+  else if(files.childElementCount){
+   for(const row of [...files.children])removeRow(row)
+   entries=[];next=null;limit=12
+  }
   if(tabName==='history')void checkHistory()
   else if(['gallery','settings'].includes(tabName))void refresh()
   else clearTimeout(timer)

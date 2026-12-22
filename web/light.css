@@ -236,7 +236,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 .savedHistory { gap: 14px; padding-top: 8px; flex-wrap: wrap; }
 .savedHistory button { color: var(--action); min-height: 34px; font-size: 13px; }
 .backupFile { border-color: var(--line); }
-.backupFile>span { background: var(--tint); color: var(--action); }
+.backupFile>a { color: var(--action); font-weight: 550; }
+.savedPreview video { background:#10131b; }
 
 /* Account, paired library, backups and preferences. */
 #settings article { border-radius: 19px; }

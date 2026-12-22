@@ -980,7 +980,13 @@ function gallery(j){
  const title=node('small','Job '+j.id+' · '+filename);row.append(title)
  const tag=['mp4','webm','mov'].includes(ext)?'video':['jpg','jpeg','png','webp','gif','avif'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
  entry.video=tag==='video';entry.image=tag==='img'
- if(tag){const media=node(tag);media.controls=true;media.src=url;media.preload='metadata';row.append(media)}
+ if(tag){
+  const media=node(tag)
+  if(entry.image){media.alt='Image from job '+j.id;media.loading='lazy';media.decoding='async'}
+  else{media.controls=true;media.playsInline=true;media.preload='metadata'}
+  media.src=url
+  row.append(media)
+ }
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
@@ -997,12 +1003,12 @@ function gallery(j){
    reverse.open(new File([blob],filename,{type:blob.type||({mp4:'video/mp4',jpg:'image/jpeg',png:'image/png',webp:'image/webp'})[ext]}))
   }catch(e){flash(safe(e))}
  }))
- if(entry.video)row.querySelector('video').onplay=event=>{
-  for(const video of $('gallery').querySelectorAll('video'))if(video!==event.target&&!video.paused)video.pause()
- }
  $('output').prepend(row)
  return entry
 }
+$('gallery').addEventListener('play',event=>{
+  for(const video of $('gallery').querySelectorAll('video'))if(video!==event.target&&!video.paused)video.pause()
+},true)
 async function server(action,body,k){
  const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected'].includes(action)?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()

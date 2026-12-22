@@ -2,7 +2,7 @@
 set -eu
 B=${BUILD_TOOLS:-/tmp/android-15}
 J=${ANDROID_JAR:-/tmp/android-35/android.jar}
-APK=${APK_OUT:-../Takechain-0.29.apk}
+APK=${APK_OUT:-../Takechain-0.30.apk}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
 mkdir "$D/classes"

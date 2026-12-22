@@ -89,6 +89,15 @@ final class ArchiveStore extends SQLiteOpenHelper {
     }
     static Result result(Context c,String source,boolean video)throws IOException{
         String target=lookup(db(c),"SELECT uri FROM outputs JOIN sources USING(hash) WHERE source=?",source);
+        return published(c,target,video,!video);
+    }
+    // Gallery tokens are generated for published backups only. Resolve them
+    // locally and recheck ownership on every request, including video seeks.
+    static Result gallery(Context c,String token)throws IOException{
+        String target=lookup(db(c),"SELECT uri FROM outputs WHERE token=?",token);
+        return published(c,target,false,false);
+    }
+    private static Result published(Context c,String target,boolean videoOnly,boolean buffered)throws IOException{
         if(target==null)throw new FileNotFoundException();
         Uri uri=Uri.parse(target);
         if(!"content".equals(uri.getScheme())||!"media".equals(uri.getAuthority()))throw new IOException();
@@ -97,25 +106,12 @@ final class ArchiveStore extends SQLiteOpenHelper {
             if(row==null||!row.moveToFirst()||!c.getPackageName().equals(row.getString(2)))throw new FileNotFoundException();
             long size=row.getLong(0);
             String mime=row.getString(1);
-            if(size<=0||mime==null||(video?!mime.startsWith("video/"):size>96L*1024*1024)||!mime.matches("image/(jpeg|png|webp|gif|avif)|video/(mp4|webm|quicktime)"))
+            if(size<=0||mime==null||(videoOnly&&!mime.startsWith("video/"))||(buffered&&size>96L*1024*1024)||!mime.matches("image/(jpeg|png|webp|gif|avif)|video/(mp4|webm|quicktime)"))
                 throw new IOException();
             InputStream in=resolver.openInputStream(uri);
             if(in==null)throw new FileNotFoundException();
             return new Result(mime,size,in);
         }
-    }
-    // Called on the WebView resource loading thread. No path or URI input.
-    static InputStream thumbnail(Context c,String token)throws IOException{
-        String target=lookup(db(c),"SELECT uri FROM outputs WHERE token=?",token);
-        if(target==null)throw new FileNotFoundException();
-        Uri uri=Uri.parse(target);
-        if(!"content".equals(uri.getScheme())||!"media".equals(uri.getAuthority()))throw new IOException();
-        android.graphics.Bitmap bitmap=c.getContentResolver().loadThumbnail(uri,new android.util.Size(128,128),null);
-        try{
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,bytes))throw new IOException();
-            return new ByteArrayInputStream(bytes.toByteArray());
-        }finally{bitmap.recycle();}
     }
     static boolean open(Context c,String token){
         try(Cursor rows=db(c).rawQuery("SELECT uri,mime FROM outputs WHERE token=?",new String[]{token})){

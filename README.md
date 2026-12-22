@@ -1,4 +1,4 @@
-# Takechain Studio 0.29
+# Takechain Studio 0.30
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -57,7 +57,7 @@ The pairing code contains a certificate fingerprint and a secret. Android verifi
 
 1. In **Settings**, use **Save key**. An existing saved key carries over when you update.
 2. Turn on **Background backup**. Takechain requests an initial check and checks again about every 15 minutes. **Back up now** runs one check without changing the automatic setting. The same switch covers outputs, prompts, generation settings and reference files. An upgrade with backup already on checks previously seen projects again to recover their inputs. Sync only reads existing media and never submits a generation.
-3. Open **Gallery → Saved from Sogni** to view imports and filter images or videos. **Saved** counts imported results. **Private references** counts unique backed-up input files across this installation. **New**, **Skipped** and **Failed** summarize the current or latest check. Previously saved, withheld and unsupported results count as skipped. A failed transfer can be retried. Existing Studio exports are shown separately.
+3. Open **Gallery → Saved from Sogni** to browse images and video players inline. They load as you scroll. Tap play to start a video. Android also offers **Open in…** and Docker offers **Download**. Use **Images** or **Videos** to filter the list. **Saved** counts imported results. **Private references** counts unique backed-up input files across this installation. **New**, **Skipped** and **Failed** summarize the current or latest check. Previously saved, withheld and unsupported results count as skipped. A failed transfer can be retried. Existing Studio exports are shown separately.
 
 <img alt="Background backup with separate counts for gallery results and private references" src="docs/backup.png" width="290">
 
@@ -315,7 +315,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.29 APK updates Takechain 2 versions 0.27 and 0.28 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.30 APK updates Takechain 2 versions 0.27 through 0.29 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -338,8 +338,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.29-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.29
+    docker load -i Takechain-0.30-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.30
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 
