@@ -49,9 +49,10 @@
 </div>
 </div>
 <div id=references>
-<div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Roles</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
+<div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Elements</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
 <select id=personaPick aria-label="Add a saved persona"><option value="">Add a persona…</option></select>
-<dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Reference roles</h2><button class=link id=closePurpose>Done</button></div><div id=purposeOptions></div></dialog>
+<small hidden id=elementMap></small>
+<dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Elements</h2><button class=link id=closePurpose>Done</button></div><p>Choose the same letter for multiple views of one person. Use different letters for different people. Mention the tags in your prompt to assign actions.</p><div id=purposeOptions></div></dialog>
 <div id=missingInputs></div><div id=cast></div><div id=castFiles></div>
 <div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg,image/webp" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small id=refHint></small></div>
 <section id=controlGuide hidden>
@@ -123,8 +124,12 @@
 </div>
 <label for=genre>Direction</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
 <label for=writerNotes>Additional direction</label><textarea rows=2 id=writerNotes placeholder="Camera moves, pacing, dialogue, things to avoid…"></textarea>
+<div id=h3Help hidden><small id=h3Tip></small><button class=link id=previewH3 aria-haspopup=dialog>Preview H3 prompts</button></div>
+<dialog id=h3Preview aria-labelledby=h3PreviewName><div class=spread><h2 id=h3PreviewName>H3 prompts</h2><button class=link id=closeH3>Done</button></div>
+<p>Local preview only. Check the subjects, speech and final pose in each clip. Audio labels can change when source video is trimmed.</p><div id=h3Requests></div></dialog>
+<button class=link id=tryDeepSeek hidden>Use DeepSeek V4 Flash Vision · Unlimited</button>
 <details id=writerMore><summary>Writing model and references</summary>
-<label for=llm>Writing model</label><select id=llm><option>qwen4-35b-a3b-gguf-iq4xs</option></select>
+<label for=llm>Writing model</label><select id=llm><option value="qwen4-35b-a3b-gguf-iq4xs">Qwen 4 · Default</option><option value="deepseek-v4-flash-vision-exp-dspark-1m">DeepSeek V4 Flash Vision · Experimental</option></select>
 <label><input type=checkbox id=vision> Include reference photos in the AI request</label>
 <label><input type=checkbox id=videoVision> Include sampled video frames (no audio)</label>
 </details>

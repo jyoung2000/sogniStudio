@@ -1,5 +1,5 @@
 import {shotPlan} from './engine.mjs'
-import {complete, readVideo} from './screenwriter.js'
+import {complete, readVideo, h3Direction} from './screenwriter.js'
 
 export const MAX_EXACT_SECONDS = 15
 export const MAX_EXACT_FRAMES = 480
@@ -175,7 +175,9 @@ export async function reverseEngineer({
     shots:{type:'array',items:string,minItems:plan.length,maxItems:plan.length}
   })
   const draft = await complete({
-    apiKey,model,signal,system:writer,pictures:[],
+    apiKey,model,signal,system:writer+(video&&h3Direction(targetModel)?
+      '\n'+h3Direction(targetModel)+' Distinguish subject travel from camera displacement via background parallax. Preserve contact, release and final screen position of each important object. Do not infer speech, soundtrack or unseen features.':''),
+    pictures:[],
     brief:{...common,plan,sourceEnd,observations},
     field:'draft',schema,tokens:900+plan.length*420,temperature:.25
   })

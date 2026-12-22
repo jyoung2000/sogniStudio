@@ -277,3 +277,16 @@
 #queueSave {margin:6px 14px}
 #output .movieLabel {display:block;font-size:16px;color:#102e50;margin:4px 0 6px}
 @media(max-width:390px){#queue .shotList {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#elementMap{display:block;overflow-wrap:anywhere;line-height:1.65;color:#315e90;margin:8px 0}
+#elementMap[hidden]{display:none}
+#purposeOptions .elementHeading{display:flex;align-items:center;gap:12px;margin:18px 0 10px}
+#purposeOptions .elementHeading strong{margin:0}
+.elementHeading img{width:52px;height:52px;border-radius:12px;object-fit:cover}
+#purposeOptions .elementHint,#h3Preview p,#referencePurpose p{font-size:14px;line-height:1.5;color:#485c74}
+.elementHint::first-letter{text-transform:uppercase}
+#h3Help{margin:14px 0}
+#h3Tip{display:block;line-height:1.55}
+#h3Preview{border:0;border-radius:20px;background:white;color:var(--ink);width:min(92vw,600px);padding:20px;max-height:84dvh}
+#h3Preview::backdrop{background:#14223855}
+#h3Requests pre{font:14px/1.55 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}

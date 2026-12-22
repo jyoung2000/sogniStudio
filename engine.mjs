@@ -1,3 +1,4 @@
+import {basePrompt,framePrompt,sceneParts,beatList,imageRole,videoRole,audioRole} from './h3.mjs'
 // Some vendor models require URLs for loose references. Keep local tags
 // on disk. Materialize those particular links only at render time, after
 // the ordinary queue, account and spending checks, never while restoring.
@@ -65,6 +66,7 @@ export function sourceWindow(job,index){
  if(!Number.isInteger(index)||!plan[index])throw Error('Invalid shot number.')
  if((isTextSequence(job.model)||job.promptMode==='whole')&&!job.shots[0]?.trim())
   throw Error('Write a video prompt first.')
+ if(job.promptMode==='whole')beatList(job.shots[0],plan.length)
  if(isTextSequence(job.model)){
   if(job.refs.length)throw Error('Remove references or choose Reference to video to use them.')
   if(job.pin)throw Error('Text to video cannot pin a previous frame. Choose Reference to video for keyframes.')
@@ -97,6 +99,8 @@ function actionFor(j,index,continuation=''){
  if(j.promptMode!=='whole')
   return j.shots[index]||continuation+j.shots.slice(0,index).filter(Boolean).at(-1)
  const plan=sequencePlan(j)
+ const beats=beatList(j.shots[0],plan.length)
+ if(beats)return beats[index]
  if(plan.length===1)return j.shots[0]
  const start=plan.slice(0,index).reduce((a,b)=>a+b,0)
  const end=start+plan[index],total=j.duration??plan.length*15
@@ -305,12 +309,8 @@ async function request(j,i){
   modelId:j.model,frames,generateAudio:true,width,height}
  if(isTextSequence(j.model)){
   const action=actionFor(j,i,'Continue the previous action naturally. ')
-  const text=styled([j.identity,action].filter(Boolean).join('\n'),j)
-  return {...video,positivePrompt:`integrated_multimodal_description: [Shot 1] ${text}
-
-overall_soundscape: Follow the described sounds and dialogue. Keep ambient sound consistent with the scene.
-
-non_diegetic_music: None unless requested.`}
+  const text=[j.identity,action].filter(Boolean).join('\n')
+  return {...video,positivePrompt:basePrompt(text,j.visualStyle?.direction)}
  }
  validateReferences(j.refs)
  const groups=new Map(),defs=[],retain=[],map=new Map(),images=[],videos=[],audio=[],sound=[]
@@ -318,14 +318,16 @@ non_diegetic_music: None unless requested.`}
   if(a.kind==='video'){
    const v='<Video '+videos.push(a)+'>'
    map.set(a.tag,v)
-   defs.push(v+' guides '+a.role.toLowerCase()+'.')
-   retain.push(v+' ('+a.role+'): '+(a.role==='Character and action'?'partially_preserved':'weak_reference')+' - use the indicated visual cue.')
+   const role=videoRole(a)
+   defs.push(v+' guides '+role+'.')
+   retain.push(v+' ('+a.role+'): partially_preserved - transfer '+role+'.')
   }else if(a.kind==='audio'){
    audio.push(a)
   }else{
    const k=a.persona||(a.role.startsWith('Character')?a.role:a.tag)
-   if(!groups.has(k))groups.set(k,{label:'<Subject '+(groups.size+1)+'>',role:a.persona?'character '+a.persona.slice(1):a.role,pics:[]})
+   if(!groups.has(k))groups.set(k,{label:'<Subject '+(groups.size+1)+'>',role:a.persona?'character '+a.persona.slice(1):a.role,pics:[],sheet:false})
    const g=groups.get(k)
+   g.sheet ||= !!a.sheet
    g.pics.push('<Picture '+images.push(a)+'>')
    map.set(a.tag,g.label)
    if(a.persona)map.set(a.persona,g.label)
@@ -333,45 +335,52 @@ non_diegetic_music: None unless requested.`}
  }
  for(const g of groups.values()){
   defs.push(g.label+' is the '+g.role+' reference from '+g.pics.join(' and ')+'.')
-  retain.push(g.label+' (appears in [Shot 1]): fully_preserved - keep '+g.role+' consistent.')
+  const [level,features]=imageRole(g.role)
+  retain.push(g.label+' (appears in [Shot 1]): '+level+' - '+features+'.'+
+   (g.sheet?' The panels show views of one character. Render a single view in the scene.':''))
  }
  // H3 gives embedded video soundtracks the first audio labels, followed
  // by the standalone clips in upload order. Keep a voice tied to its speaker.
  if(audio.length)for(const v of videos)v.hasAudio??=await hasSoundtrack(v.file)
+ const replace=s=>s.replace(/@[\w-]+/g,t=>map.get(t)??t)
+ const raw=actionFor(j,i,videos.some(a=>a.timeline)?'':'Continue the previous action naturally. ')
  const tracks=videos.filter(a=>a.hasAudio!==false).length
  for(const [n,a] of audio.entries()){
   const label='<Audio '+(tracks+n+1)+'>',speaker=map.get(a.persona)
   map.set(a.tag,label)
   if(a.persona&&!speaker)throw Error('Missing character photos for '+a.persona+'.')
-  const use=speaker?'the voice timbre of '+speaker+' when speaking':'a sound reference for this scene'
+  const id=speaker&&replace(raw).split(speaker).slice(1).map(s=>s.match(/^\s*(\(S\d+\))/)?.[1]).find(Boolean)
+  const use=speaker?'the voice timbre of '+speaker+(id?' '+id:'')+' when speaking':audioRole(a.role)
   defs.push(label+' guides '+use+'.')
-  retain.push(label+': reference - preserve '+use+' without copying the recording.')
+  retain.push(label+': reference - preserve '+(speaker?'vocal timbre':use)+' without copying the recording.')
   sound.push('Use '+label+' for '+use+'.')
  }
  const pin=j.pin&&i>0,pic='<Picture '+(images.length+1)+'>'
  if(pin){defs.push(pic+' is the keyframe of [Shot 1], showing the previous closing pose.');retain.push(pic+' ([Shot 1] keyframe): fully_preserved - match framing.')}
- const replace=s=>s.replace(/@[\w-]+/g,t=>map.get(t)??t)
- const guided=videos.some(a=>a.timeline)
- const continuation=guided?'':'Continue the previous action naturally. '
- const action=replace(actionFor(j,i,continuation))
-  +(guided?' Follow the timing, camera movement and action of this section of <Video 1>.':'')
+ const {scene,sound:ambience,score,synopsis}=sceneParts(replace(raw))
+ const style=j.visualStyle?.direction
+ const anchors=replace([j.personaText,j.identity].filter(Boolean).join(' '))
+ const guidance=videos.map((a,n)=>'Follow <Video '+(n+1)+'> for '+videoRole(a)+'.').join(' ')
+ const sources=[...groups.values()].map(g=>g.label+' for '+g.role).concat(
+  videos.map((v,i)=>'<Video '+(i+1)+'> for '+v.role.toLowerCase())).join(', ')+'.'
+ const summary=[synopsis,sources,...sound].filter(Boolean).join(' ')
  const positivePrompt=`subject_definitions:
 ${defs.join('\n')}
 
 summary:
-[reference generation${audio.length?' + audio reference':''}${pin?' + keyframe completion':''}] ${action}
+[reference generation${audio.length?' + audio reference':''}${pin?' + keyframe completion':''}] ${summary}
 
 retention_analysis:
 ${retain.join('\n')}
 
 detailed_description:
-[Shot 1] ${replace([j.personaText,j.identity].filter(Boolean).join(' '))} ${pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":''} ${styled(action,j)}
+${style?style+'\n':''}[Shot 1] ${[pin?"The shot's keyframe corresponds to "+pic+" at 0.04 seconds. Continue from this pose.":'',anchors,scene,guidance,...sound].filter(Boolean).join(' ')}
 
 overall_soundscape:
-${sound.join(' ')} Keep ambient sound consistent with the described scene.
+${ambience}
 
 non_diegetic_music:
-None unless requested.`
+${score}`
  return {...video,positivePrompt,
  ...(images.length?{referenceImage:images[0].file}:{}),...(images.length>1?{contextImages:images.slice(1).map(a=>a.file)}:{}),
  ...(audio.length?{referenceAudio:audio[0].file}:{}),...(audio.length>1?{referenceAudios:audio.slice(1).map(a=>a.file)}:{}),
@@ -641,7 +650,10 @@ async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,si
  if(!j.projectId||(j.projectShot??j.completed??i)!==i){
  const p=j.mode==='single'?{...expand(j.params,j.refs),positivePrompt:j.singlePrompt||j.shots[0],modelId:j.model,type:j.media==='model'?'image':j.media,network:j.params.network||'fast',numberOfMedia:1,tokenType:'spark',billingMode:j.paid?'tokens':'subscription'}:await sequenceRequest(j,i,cut)
  if(j.mode==='single')await resolveLinks(j,p,apiKey)
- if(j.mode==='single'&&['video','image'].includes(j.media))p.positivePrompt=styled(p.positivePrompt,j)
+ if(j.mode==='single'&&['video','image'].includes(j.media)){
+  const framed=framePrompt(p,j)
+  p.positivePrompt=framed===p.positivePrompt?styled(framed,j):framed
+ }
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1}]
  // An imported draft cannot change this device preference. Take a

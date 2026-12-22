@@ -100,9 +100,16 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 
 <img alt="Saved persona picker and a reference image with the tag and remove button side by side" src="docs/references.png" width="285"> <img alt="Mention menu in the prompt with a matching image and upload shortcuts" src="docs/mentions.png" width="260">
 
-Select **Add a persona** to attach a saved character. Image, video and audio previews sit above a single row with a blue @ tag and a remove button. Tap the tag to insert it into the prompt, or × to remove the file. **Roles** opens the optional guidance controls for a video draft. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
+Select **Add a persona** to attach a saved character. Image, video and audio previews sit above a single row with a blue @ tag and a remove button. Tap the tag to insert it into the prompt, or × to remove the file. **Elements** opens the reference assignments for H3 Reference in the updated source. The 0.26 binaries call this **Roles**. Type `@` in a prompt to pick a reference, search saved characters by name or alias, or upload a new file. Use arrow keys and Enter to choose a match, or Escape to dismiss.
 
 Screenwriter uses the selected workflow, model, framing and shot lengths. When expanding a single brief, it can place dialogue in a later shot while checking quoted text and mentions across the whole sequence. Per-shot editing keeps quoted lines in their original shots.
+
+#### H3 direction in the updated source
+
+- In **References → Elements**, each new image starts separately. Pick the same character letter only for multiple views of one person. Assign a setting, prop, wardrobe or visual style explicitly. A motion video supplies the subject movement. A camera guide supplies camera travel. Name the intended wearer or speaker in your prompt.
+- Under **Screenwriter**, select Cinematic for help with lighting and blocking. Choose **Writing model and references** to enable reduced photo or frame analysis. The writer cannot see unshared files or hear sample frames. Qwen 4 stays selected by default. Verified Unlimited accounts get a shortcut to DeepSeek V4 Flash Vision. Check [plan coverage](https://docs.sogni.ai/pricing/unlimited-plan-details/) before requesting a rewrite.
+- **Improve prompt** on a multi-clip H3 Text or Reference story requests one numbered beat per clip in a single editable box. Each render gets just its beat. Keep the numbers in order. After changing duration, improve the draft again. An ordinary single paragraph still uses the existing full-story timing instructions.
+- **Preview H3 prompts** shows the sequence locally before rendering. For exact dialogue, write `@image1 (S1) whispers [English] "Wait."` Keep signs in quotes without a speaker ID. Put `Sound: Rain against the glass.` and `Score: N/A` on separate lines for ambient effects and no score. The renderer adds the [H3 prompt fields](https://docs.sogni.ai/models/minimax-h3/#prompting). A description of a movement guides the model without guaranteeing the exact frame where it occurs.
 
 ### Reading the queue
 

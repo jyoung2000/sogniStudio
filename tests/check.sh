@@ -68,7 +68,7 @@ python -u tests/style-capture.py
 python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
-node --test tests/screenwriter.mjs tests/render-monitor.mjs tests/queue-recovery.mjs
+node --test tests/h3-director.mjs tests/screenwriter.mjs tests/render-monitor.mjs tests/queue-recovery.mjs
 node tests/sequences.mjs
 node tests/archive-sync.cjs
 node --test tests/reference-archive.cjs

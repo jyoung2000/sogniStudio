@@ -1,3 +1,4 @@
+import {roles,newImageRole,imageRole,videoRole,audioRole} from './h3.mjs'
 import {videoTile,imageTile,releaseTile,shotList,releaseShots} from './queue-preview.js'
 import {setupCreateReset} from './create-reset.js'
 import {setupVideoControls} from './video-controls.js'
@@ -11,7 +12,7 @@ import {setupWorkflowIcons} from './workflow-icons.js'
 import {imageReferenceSpec,bindImageReferences} from './image-references.mjs'
 import {referenceImageModel} from './image-flow.mjs'
 let protection,cloudInputs,videoControls,initialized=false
-import {coverage,hostedCoverage,badgeText} from './coverage.mjs'
+import {coverage,hostedCoverage,badgeText,activePlan} from './coverage.mjs'
 import {bikePreviews} from './bike-previews.js'
 import {setupStyleCapture} from './style-capture.js'
 import {analyzeStyle} from './style-vision.js'
@@ -35,7 +36,7 @@ import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
-import {render,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
+import {render,sequenceRequest,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {connected,bounded} from './engine.mjs'
 import {selection,recoverSelection,pendingJob,canCancel,markCanceled,batchResult,QueueRun} from './queue-recovery.mjs'
@@ -88,6 +89,10 @@ $('perShot').onclick=()=>switchPromptMode('shots')
 function paintPromptMode(){
  const single=whole()
  $('promptMode').hidden=!sequence()
+ $('h3Help').hidden=!sequence()
+ $('h3Tip').textContent=control()?'Describe the new look. The source sets the motion and framing.':
+ single&&count()>1?'Improve prompt plans one beat per clip in this box. Keep the Beat numbers in order.':
+ 'Set the opening frame, movement and end pose. For speech, try (S1) whispers [English] "Wait." Use separate Sound: and Score: lines.'
  $('wholePrompt').setAttribute('aria-pressed',String(single))
  $('perShot').setAttribute('aria-pressed',String(!single))
  $('shotHeader').hidden=!sequence()||single
@@ -369,7 +374,7 @@ function showMissingInputs(){
    if(!file.type.startsWith(ref.kind+'/'))throw Error('Choose the matching '+ref.kind+' file.')
    const stored=await keepFile(file),url=URL.createObjectURL(stored)
    try{
-    const a={...ref,file:stored,name:stored.name,url,role:ref.role||({image:'Character A',video:'Motion',audio:'Audio'})[ref.kind]}
+    const a={...ref,file:stored,name:stored.name,url,role:ref.role||({image:newImageRole(assets),video:'Motion',audio:'Audio'})[ref.kind]}
     if(ref.kind==='video')a.seconds=await duration(url)
     const n=Number(ref.tag.match(/\d+$/)[0])
     const at=assets.findIndex(x=>x.kind===a.kind&&Number(x.tag.match(/\d+$/)[0])>n)
@@ -385,24 +390,34 @@ function showMissingInputs(){
  }
 }
 $('closePurpose').onclick=()=>$('referencePurpose').close()
+$('referencePurpose').onclose=renderAssets
 $('editRoles').onclick=()=>{
  const panel=$('purposeOptions')
  panel.replaceChildren()
- for(const asset of assets.filter(a=>a.kind!=='audio')){
-  const roles=asset.kind==='image'?['Character A','Character B','Character C','Separate subject','Wardrobe','Setting','Visual style']:['Motion','Camera movement','Character and action','Scene structure']
+ for(const asset of assets){
+  const head=node('div','','elementHeading')
+  if(asset.kind==='image'){
+   const img=node('img')
+   img.alt='';img.src=asset.url;head.append(img)
+  }
+  head.append(node('strong',asset.tag))
+  const hint=node('p','','elementHint')
+  const explain=()=>hint.textContent=asset.kind==='image'?imageRole(asset.role)[1]:
+    asset.kind==='video'?videoRole(asset):audioRole(asset.role)
+  explain()
   const group=node('div','','roleChoices')
   group.setAttribute('role','group')
   group.setAttribute('aria-label',asset.tag)
-  for(const role of roles){
+  for(const role of roles[asset.kind]){
    const choice=button(role,()=>{
-    asset.role=role
+    asset.role=role;explain()
     for(const item of group.children)item.setAttribute('aria-pressed',String(item===choice))
     suggest()
    })
    choice.setAttribute('aria-pressed',String(role===asset.role))
    group.append(choice)
   }
-  panel.append(node('strong',asset.tag),group)
+  panel.append(head,group,hint)
  }
  $('referencePurpose').showModal()
 }
@@ -411,7 +426,9 @@ function renderAssets(){
  sourceDisplay()
  $('refCount').textContent=assets.length+' added'
  $('assets').replaceChildren()
- $('editRoles').hidden=!sequence()||!assets.some(a=>a.kind!=='audio')
+ $('editRoles').hidden=!sequence()||control()||!assets.length
+ $('elementMap').hidden=$('editRoles').hidden
+ $('elementMap').textContent=assets.map(a=>a.tag+' · '+a.role).join('   /   ')
  for(const a of assets){
  const el=node('div','','asset'),thumb=node(a.kind==='image'?'img':a.kind)
  el.dataset.kind=a.kind
@@ -461,7 +478,7 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
  if(kind==='video'&&file.size>=(mobile?2:4)*1024**3)throw Error('Choose a source MP4 under '+(mobile?2:4)+' GiB.')
  if(mobile&&file.size>64*1024**2)$('assetmsg').textContent='Copying media into the app…'
  const stored=await keepFile(file)
- const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':'Character A'}
+ const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':newImageRole([...assets,...added])}
  added.push(a)
  if(kind==='video'){
  a.seconds=await duration(a.url);sum+=a.seconds
@@ -781,6 +798,31 @@ function improve(expand=false){
   $('composer').scrollIntoView({block:'center'})
  }catch(e){$('writerStatus').textContent=safe(e);throw e}
  })
+}
+$('previewH3').onclick=()=>lock(async()=>{
+ const refs=referenceDraft()
+ const cast=prepareCast(texts(),$('identity').value.trim(),refs)
+ if(!cast.shots[0])throw Error('Write the first action to preview H3.')
+ const job={...cast,refs,model:$('model').value,duration:+$('length').value,promptMode,
+  visualStyle:visual.snapshot(),pin:$('pin').checked&&!control()&&!textVideo(),controlNet:guideSettings()}
+ const list=$('h3Requests')
+ list.replaceChildren()
+ for(const [i,seconds] of plan().entries()){
+  // No export or upload. For a timeline use the source file to inspect audio metadata.
+  const p=await sequenceRequest(job,i,async file=>file)
+  const section=node('details')
+  section.open=i===current
+  section.append(node('summary','Clip '+(i+1)+' · '+seconds+'s'),node('pre',p.positivePrompt))
+  list.append(section)
+ }
+ $('h3Preview').showModal()
+})
+$('closeH3').onclick=()=>$('h3Preview').close()
+$('h3Preview').onclose=()=>$('h3Requests').replaceChildren()
+$('tryDeepSeek').onclick=()=>{
+ $('llm').value='deepseek-v4-flash-vision-exp-dspark-1m'
+ $('writerMore').open=true
+ $('llm').focus()
 }
 $('ai').onclick=()=>improve()
 $('expandShots').onclick=()=>improve(true)
@@ -1945,7 +1987,10 @@ function installUI(){
    $('historyList').replaceChildren()
    releaseHistoryUrls()
   }
- },{onPlan:catalogUI.updatePlan,stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
+ },{onPlan:sub=>{
+  catalogUI.updatePlan(sub)
+  $('tryDeepSeek').hidden=!activePlan(sub)
+ },stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
  cloudInputs=setupCloudInputs({key,lock,flash,protection,account,keepFile})
  backup=setupBackup({account,tab,flash})
  learning=setupLearning({scope:()=>profile,flash})

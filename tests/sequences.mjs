@@ -90,7 +90,11 @@ assert.deepEqual(last.cuts,[[595,15]])
 assert.deepEqual(last.sent.referenceVideoDurations,[15])
 assert.equal(last.wire.frames,362)
 assert(last.wire.hasReferenceVideo1)
-assert.match(last.sent.positivePrompt,/timing, camera movement/)
+// A long motion donor must not also dictate the camera path.
+assert.match(last.sent.positivePrompt,/body movement, trajectory and tempo only/)
+assert.doesNotMatch(last.sent.positivePrompt,/timing, camera movement/)
+const fullGuide=await clip({...movie,refs:[{...source,role:'Character and action'}]},39)
+assert.match(fullGuide.sent.positivePrompt,/timing, camera movement and action/)
 const control={...movie,model:'minimax-h3-ref2va-fp8_v2v_controlnet',pin:false,
  duration:31,shots:movie.shots.slice(0,3),controlNet:{name:'pose',strength:.85,preserveAudio:true}}
 const scene=await clip(control,2)
