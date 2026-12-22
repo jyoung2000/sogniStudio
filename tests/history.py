@@ -46,8 +46,10 @@ with sync_playwright() as p:
  t.click('[data-media=video]')
  assert t.locator('.record').count()==2 and 'proj2' in t.text_content('#historyList')
  t.fill('#query','proj2')
- t.locator('.record button').first.click()
- t.wait_for_timeout(280)
+ for _ in range(80):
+  if t.evaluate("requests.some(x=>x.startsWith('/v1/media/downloadUrl'))"):break
+  t.wait_for_timeout(50)
+ assert not t.get_by_role('button',name='View',exact=True).count()
  assert t.evaluate("requests.some(x=>x.startsWith('/v1/media/downloadUrl'))")
  t.fill('#query','')
  t.click('[data-media=image]')

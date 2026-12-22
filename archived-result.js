@@ -5,7 +5,7 @@ async function digest(input){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input))
  return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
 }
-export async function getArchivedResult(projectId,jobId,signal,wallet,workflow=false){
+export async function getArchivedResult(projectId,jobId,signal,wallet,workflow=false,kind){
  if(!valid(projectId)||(!valid(jobId)&&!(workflow&&/^#\d+$/.test(jobId)))||signal?.aborted)return
  const android=!!globalThis.Takechain
  if(android&&!valid(wallet))return
@@ -14,6 +14,16 @@ export async function getArchivedResult(projectId,jobId,signal,wallet,workflow=f
   const source=android
    ?await digest(await digest(wallet.toLowerCase())+(workflow?':workflow:':':project:')+projectId+':'+jobId)
    :await digest((workflow?'artifact/':'render/')+projectId+'/'+jobId)
+  if(kind==='video'){
+   const reply=await fetch('/archive-playback/'+source,{
+    signal,cache:'no-store',credentials:'omit',redirect:'error',headers:{'x-takechain':'1'}
+   })
+   if(!reply.ok)return
+   const path=(await reply.json()).path
+   const allowed=android?/^\/archive-stream\/[0-9a-f]{32}\/[0-9a-f]{64}$/:/^\/gallery\/Takechain-[\w-]+\.(mp4|webm|mov)$/i
+   if(typeof path==='string'&&allowed.test(path)&&!signal?.aborted)return path
+   return
+  }
   const response=await fetch('/archive-result/'+source,{
    signal,cache:'no-store',credentials:'omit',redirect:'error',headers:{'x-takechain':'1'}
   })

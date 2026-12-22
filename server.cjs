@@ -383,6 +383,13 @@ http.createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json')
   return res.end(JSON.stringify(action==='projects'?archive.projects(id):archive.manifest(id)))
  }
+ const playback=req.method==='GET'&&p.match(/^\/archive-playback\/([0-9a-f]{64})$/)
+ if(playback){
+  const name=archive.result(playback[1],true)
+  if(!name||!(/\.(mp4|webm|mov)$/i.test(name))){res.writeHead(404);return res.end()}
+  res.setHeader('Content-Type','application/json')
+  return res.end(JSON.stringify({path:'/gallery/'+name}))
+ }
  const output=req.method==='GET'&&p.match(/^\/archive-result\/([0-9a-f]{64})$/)
  if(output){
   const name=archive.result(output[1])
@@ -430,7 +437,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.28'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.29'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

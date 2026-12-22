@@ -62,3 +62,31 @@ test('Android uses the account-scoped source hash and rejects missing, aborted o
  assert.equal(calls[0],'/archive-result/'+sha(sha(wallet.toLowerCase())+':project:project:job'))
  for(let i=0;i<4;i++)assert.equal(await get(),undefined)
 })
+
+test('large videos stream from the gallery while buffered reads and path traversal stay blocked',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tc-stream-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ fs.mkdirSync(dir+'/gallery')
+ const src=sha('render/large/clip'),name='Takechain-archive-'+sha('clip')+'.mp4'
+ const location=dir+'/gallery/'+name
+ fs.writeFileSync(location,'ftyp')
+ fs.truncateSync(location,150*1024**2)
+ const {size,mtimeMs}=fs.statSync(location)
+ fs.writeFileSync(dir+'/archive.json',JSON.stringify({ids:{[src]:name},files:{[name]:{size,mtimeMs,media:'video',hash:sha('clip')}},groups:{}}))
+ const service=createArchive({dir})
+ assert.equal(service.result(src),undefined)
+ assert.equal(service.result(src,true),name)
+ let playbackPath='/gallery/'+name
+ t.mock.method(globalThis,'fetch',async (url,opts)=>{
+  assert.equal(url,'/archive-playback/'+src)
+  assert.deepEqual(opts.headers,{'x-takechain':'1'})
+  return Response.json({path:playbackPath})
+ })
+ const play=()=>getArchivedResult('large','clip',undefined,undefined,false,'video')
+ assert.equal(await play(),playbackPath)
+ for(playbackPath of ['/gallery/../bad.mp4','https://example.invalid/movie','/gallery/Takechain-x.png']){
+  assert.equal(await play(),undefined)
+ }
+ fs.truncateSync(location,1)
+ assert.equal(service.result(src,true),undefined)
+})

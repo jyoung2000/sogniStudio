@@ -24,6 +24,7 @@ function api(url,method,key){
  if(path==='/v1/account/me'||path==='/v2/account/me')return reply(200,{walletAddress:address,username:'Demo'})
  if(path==='/v1/creative-agent/workflows')return reply(200,{workflows:[],next:null})
  if(path==='/v1/image/downloadUrl'&&q.get('imageId')==='render-1'&&q.get('type')==='complete')return reply(404,{})
+ if(path==='/v2/projects/web-0'||path==='/v1/media/downloadUrl'&&q.get('id')==='render-0'&&q.get('type')==='complete')return reply(404,{})
  if(path==='/v2/projects/web-1')return reply(404,{message:'expired'})
  if(path==='/v1/jobs/list'){
   const age=Date.now()-Number(q.get('since'))

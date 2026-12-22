@@ -275,3 +275,37 @@ test('manual pass dedupes a simultaneous export, renews stale links and remember
   assert.equal(hits.length,3)
   assert.deepEqual(fs.readdirSync(dir+'/gallery'),['Takechain-local.mp4'])
 })
+
+test('video type on parent, nested signed URLs and missing metadata are rechecked without duplicate saves',async t=>{
+  const dir=setup(t),hits=[],signed=[]
+  let hasType=false
+  const read=async p=>{
+    if(p.startsWith('/v1/jobs/list?'))return {jobs:[
+      {img_id:'a',parent_request:{id:'outside',media_type:'video'}},
+      {imgID:'b',parentRequest:{id:'nested'},result:{video_url:url('nested-video')}},
+      {imgID:'c',parentRequest:{id:'later',...(hasType?{mediaType:'video'}:{})}}
+    ]}
+    if(p.startsWith('/v2/projects/'))return {project:{id:p.split('/').pop()}}
+    if(p.startsWith('/v1/media/downloadUrl?')){
+      const query=new URLSearchParams(p.split('?')[1])
+      signed.push(query.get('id'))
+      return {downloadUrl:url(query.get('id'))}
+    }
+    return empty(p)
+  }
+  const request=async u=>{
+    hits.push(u.pathname)
+    return response(Buffer.concat([mp4,Buffer.from(u.pathname)]),'video/mp4')
+  }
+  const service=createArchive({dir,read,request})
+  for(const count of [2,3,3]){
+    service.action('sync','demo')
+    await finish(service)
+    assert.equal(service.status().saved,count)
+    assert.equal(service.status().failed,0)
+    hasType=true
+  }
+  assert.deepEqual(signed,['a','c'])
+  assert.deepEqual(hits,['/a','/nested-video','/c'])
+  assert.equal(fs.readdirSync(dir+'/gallery').length,3)
+})

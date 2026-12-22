@@ -141,9 +141,9 @@ async function download(url, target, expected, cancel, request, limit=Infinity) 
 }
 
 async function readAPI(endpoint, key, signal) {
-  const headers = endpoint.startsWith('/v1/creative-agent/') ? {Authorization:'Bearer '+key} : {'api-key':key}
+  const headers = endpoint.startsWith('/v1/creative-agent/') || endpoint==='/v2/account/me' ? {Authorization:'Bearer '+key} : {'api-key':key}
   const response = await fetch('https://api.sogni.ai'+endpoint, {
-    headers:{...headers,'User-Agent':'Takechain/0.28'}, redirect:'error',
+    headers:{...headers,'User-Agent':'Takechain/0.29'}, redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])
   })
   if (!response.ok) {
@@ -181,7 +181,7 @@ async function recent(get, processGroup, catalog, address) {
   for (const [projectId, rows] of groups) {
     const resultId = renderId
     const blocked = new Set(rows.filter(x=>withheld(x)||withheld(x.parentRequest)).map(resultId))
-    const group = sha('recipes/v1/'+address.toLowerCase()+'/project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
+    const group = sha('recipes/video-v2/'+address.toLowerCase()+'/project/'+projectId+'/'+rows.map(resultId).sort().join('/'))
     await processGroup(group, async () => {
       if (rows.every(x=>blocked.has(resultId(x)))) return []
       let project, listedOnly=false
@@ -210,7 +210,9 @@ async function recent(get, processGroup, catalog, address) {
         const same=records.get(id)
         const direct=same.map(outputLink).find(Boolean)
         const media = same.map(kind).find(Boolean) || kind(model) || catalog.get(modelId) ||
-          kind(rows[0].parentRequest.model) || catalog.get(rows[0].parentRequest.model?.id)||same.map(jobKind).find(Boolean)
+          kind(rows[0].parentRequest.model) || catalog.get(rows[0].parentRequest.model?.id) ||
+          jobKind(project) || jobKind(rows[0].parentRequest) || same.map(jobKind).find(Boolean) ||
+          (modelId?.startsWith?.('minimax-h3-')?'video':undefined)
         const key = sha('render/'+projectId+'/'+id)
         const time = timestamp(job.endTime || project.endTime || rows[0].endTime)
         async function mint() {
@@ -244,18 +246,18 @@ async function workflows(get, processGroup, address) {
       if (!validId(workflowId) || seen.has(workflowId)) continue
       seen.add(workflowId)
       if (!['completed','partial_failure','succeeded'].includes(summary.status) || withheld(summary)) continue
-      const group = sha('recipes/v1/'+address.toLowerCase()+'/workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
+      const group = sha('recipes/video-v2/'+address.toLowerCase()+'/workflow/'+workflowId+'/'+(summary.updateTime || summary.updatedAt || summary.status))
       await processGroup(group, async () => {
         const {workflow} = await get('/v1/creative-agent/workflows/'+workflowId)
         if (!workflow || workflow.workflowId !== workflowId || withheld(workflow)) return []
         const time = timestamp(workflow.updateTime || workflow.updatedAt || workflow.createTime || workflow.createdAt ||
           summary.updateTime || summary.createTime || summary.createdAt)
-        const artifacts = workflow.artifacts || summary.artifacts || []
+        const artifacts = workflow.artifacts?.length ? workflow.artifacts : summary.artifacts || []
         return [...artifacts.map((item,i) => ({
           key:sha('artifact/'+workflowId+'/'+(item.id || '#'+i)), workflowId, time,
-          media:kind(item), blocked:withheld(item) || withheld(summary.artifacts?.find((x,j)=>item.id?x.id===item.id:j===i)),
-          url:async () => item.url
-        })), {workflowId,renderId:'workflow',flow:workflow,summary,time}]
+          media:kind(item)||jobKind(item), blocked:withheld(item) || withheld(summary.artifacts?.find((x,j)=>item.id?x.id===item.id:j===i)),
+          url:async () => outputLink(item)
+        })), {workflowId,renderId:'workflow',flow:workflow,summary,time,awaitingArtifacts:!artifacts.length}]
       })
     }
     if (data.next == null) break
@@ -421,7 +423,11 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
       failed++
     }
     const account=await get('/v1/account/me')
-    const address=account.walletAddress||account.account?.walletAddress
+    let address=account.walletAddress||account.account?.walletAddress
+    if(!address){
+      const profile=await get('/v2/account/me')
+      address=profile.walletAddress||profile.account?.walletAddress
+    }
     if(!validId(address))throw Error('Missing account')
     const collect=await refs.pass(get,signal,fail,address)
     async function processGroup(id, contents) {
@@ -441,7 +447,7 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
             try{await collect(item,keys,name&&disk(name))}catch(e){fail(e)}
           }
         }
-        if (failed===before && items.length && !items.some(i=>i.listedOnly)) index.groups[id]=keys
+        if (failed===before && items.length && !items.some(i=>i.listedOnly||i.awaitingArtifacts||i.noOutput&&!i.blocked)) index.groups[id]=keys
       } catch (e) { fail(e) }
     }
     message='Checking recent renders…'
@@ -513,12 +519,12 @@ function createArchive({dir, read=readAPI, request=storageRequest, interval=15*6
   }
   // Each render has its own index entry, even when deduplication linked it
   // to a different render's bytes. Never guess from the project ID alone.
-  function result(source) {
+  function result(source,streamVideo=false) {
     if (unusable || !/^[0-9a-f]{64}$/.test(source)) return
     const name=index.ids[source]
     if (typeof name!=='string' || !allowedFile.test(name)) return
     const record=index.files[name]
-    if (!record || record.size<=0 || record.size>96*1024**2) return
+    if (!record || record.size<=0 || (streamVideo ? !/\.(mp4|webm|mov)$/i.test(name) : record.size>96*1024**2)) return
     try {
       if (!fs.lstatSync(folder).isDirectory()) return
       const stat=fs.lstatSync(disk(name))

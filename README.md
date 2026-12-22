@@ -1,4 +1,4 @@
-# Takechain Studio 0.28
+# Takechain Studio 0.29
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -274,7 +274,7 @@ For older generations, Takechain compares text and media type. A saved single sh
 
 ### Prompt learning
 
-Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's results. For external projects, choose **View** to rate individual outputs. Tap the same thumb to clear it. Use **Add note** to describe what worked or failed, such as “keep the camera still during the turn.” A vote on an unavailable external prompt can be retained locally even if the model cannot use it.
+Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's results. Rate videos directly below each player. For external image projects, choose **View** to rate individual outputs. Tap the same thumb to clear it. Use **Add note** to describe what worked or failed, such as “keep the camera still during the turn.” A vote on an unavailable external prompt can be retained locally even if the model cannot use it.
 
 In **Settings → Prompt learning**, review examples by model, forget individual examples, pause recording or clear learning history. Feedback is personal to this installation or browser profile and separated by API key. With no key, the app uses a separate offline profile. Feedback does not sync with the shared prompt library. Excerpts and notes are stored locally in IndexedDB, separate from encrypted credentials. Clearing learning history leaves saved prompts, queue items and media intact.
 
@@ -295,10 +295,11 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## History and gallery
 
-- **History** loads automatically when you open the tab with a key. Filter by source, images or videos, or search for a model or project ID. **Refresh history** checks again. Image previews use available local backups or a fresh link from Sogni. **View** opens the individual results.
-- Sogni's [recent project lookup](https://sdk-docs.sogni.ai/interfaces/ListRecentProjectsOptions.html) covers up to 100 completed renders from the last seven days, grouped by project. The lookup includes Sogni Web and other apps. Takechain leaves a minute for network delay. If the server rejects the date range, History and automatic backup each retry once with six days. A rate limit does not trigger an immediate retry. Takechain follows the available [workflow history pages](https://docs.sogni.ai/api-reference/workflows/) separately. There is no guaranteed lifetime list. Try **Find by Sogni project ID** for a known project outside the recent window. Sogni [retains generated media for about two days](https://docs.sogni.ai/api-reference/media/). A history record can outlast the file.
+- **History** loads automatically when you open the tab with a key. Filter by source, images or videos, or search for a model or project ID. **Refresh history** checks again. Videos load inline near the viewport. Tap play when ready. The player streams saved videos directly from the gallery and supports seeking. **View** still opens image and audio results.
+- Select **History → Save automatically** once to start saving available account videos and images. This also enables background backup of project settings and references. With backup already enabled, opening History checks for new media if the last check was over a minute ago. **Back up now** requests a check immediately. **Backup settings** shows progress and errors. Android may defer work. Local Takechain video exports continue to save independently.
+- Sogni's [recent project lookup](https://sdk-docs.sogni.ai/interfaces/ListRecentProjectsOptions.html) covers up to 100 completed renders from the last seven days, grouped by project. The lookup includes Sogni Web and other apps. Takechain leaves a minute for network delay. If the server rejects the date range, History and automatic backup each retry once with six days. A rate limit does not trigger an immediate retry. Takechain follows the available [workflow history pages](https://docs.sogni.ai/api-reference/workflows/) separately. There is no guaranteed lifetime list. Try **Find or recover a project → Find by Sogni project ID** for a known project outside the recent window. Sogni [retains generated media for about two days](https://docs.sogni.ai/api-reference/media/). A history record can outlast the file.
 - Each installation keeps a separate local project index for each verified account. It stores project IDs, delivered render IDs, model details, media type, source, render count and completion time. It omits prompts, signed links and files. Records seen on an earlier sync can remain visible when they drop out of the recent list. This index is local metadata and is not encrypted by the saved-key feature. Local Takechain jobs and personas remain accessible across account changes.
-- **Updating from 0.12**. Open **History**, clear the search and select **All sources** and **All**. Choose **Refresh history**. Previously indexed projects remain visible after account verification even if the recent list fails to refresh. **View** can use an exact local backup if the original result link expires. It can also request a fresh link from Sogni while the result is available. Older records without render IDs may need a successful refresh first.
+- **Updating from 0.12**. Open **History**, clear the search and select **All sources** and **All**. Choose **Refresh history**. Previously indexed projects remain visible after account verification even if the recent list fails to refresh. The player can use an exact local backup if the original result link expires. It can also request a fresh link from Sogni while the result is available. Older records without render IDs may need a successful refresh first.
 
 ### Recreate a generation
 
@@ -309,12 +310,12 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 - Takechain searches for missing files automatically. New local jobs record content fingerprints for files up to 32 MiB. This can recover a renamed file from another saved job or persona. Larger files use a saved file ID. For a sequence, Takechain can check every linked shot. It preserves the original input slots and skips short clips when looking for a full timeline. Filenames alone never identify a match.
 - For Sogni inputs, Takechain checks the private backup, original upload slot, available signed links and any explicitly linked source project and render. A matching local backup can supply that earlier render. The draft reports how many files were reattached. Review any gaps and reattach unavailable files at their listed tags. When fetching directly during Reuse, Takechain limits external input recovery to 32 MiB per image or audio clip, 128 MiB per video and 192 MiB combined. It checks local backup results up to 96 MiB. Encrypted, withheld, expired or omitted data may be unavailable.
 - **Temporary cache**. When no private backup is available, Reuse can keep a separate local copy for later. Its cache is keyed by account, project, render, media type and slot. It stores up to 256 files or 256 MiB combined, removing older copies first. **Settings → Session and storage → Clear temporary references** removes cached files for all accounts on that installation. Forgetting the API key leaves the cache in place. The background archive, local queue inputs and gallery exports are separate.
-- If you have the original result, try **History → Recover settings from a saved file**. Takechain reads supported metadata in PNG, JPEG, WebP, MP4 and MOV files locally. Re-encoding can strip these fields. A result may include only part of a recipe and generally does not contain the source photos.
+- If you have the original result, try **History → Find or recover a project → Recover settings from a saved file**. Takechain reads supported metadata in PNG, JPEG, WebP, MP4 and MOV files locally. Re-encoding can strip these fields. A result may include only part of a recipe and generally does not contain the source photos.
 - **Storage**. Local jobs keep inputs until you forget the job. This includes full timeline videos and may use substantial space. Docker 0.11 and earlier discarded completed inputs. If the originals cannot be retrieved, check the current library copy or reattach the missing media. **Queue → Forget local copy** removes the job and its references. Files already exported to Android Gallery or Docker’s `/data/gallery` remain there. Gallery also supports joining local video clips.
 
 ## Android
 
-The 0.28 APK updates Takechain 2 version 0.27 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.29 APK updates Takechain 2 versions 0.27 and 0.28 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -337,8 +338,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.28-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.28
+    docker load -i Takechain-0.29-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.29
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

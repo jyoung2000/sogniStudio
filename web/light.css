@@ -376,3 +376,23 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 
 #backupPanel .referenceBackup {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 2px;margin:0 0 10px;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
 #backupReferences,#backupRecipes {color:var(--action);font-variant-numeric:tabular-nums}
+
+/* Inline history players and backup status */
+#historySave{display:flex;align-items:center;gap:12px;padding:10px 12px;margin:12px 0;border:1px solid #d1dae6;border-radius:14px;background:#fff}
+#historySave>div{flex:1;min-width:0}
+#historySave small{line-height:1.4;margin:0}
+#historySave>button{width:auto;max-width:44%;font-size:13px;margin:0}
+.historyVideo{min-height:140px;border-radius:12px;margin:12px 0;background:#edf1f7;display:grid;align-items:center}
+.historyVideo>div{min-width:0;overflow-wrap:anywhere}
+.historyVideo>div:not(:has(video)){padding:14px;color:#4b576c}
+.record .historyVideo video{display:block;background:#10131b;min-height:140px;max-height:min(56vh,440px)}
+
+#history #historyBackup{min-height:26px;padding:4px 0 0}
+#history #sync{width:auto;padding:8px 14px;font-size:14px;margin:0}
+#history #historyFilters{display:grid;grid-template-columns:minmax(0,1fr) minmax(119px,37%);gap:8px}
+#historyFilters select,#historyFilters input{margin:0;min-width:0;width:100%;font-size:14px;padding-inline:10px}
+#history #historyTools{margin-top:6px}
+#historyTools>summary{font-size:13px;padding-block:9px}
+#history .historyKinds{margin-top:6px}
+#history .historyVideo{margin-top:0}
+#history .historyVideo video{background:#10131b}

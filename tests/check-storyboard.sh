@@ -10,6 +10,7 @@ node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$TEST_D
 node "$TEST_DIR/test.cjs" & pid=$!
 trap 'kill "$pid" || true; rm -rf "$TEST_DIR"' EXIT
 python -u tests/storyboard.py
+python -u tests/history-video.py
 kill "$pid"
 wait "$pid" || true
 export DATA_DIR="$TEST_DIR/live-data"

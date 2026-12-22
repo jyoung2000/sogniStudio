@@ -35,6 +35,21 @@ public class Main extends Activity {
   "img-src 'self' https: blob: data:; media-src 'self' https: blob: data:; "+
   "connect-src 'self' https: blob: data: wss://socket.sogni.ai";
  static volatile boolean trustedDocument;
+ // Only an authenticated local lookup can issue a URL for the current process.
+ static final String videoPrefix="archive-stream/"+java.util.UUID.randomUUID().toString().replace("-","")+"/";
+ static WebResourceResponse streamVideo(Context app,String token,WebResourceRequest request,java.util.Map<String,String> headers)throws IOException{
+  ArchiveStore.Result file=ArchiveStore.result(app,token,true);
+  try{
+   String range=null;
+   for(java.util.Map.Entry<String,String> e:request.getRequestHeaders().entrySet())
+    if("Range".equalsIgnoreCase(e.getKey()))range=e.getValue();
+   VideoRange bytes=new VideoRange(file.size,range);
+   headers.put("Accept-Ranges","bytes");
+   headers.put("Content-Length",Long.toString(bytes.length()));
+   if(bytes.partial)headers.put("Content-Range","bytes "+bytes.start+"-"+bytes.end+"/"+file.size);
+   return new WebResourceResponse(file.mime,null,bytes.partial?206:200,bytes.partial?"Partial Content":"OK",headers,bytes.open(file.stream));
+  }catch(IOException|RuntimeException e){file.stream.close();throw e;}
+ }
  static WebResourceResponse denied(){
   return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",
    java.util.Collections.singletonMap("Content-Security-Policy","default-src 'none'"),
@@ -263,13 +278,21 @@ public class Main extends Activity {
      headers.put("X-Content-Type-Options","nosniff");
      headers.put("Referrer-Policy","no-referrer");
      headers.put("Cache-Control","no-store");
-     if(result||inputs){
+     if(trustedDocument&&path.startsWith(videoPrefix)&&path.substring(videoPrefix.length()).matches("[0-9a-f]{64}"))
+      return streamVideo(app,path.substring(videoPrefix.length()),r,headers);
+     boolean playback=trustedDocument&&path.matches("archive-playback/[0-9a-f]{64}");
+     if(result||inputs||playback){
       boolean local=false;
       for(java.util.Map.Entry<String,String> e:r.getRequestHeaders().entrySet())
        if("X-Takechain".equalsIgnoreCase(e.getKey())&&"1".equals(e.getValue()))local=true;
       if(!local)return denied();
       String token=path.substring(path.indexOf('/')+1);
 
+      if(playback){
+       ArchiveStore.result(app,token,true).stream.close();
+       byte[] body=new org.json.JSONObject().put("path","/"+videoPrefix+token).toString().getBytes(StandardCharsets.UTF_8);
+       return new WebResourceResponse("application/json","UTF-8",200,"OK",headers,new ByteArrayInputStream(body));
+      }
       ArchiveStore.Result saved=recipes?RecipeStore.page(app,token.substring(0,64),Integer.parseInt(token.substring(65))):result?ArchiveStore.result(app,token):
        path.startsWith("archive-inputs/")?ArchiveInputs.manifest(app,token):
        path.startsWith("archive-projects/")?ArchiveInputs.projects(app,token):ArchiveInputs.read(app,token);
@@ -481,7 +504,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.28 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.29 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -521,7 +544,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.28 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.29 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

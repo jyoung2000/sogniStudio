@@ -1515,7 +1515,7 @@ const icons={
  clock:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2'
 }
 let restoring,missingInputs=[],literalTags=[]
-let timer,remote=[],historyKey='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
+let timer,remote=[],historyKey='',historyWallet='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
 const historyUrls=new Map(),activePreviews=new Map()
 function closePreview(uid){
  const preview=activePreviews.get(uid)
@@ -1887,7 +1887,7 @@ async function loadResult(j,panel,signal){
  const c=await accountClient()
  if(signal.aborted)return
  await showMedia(c,j,panel,signal,
-  id=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress,j.mode==='workflow'),
+  (id,kind)=>getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress||historyWallet,j.mode==='workflow',kind),
   (container,file,index)=>{
    rate(container,j,file)
    if(file.id&&j.record?.jobs?.length>1)container.append(button('Reuse result '+(index+1),e=>reuse({...j,onlyRender:file.id},e.currentTarget),'link'))
@@ -1993,7 +1993,7 @@ function installUI(){
   historySync?.abort()
   historySync=null
   remote=[]
-  historyKey=''
+  historyKey=historyWallet=''
   historyClient?.then(c=>c.dispose?.()).catch(()=>{})
   historyClient=null
   $('sync').disabled=false
@@ -2023,7 +2023,13 @@ function installUI(){
    await batch(true,j)
   }})
  cloudInputs=setupCloudInputs({key,lock,flash,protection,account,keepFile})
- backup=setupBackup({account,tab,flash})
+ backup=setupBackup({account,tab,flash,onSaved:()=>{
+  if(!$('history').hidden&&account.value()){
+   for(const [uid,p] of activePreviews)if(p.signature&&!p.panel.querySelector('video'))closePreview(uid)
+   historyView()
+   void syncHistory()
+  }
+ }})
  learning=setupLearning({scope:()=>profile,flash})
  links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
  reverse=setupReverse({run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,locked:()=>busy,flash})
@@ -2060,7 +2066,16 @@ function installUI(){
   }catch{flash('Correct the workflow JSON first.')}
  }
  $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
- $('sync').onclick=()=>account.value()?syncHistory():openKey()
+ $('sync').onclick=()=>{
+  if(!account.value())return openKey()
+  for(const [uid,p] of activePreviews)if(p.signature&&![...p.panel.querySelectorAll('video')].some(v=>!v.paused))closePreview(uid)
+  historyView()
+  void syncHistory()
+  void backup.checkHistory(true)
+ }
+ $('historyList').addEventListener('play',e=>{
+  for(const v of $('historyList').querySelectorAll('video'))if(v!==e.target&&!v.paused)v.pause()
+ },true)
  $('look').onclick=()=>findById()
  $('mode').onchange();tab('create')
 }
@@ -2084,8 +2099,8 @@ function accountClient(){
 }
 function projectRecord(x){
  if(Array.isArray(x.renderIds)&&!x.jobs)x={...x,jobs:x.renderIds.map(id=>({id,status:'jobCompleted'}))}
- const media=mediaKind(catalog.find(m=>m.id===x.modelId)?.mediaType,x.model?.mediaType,x.model?.type,x.mediaType,x.type)
-    ||(Array.isArray(x.jobs)?x.jobs.map(jobKind).find(Boolean):undefined)
+ const media=mediaKind(catalog.find(m=>m.id===x.modelId)?.mediaType,x.model?.mediaType,x.model?.media_type,x.model?.type,x.mediaType,x.type)||jobKind(x)
+    ||(Array.isArray(x.jobs)?x.jobs.map(jobKind).find(Boolean):undefined)||(x.modelId?.startsWith?.('minimax-h3-')?'video':undefined)
  const count=x.renderCount||x.jobs?.length||1
  const desc=count+(count===1?' render':' renders')+' · '+(x.appSource||'Sogni')+(x.renderCount?' · Saved record':'')
  return {record:x,uid:'remote-'+x.id,origin:'remote',id:x.id,model:x.modelId,modelName:x.modelName,finished:x.finishedAt,media,state:x.status||'Completed',shots:[desc],mode:'single',refs:[]}
@@ -2094,11 +2109,12 @@ function workflowRecord(x){
  const params=workflowPlan(x),plan=params?.input
  const seconds=Number(x.createTime)
  const finished=seconds>0?(seconds<1e11?seconds*1000:seconds):Date.parse(x.createdAt)||0
- const artifacts=Array.isArray(x.artifacts)?x.artifacts.filter(Boolean):[]
+ const artifacts=Array.isArray(x.artifacts)?x.artifacts.map((f,index)=>f&&({...f,index:f.index??index})).filter(Boolean):[]
  const kinds=artifacts.map(jobKind)
  const lastTool=plan?.steps?.at(-1)?.toolName||''
- const media=kinds.find(m=>['image','video'].includes(m))||(/video/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
- return {uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[workflowText(params)||x.workflowId],finished,refs:[],params,mode:'workflow',media,artifacts}
+ const media=kinds.find(m=>['image','video'].includes(m))||mediaKind(x.mediaType,x.media_type)||
+  (/video|animate_photo/i.test(lastTool)?'video':/image/i.test(lastTool)?'image':undefined)
+ return {withheld:!!restricted(x),uid:'workflow-'+x.workflowId,id:x.workflowId,origin:'workflow',model:x.title||plan?.title||'Cloud workflow',state:x.status,shots:[workflowText(params)||x.workflowId],finished,refs:[],params,mode:'workflow',media,artifacts}
 }
 function mergeAccount(rows){
  const map=new Map(remote.map(j=>[j.uid,j]))
@@ -2117,8 +2133,16 @@ async function loadProjects(epoch,signal){
  const client=await accountClient()
  if(epoch!==historyGeneration)return
  const profile=client.account.currentAccount?.walletAddress?client.account.currentAccount:await client.account.me()
- const address=profile?.walletAddress||profile?.account?.walletAddress
+ let address=profile?.walletAddress||profile?.account?.walletAddress
+ if(!address&&epoch===historyGeneration){
+  const res=await fetch('https://api.sogni.ai/v2/account/me',{headers:{'api-key':account.value()},signal,cache:'no-store',redirect:'error'})
+  if(res.ok){
+   const {data}=await res.json()
+   address=data?.walletAddress||data?.account?.walletAddress
+  }
+ }
  if(!address||epoch!==historyGeneration)return 'Could not verify the account for project history.'
+ historyWallet=address
  const warnings=[]
  let index
  if(backup?.hasRecipes()){
@@ -2449,7 +2473,73 @@ function historyThumbnail(head,j,id,link){
  img.startPreview=schedule
  thumbObserver.observe(img)
 }
+// Only resolve signed URLs near the viewport. Keep at most two visible
+// project lookups in flight and drop work queued for a previous list.
+let videoObserver,loadingVideos=0
+const videoQueue=new Set()
+function pumpVideos(){
+ while(loadingVideos<2&&videoQueue.size){
+  const body=videoQueue.values().next().value
+  videoQueue.delete(body)
+  if(!body.isConnected||!body.openVideo)continue
+  loadingVideos++
+  body.openVideo().finally(()=>{loadingVideos--;pumpVideos()})
+ }
+}
+function inlineVideo(body,j){
+ const uid=j.uid,signal=thumbController.signal
+ const prior=activePreviews.get(uid)
+ // An updated batch, retry or new restriction must replace a stale preview.
+ const signature=JSON.stringify([j.state,j.backed,j.withheld,renderIndex(j.record),restricted(j.record),
+  j.artifacts?.map(f=>[f?.id,restricted(f),restricted(f?.result)])])
+ if(prior?.signature!==signature)closePreview(uid)
+ if(activePreviews.has(uid))body.append(activePreviews.get(uid).panel)
+ body.className='historyVideo'
+ body.openVideo=async()=>{
+  if(signal.aborted||activePreviews.has(uid))return
+  const controller=new AbortController(),panel=node('div','Loading video…')
+  activePreviews.set(uid,{panel,controller,signature})
+  body.append(panel)
+  if(!j.origin){
+   const url=displayed.get(uid)?.url
+   if(!url){panel.textContent='This video is missing from Gallery.';return}
+   const video=node('video')
+   video.playsInline=video.controls=true
+   video.preload='metadata'
+   video.onerror=()=>{panel.textContent='Could not read this video from Gallery.'}
+   video.src=url
+   panel.replaceChildren(video)
+   controller.signal.addEventListener('abort',()=>{video.onerror=null;video.removeAttribute('src');video.load()},{once:true})
+   return
+  }
+  try{await loadResult(j,panel,controller.signal)}
+  catch{if(!controller.signal.aborted)panel.textContent='Could not load this video. Try Refresh history.'}
+ }
+ body.queueVideo=()=>{
+  if(activePreviews.has(uid))return
+  clearTimeout(body.delay)
+  body.delay=setTimeout(()=>{
+   if(!signal.aborted&&body.isConnected){videoQueue.add(body);pumpVideos()}
+  },150)
+ }
+ body.releaseVideo=()=>{
+  clearTimeout(body.delay)
+  videoQueue.delete(body)
+  if(!signal.aborted&&![...body.querySelectorAll('video')].some(v=>!v.paused||document.fullscreenElement===v))closePreview(uid)
+ }
+ if(!window.IntersectionObserver)return body.queueVideo()
+ videoObserver??=new IntersectionObserver(entries=>{
+  for(const row of entries)row.isIntersecting?row.target.queueVideo():row.target.releaseVideo()
+ },{rootMargin:'360px'})
+ videoObserver.observe(body)
+}
+function isVideo(j){
+ return j.origin?j.media==='video'||j.artifacts?.some(a=>jobKind(a)==='video'):
+  !!j.output&&['mp4','webm','mov','m4v'].includes(j.ext)
+}
 function releaseHistoryUrls(){
+ videoObserver?.disconnect();videoObserver=null
+ videoQueue.clear()
  thumbController.abort();thumbController=new AbortController()
  thumbObserver?.disconnect();thumbObserver=null
  for(const url of historyUrls.values())URL.revokeObjectURL(url)
@@ -2461,7 +2551,7 @@ function historyView(){
  releaseHistoryUrls()
  localSnapshot=completedSnapshot()
  const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
- if(mediaFilter!=='all'&&(j.mode==='sequence'?'video':j.media)!==mediaFilter&&
+ if(mediaFilter!=='all'&&(j.mode==='sequence'||!j.origin&&isVideo(j)?'video':j.media)!==mediaFilter&&
     !j.artifacts?.some(a=>jobKind(a)===mediaFilter))return false
  if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
  return [labelOf(j),j.id,j.model,j.identity,j.personaText,j.record?.appSource,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
@@ -2481,8 +2571,8 @@ function historyView(){
   const id=first?renderId(first):artifact?.id|| (artifact?'#'+(artifact.index??0):null)
   if(direct||id&&(j.backed||first?.parentRequest))historyThumbnail(head,j,id,direct)
  }
- if(local&&j.output&&['mp4','webm','jpg','webp','png'].includes(j.ext)){
- const el=node(['mp4','webm'].includes(j.ext)?'video':'img','','thumb')
+ if(local&&j.output&&['jpg','webp','png'].includes(j.ext)){
+ const el=node('img','','thumb')
  el.muted=true;el.playsInline=true;el.preload='metadata';el.loading='lazy'
  const src=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
  if(mobile)historyUrls.set(j.uid,src)
@@ -2493,24 +2583,39 @@ function historyView(){
  head.append(meta);card.append(head,body,foot)
  // A second history page may arrive while a preview is loading. Retain its
  // panel and abort controller across merges, scoped to the current account.
- if(activePreviews.has(j.uid))body.append(activePreviews.get(j.uid).panel)
- const view=button(activePreviews.has(j.uid)?'Close':'View',async()=>{
+ if(isVideo(j)){
+  card.prepend(body)
+  inlineVideo(body,j)
   if(local){
-   const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
-   if(output){tab('gallery');output.scrollIntoView({block:'center'})}
-   return
+   const url=displayed.get(j.uid)?.url
+   if(mobile&&['mp4','webm'].includes(j.ext))foot.append(button('Save another copy',()=>save(j.output,'Takechain-'+j.uid+'.'+j.ext,true)))
+   else if(!mobile&&url){
+    const download=node('a','Download video')
+    download.href=url;download.download=j.output;foot.append(download)
+   }
   }
-  if(activePreviews.has(j.uid)){closePreview(j.uid);view.textContent='View';return}
-  const controller=new AbortController(),signal=controller.signal
-  const panel=node('div','Loading result…')
-  activePreviews.set(j.uid,{panel,controller})
-  body.append(panel)
-  view.textContent='Close'
-  try{
-   await loadResult(j,panel,signal)
-  }catch{if(!signal.aborted)panel.textContent='Could not load this result. Try Refresh history.'}
- })
- foot.append(view,button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
+ }else{
+  if(activePreviews.get(j.uid)?.signature)closePreview(j.uid)
+  if(activePreviews.has(j.uid))body.append(activePreviews.get(j.uid).panel)
+  const view=button(activePreviews.has(j.uid)?'Close':'View',async()=>{
+   if(local){
+    const output=[...$('output').children].find(e=>e.dataset.uid===j.uid)
+    if(output){tab('gallery');output.scrollIntoView({block:'center'})}
+    return
+   }
+   if(activePreviews.has(j.uid)){closePreview(j.uid);view.textContent='View';return}
+   const controller=new AbortController(),signal=controller.signal
+   const panel=node('div','Loading result…')
+   activePreviews.set(j.uid,{panel,controller})
+   body.append(panel)
+   view.textContent='Close'
+   try{
+    await loadResult(j,panel,signal)
+   }catch{if(!signal.aborted)panel.textContent='Could not load this result. Try Refresh history.'}
+  })
+  foot.append(view)
+ }
+ foot.append(button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
  const saveActions=node('div','','savedHistory')
  saveActions.append(button('Save prompt',()=>saveHistoryPrompt(j),'link'))
  if(j.visualStyle?.direction)saveActions.append(button('Save style',()=>saved.saveStyle(j.visualStyle),'link'))

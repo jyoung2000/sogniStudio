@@ -104,7 +104,7 @@ def exercise(page, bundle, mobile, archived_only=False, recipes=False):
                 if recipes and p.startswith('/archive-result/') and p in files:
                     body, mime = files[p]
                     return route.fulfill(body=body, content_type=mime,headers={'Content-Length':str(len(body))})
-                if p.startswith('/archive-result/'):
+                if p.startswith(('/archive-result/', '/archive-playback/')):
                     return route.fulfill(status=404)
                 reads.append(p)
                 if p in manifests:
@@ -199,7 +199,7 @@ def exercise(page, bundle, mobile, archived_only=False, recipes=False):
         expect(loc('.record')).to_contain_text('First bicycle')
         page.wait_for_function("document.querySelector('.record .thumb')?.naturalWidth>0")
         loc('.record').get_by_role('button',name='View',exact=True).click()
-        expect(loc('.record img:not(.thumb)')).to_have_count(2)
+        expect(loc('.record img:not(.thumb)[src]')).to_have_count(2)
         assert pixels('.record img:not(.thumb)') == [[255,0,0],[0,0,255]]
         loc('.record').get_by_role('button',name='Reuse result 2',exact=True).click()
         expect(loc('#s0')).to_have_value('Second bicycle')

@@ -85,6 +85,9 @@ final class ArchiveStore extends SQLiteOpenHelper {
         Result(String mime,long size,InputStream stream){this.mime=mime;this.size=size;this.stream=stream;}
     }
     static Result result(Context c,String source)throws IOException{
+        return result(c,source,false);
+    }
+    static Result result(Context c,String source,boolean video)throws IOException{
         String target=lookup(db(c),"SELECT uri FROM outputs JOIN sources USING(hash) WHERE source=?",source);
         if(target==null)throw new FileNotFoundException();
         Uri uri=Uri.parse(target);
@@ -94,7 +97,7 @@ final class ArchiveStore extends SQLiteOpenHelper {
             if(row==null||!row.moveToFirst()||!c.getPackageName().equals(row.getString(2)))throw new FileNotFoundException();
             long size=row.getLong(0);
             String mime=row.getString(1);
-            if(size<=0||size>96L*1024*1024||mime==null||!mime.matches("image/(jpeg|png|webp|gif|avif)|video/(mp4|webm|quicktime)"))
+            if(size<=0||mime==null||(video?!mime.startsWith("video/"):size>96L*1024*1024)||!mime.matches("image/(jpeg|png|webp|gif|avif)|video/(mp4|webm|quicktime)"))
                 throw new IOException();
             InputStream in=resolver.openInputStream(uri);
             if(in==null)throw new FileNotFoundException();

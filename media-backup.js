@@ -10,7 +10,7 @@ const element=(tag,text,cls='')=>{
 const time=ms=>new Date(ms).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 const total=value=>Number.isSafeInteger(value)&&value>=0?value:0
 
-export function setupBackup({account,tab,flash}){
+export function setupBackup({account,tab,flash,onSaved}){
  const native=window.Takechain,available=!native||typeof native.archive==='function'
  const panel=$('backupPanel'),toggle=$('backupToggle'),now=$('backupNow')
  const filters=document.querySelector('.backupFilters'),files=$('backupFiles')
@@ -51,7 +51,18 @@ export function setupBackup({account,tab,flash}){
   toggle.disabled=!available||actionPending||(!active&&(!stored||running))
   now.disabled=!available||actionPending||running||!stored
   now.textContent=running?'Saving…':state.needsResume?'Reconnect':'Back up now'
-  $('historyBackup').textContent=running?'Saving media…':active?'Backup on':'Set up backup'
+  $('historyBackup').textContent='Backup settings'
+  const action=$('historySaveNow')
+  action.disabled=!available||actionPending||running
+  action.textContent=running?'Saving…':!stored?'Save key':state.needsResume?'Reconnect':active?'Back up now':'Save automatically'
+  const target=native?'your phone gallery':'the Docker gallery'
+  $('historySaveState').textContent=issue||(
+   running?(state.queued?'Waiting for Android to start backup…':'Saving account media · '+total(state.added)+' new'):
+   !stored?'Save your key in Settings to back up Sogni videos and images.':
+   state.needsResume?'Reconnect with the original key to continue backup.':
+   state.failed?total(state.failed)+' backup errors. '+(state.message||'Check Settings and try again.'):
+   active?'Auto-save on · '+total(state.saved)+' files in '+target+(state.lastSync?' · '+time(state.lastSync):''):
+   'Auto-save is off. Save videos and images to '+target+'.')
   panel.dataset.state=issue?'error':running?'running':state.failed?'warning':'idle'
   const hint=active?'Automatic backup is on.':'Switch on to start now and keep checking.'
   const note=state.queued?'Waiting for Android to start backup…':running?'Checking for new files…':!stored?
@@ -195,7 +206,9 @@ export function setupBackup({account,tab,flash}){
    }
    if(id!==revision)return
    if(typeof result.enabled!=='boolean')throw Error()
+   const changed=(state.running||action==='sync'||action==='enable'||action==='resume'||state.recipeCount!==result.recipeCount)&&!result.running
    state=result
+   if(changed&&currentTab==='history'&&key&&key===account.value()&&(result.added||result.recipeCount))onSaved?.()
    if(!state.needsResume)attemptedResume=false
    issue=''
    await updateList(id)
@@ -210,6 +223,19 @@ export function setupBackup({account,tab,flash}){
     schedule()
    }
   }
+ }
+ // Keep the user's opt-in. Only the saved key that enabled backup can
+ // trigger a scan on entry. Avoid repeated scans when switching tabs.
+ async function checkHistory(force=false){
+  await refresh()
+  const key=account.savedKey()
+  if(currentTab==='history'&&!issue&&state.enabled&&!state.running&&!state.needsResume&&
+    key&&key===account.value()&&(force||Date.now()-total(state.lastSync)>60000))await refresh('sync')
+ }
+ $('historySaveNow').onclick=()=>{
+  if(!account.savedKey()||account.savedKey()!==account.value())return showSettings()
+  if(!state.enabled&&!confirm('Automatically save available Sogni videos and images to '+(native?'your public phone gallery':'the Docker gallery')+' and keep project settings and references in private storage? This can use mobile data and storage.'))return
+  return refresh(state.needsResume?'resume':state.enabled?'sync':'enable')
  }
  toggle.onclick=()=>refresh(state.enabled?'disable':'enable')
  now.onclick=()=>refresh(state.needsResume?'resume':'sync')
@@ -232,11 +258,12 @@ export function setupBackup({account,tab,flash}){
  function visible(tabName){
   currentTab=tabName
   if(tabName==='gallery')lastList=''
-  if(['gallery','history','settings'].includes(tabName))void refresh()
+  if(tabName==='history')void checkHistory()
+  else if(['gallery','settings'].includes(tabName))void refresh()
   else clearTimeout(timer)
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else visible(currentTab)})
  account.ready.then(()=>refresh())
  updateControls()
- return {visible,refresh,updateControls,stopForKeyChange,hasRecipes:()=>total(state.recipeCount)>0,hasReferences:()=>!!state.enabled||total(state.referenceCount)>0}
+ return {visible,refresh,checkHistory,updateControls,stopForKeyChange,hasRecipes:()=>total(state.recipeCount)>0,hasReferences:()=>!!state.enabled||total(state.referenceCount)>0}
 }

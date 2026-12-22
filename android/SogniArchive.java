@@ -48,7 +48,7 @@ final class SogniArchive {
         h.setUseCaches(false);h.setInstanceFollowRedirects(false);
         h.setConnectTimeout(15000);h.setReadTimeout(30000);
         h.setRequestProperty("Accept-Encoding","identity");
-        h.setRequestProperty("User-Agent","Takechain/0.28 Android");
+        h.setRequestProperty("User-Agent","Takechain/0.29 Android");
         return h.getResponseCode();
     }
     private void close(HttpsURLConnection h){
@@ -108,6 +108,11 @@ final class SogniArchive {
             if(type.matches("image|video|audio|model|text"))return type;
         }
         JSONObject result=item.optJSONObject("result");
+        if(!string(result,"videoUrl").isEmpty()||!string(result,"video_url").isEmpty())return "video";
+        for(String prop:new String[]{"mediaType","media_type","contentType","content_type","mimeType"}){
+            String type=string(result,prop).toLowerCase(Locale.ROOT).split("/",2)[0];
+            if(type.matches("image|video|audio|model|text"))return type;
+        }
         JSONArray files=result==null?null:result.optJSONArray("artifacts");
         Set<String> kinds=new HashSet<>();
         for(int i=0;files!=null&&i<files.length();i++){
@@ -228,7 +233,8 @@ final class SogniArchive {
         return value>0&&Double.isFinite(value)?value:null;
     }
     private static String outputLink(JSONObject job){
-        for(String candidate:new String[]{string(job,"resultUrl"),string(job,"result_url"),string(job.optJSONObject("result"),"url"),
+        for(String candidate:new String[]{string(job,"resultUrl"),string(job,"result_url"),
+            string(job.optJSONObject("result"),"videoUrl"),string(job.optJSONObject("result"),"video_url"),string(job.optJSONObject("result"),"url"),
             string(job.optJSONObject("result"),"imageUrl"),string(job,"url")})
             if(candidate.startsWith("https://"))return candidate;
         return "";
@@ -270,7 +276,7 @@ final class SogniArchive {
         if(blocked.containsAll(ids)){run.skipped+=rows.size();return;}
         // New completion keys revisit v1 output-only groups without saving
         // the outputs again. The original per-render keys remain unchanged.
-        String version=source("projects-with-recipes:"+project,ids.toString());
+        String version=source("projects-video-v2:"+project,ids.toString());
         String bucket=ArchiveStore.id(prefix+"/project/"+project);
         if(ArchiveStore.known(context,version)){run.skipped+=rows.size();return;}
         // One snapshot can contain more completed outputs than fit in the
@@ -315,6 +321,9 @@ final class SogniArchive {
         if(modelId.isEmpty())modelId=string(snapshot,"model_id");
         if(modelId.isEmpty())modelId=string(parent,"model_id");
         if(model.isEmpty())model=models.getOrDefault(modelId,"");
+        if(model.isEmpty())model=kind(snapshot);
+        if(model.isEmpty())model=kind(parent);
+        if(model.isEmpty()&&modelId.startsWith("minimax-h3-"))model="video";
         JSONObject timing=null;
         long finished=snapshot.optLong("endTime",rows.get(0).optLong("endTime",0));
         if(finished>0&&finished<100000000000L)finished*=1000;
@@ -332,6 +341,7 @@ final class SogniArchive {
                 if(outputLink(job).isEmpty()&&!outputLink(other).isEmpty())job.put("resultUrl",outputLink(other));
             }
             if(type.isEmpty())type=model;
+            if(type.isEmpty()&&outputLink(job).split("[?#]",2)[0].toLowerCase(Locale.ROOT).matches(".*[.](mp4|mov|webm|m4v)"))type="video";
             // A v1 gallery hit must not skip the input migration. Even if a
             // result is gone, its original references may still be available.
             try{
@@ -364,12 +374,12 @@ final class SogniArchive {
         String workflow=identifier(row,"workflowId");
         if(workflow.isEmpty()||!visited.add(workflow)||withheld(row)||!string(row,"status").matches("completed|partial_failure|succeeded"))return;
         String group="workflow:"+workflow;
-        String version=source(group,"with-recipes:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
+        String version=source(group,"with-video-v2:"+row.optLong("updateTime",0)+":"+string(row,"updatedAt")+":"+string(row,"status"));
         if(ArchiveStore.known(context,version)){run.skipped++;return;}
         JSONObject detail=api(FLOWS+"/"+workflow).getJSONObject("workflow");
         if(!workflow.equals(identifier(detail,"workflowId"))||withheld(detail)){run.skipped++;return;}
         JSONArray summary=row.optJSONArray("artifacts"),files=detail.optJSONArray("artifacts");
-        if(files==null)files=summary;
+        if(files==null||files.length()==0)files=summary;
         boolean complete=true;
         try{
             RecipeStore.save(context,ArchiveStore.id(prefix),source(group,"recipe"),RecipeStore.workflow(workflow,detail,row));
@@ -381,22 +391,22 @@ final class SogniArchive {
         for(JSONArray groupFiles:new JSONArray[]{summary,files}){
             for(int i=0;groupFiles!=null&&i<groupFiles.length();i++){
                 JSONObject file=groupFiles.optJSONObject(i);
-                if(withheld(file))blocked.add(artifactId(file,i));
+                if(withheld(file)||file!=null&&withheld(file.optJSONObject("result")))blocked.add(artifactId(file,i));
             }
         }
         for(int i=0;i<files.length();i++){
             check();
             JSONObject artifact=files.optJSONObject(i);
             String id=artifactId(artifact,i);
-            if(artifact==null||blocked.contains(id)){run.skipped++;continue;}
+            if(artifact==null||withheld(artifact.optJSONObject("result"))||blocked.contains(id)){run.skipped++;continue;}
             String source=source(group,id),type=kind(artifact);
             if(skip(source,type))continue;
-            String url=string(artifact,"url");
+            String url=outputLink(artifact);
             if(url.isEmpty()){run.skipped++;complete=false;continue;}
             try{download(url,type,source,null,workflow);}
             catch(Exception e){check();run.failed++;complete=false;}
         }
-        if(complete)ArchiveStore.markComplete(context,version);
+        if(complete&&files.length()>0)ArchiveStore.markComplete(context,version);
     }
 
     // Save only discovery positions, never responses or links. Rotate through
@@ -409,6 +419,11 @@ final class SogniArchive {
         JSONObject account=api("/v2/account/me");
         String wallet=identifier(account,"walletAddress");
         if(wallet.isEmpty())wallet=identifier(account.optJSONObject("account"),"walletAddress");
+        if(wallet.isEmpty()){
+            account=api("/v1/account/me");
+            wallet=identifier(account,"walletAddress");
+            if(wallet.isEmpty())wallet=identifier(account.optJSONObject("account"),"walletAddress");
+        }
         if(wallet.isEmpty())throw new IOException();
         scope=ArchiveStore.id(wallet.toLowerCase(Locale.ROOT));
         prefix="inputs/v1/"+wallet.toLowerCase(Locale.ROOT);

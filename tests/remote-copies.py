@@ -85,6 +85,9 @@ def exercise(page, bundle, mobile):
 
     def serve(route):
         url = urlsplit(route.request.url)
+        if url.netloc == 'storage.test' and url.path == '/complete.png' and route.request.resource_type == 'image':
+            assert not {'api-key','authorization'} & route.request.headers.keys()
+            return route.fulfill(status=404)
         asset = WEB / (url.path.lstrip('/') or 'index.html')
         if url.netloc == 'studio.test' and route.request.method == 'GET':
             if url.path == '/app.js':

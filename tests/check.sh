@@ -5,6 +5,8 @@ bash bundle.sh
 tmp=$(mktemp -d)
 export TEST_DIR="$tmp"
 if command -v javac >/dev/null; then
+ javac -d "$tmp" android/VideoRange.java tests/VideoRangeTest.java
+ java -cp "$tmp" studio.takechain.queue.VideoRangeTest
  javac -d "$tmp" android/SogniHeaders.java tests/SogniHeadersTest.java
  java -cp "$tmp" studio.takechain.queue.SogniHeadersTest
  javac -d "$tmp" android/QueueRun.java tests/QueueRunTest.java
@@ -24,6 +26,7 @@ trap 'kill "$pid" || true' EXIT
 python -u tests/recovery.py
 python -u tests/batch.py
 python -u tests/history.py
+python -u tests/history-video.py
 python -u tests/history-regression.py
 python -u tests/restore-external.py
 python -u tests/settings.py

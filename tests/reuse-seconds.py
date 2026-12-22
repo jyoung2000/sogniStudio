@@ -38,6 +38,9 @@ def exercise(page, bundle, mobile):
                 return route.fulfill(path=bundle, content_type='application/javascript')
             if asset.parent == WEB and asset.is_file():
                 return route.fulfill(path=asset)
+            if path == '/sogni/v1/media/downloadUrl':
+                assert u.query == 'jobId=external&id=worker&type=complete'
+                return route.fulfill(status=404,json=dict(status='error',data={}))
             if path.startswith('/archive-'):
                 return route.fulfill(status=404)
             me = dict(walletAddress='0x' + 'a' * 40)
