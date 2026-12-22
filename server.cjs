@@ -361,6 +361,7 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.method==='GET'&&p.startsWith('/shot/'))return shotFile(req,res,p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ if(req.method==='POST'&&p==='/mcp-read')return await require('./mcp-server.cjs').hostedRead(req,res,k,await readJSON(req,65536))
  if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
  if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
   throw Error('Unlimited-only settings changed. Refresh and try again.')
@@ -429,7 +430,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.27'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.28'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

@@ -1,3 +1,4 @@
+import {setupLiveTest} from './live-test.js'
 import {setupWriter,addReview} from './studio-writer.js'
 import {roles,newImageRole,imageRole,videoRole,audioRole} from './h3.mjs'
 import {videoTile,imageTile,releaseTile,shotList,releaseShots} from './queue-preview.js'
@@ -1135,6 +1136,7 @@ function draw(){
  }
  if(j.projectId&&['Interrupted','Stopped'].includes(j.state))row.append(node('small','Resume checks the existing Sogni project first.'))
  if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
+ if(j.screenwriterTest)heading.append(node('small','Screenwriter live test · Unlimited'))
  if(j.board?.length)info.append(node('p',j.board.length+' storyboard frames · '+j.direction?.mode))
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
  j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
@@ -1277,10 +1279,15 @@ async function enqueue(direct=false){
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
+ await saveJob(j)
+ }
+ note(direct?'':n+' saved to the queue.');draw();if(!direct&&!running)tab('queueTab');return uids
+}
+async function saveJob(j){
  if(mobile){jobs.push(j);try{await store()}catch(e){jobs.pop();throw e}}
  else{
  const form=new FormData();form.append('job',JSON.stringify(j,(k,v)=>k==='file'?undefined:v))
- for(const [index,asset] of refs.concat(board).entries()){
+ for(const [index,asset] of j.refs.concat(j.board||[]).entries()){
   if(!asset.timeline){form.append('asset'+index,asset.file);continue}
   note('Saving the source MP4 to Docker…')
   const response=await fetch('/source/'+j.uid,{method:'POST',headers:{'x-takechain':'1'},body:asset.file})
@@ -1288,8 +1295,6 @@ async function enqueue(direct=false){
  }
  await server('add',form)
  }
- }
- note(direct?'':n+' saved to the queue.');draw();if(!direct&&!running)tab('queueTab');return uids
 }
 let running=false,directIds=null
 // Scope immediate generation to the persisted copies just created, including
@@ -1979,6 +1984,7 @@ function installUI(){
  $('account').onclick=()=>tab('settings')
  $('closeKey').onclick=()=>tab(previousTab)
  account=setupAccount(()=>{
+  $('mcpStatus').textContent=$('mcpScript').textContent=''
   backup?.updateControls()
   historyGeneration++
   profileReady=changeProfile()
@@ -2006,6 +2012,16 @@ function installUI(){
   catalogUI.updatePlan(sub)
   $('tryDeepSeek').hidden=!activePlan(sub)
  },stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
+ setupLiveTest({account,protection,lock,blocked:()=>running||serverBusy||makingSheet||previewing,
+  submit:async(j,apiKey)=>{
+   j.id=++seq
+   protection.check(j)
+   await saveJob(j)
+   draw()
+   tab('queueTab')
+   if(account.savedKey()!==apiKey||!protection.enabled())throw Error('Settings changed. Test saved to Queue without starting.')
+   await batch(true,j)
+  }})
  cloudInputs=setupCloudInputs({key,lock,flash,protection,account,keepFile})
  backup=setupBackup({account,tab,flash})
  learning=setupLearning({scope:()=>profile,flash})

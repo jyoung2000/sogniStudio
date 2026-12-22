@@ -8,7 +8,7 @@
     "node-forge": "1.4.5"
   },
   "scripts": {
-    "test": "node --test tests/storyboard.mjs tests/h3-director.mjs tests/screenwriter.mjs && node tests/sequences.mjs",
+    "test": "node --test tests/hosted-mcp.mjs tests/storyboard.mjs tests/h3-director.mjs tests/screenwriter.mjs && node tests/sequences.mjs",
     "setup:writer": "npm ci --prefix tooling && npm run setup --prefix tooling",
     "test:writer": "npm test && npm test --prefix tooling && bash tests/check-storyboard.sh"
   }

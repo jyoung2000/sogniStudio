@@ -1,4 +1,4 @@
-# Takechain Studio 0.27
+# Takechain Studio 0.28
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -95,6 +95,15 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 5. Write your **Prompt**. Use **One prompt** to describe the whole video, or **Per shot** to enter separate actions using the numbered buttons. Blank later shots continue the last action. Switching between modes keeps separate drafts while editing. Saving or queuing captures the active version. Whole-video prompt sync needs version 0.15 or newer on both clients.
 6. Optionally open **Screenwriter → Improve prompt**. **Write 4 shot prompts** turns a one-minute brief into an editable timeline. Review the result or tap **Undo**. Screenwriter runs only on request and can use Sparks.
 7. Review the copy count, duration and render count. Tap **Generate now** to run this draft, or **Add to queue** to save it for later. Takechain renders up to 15 seconds at a time and joins the results into one video per copy. A minute uses four requests. A 2:01 video uses seven 15-second shots and two 8-second shots. At 10:00 there are 40 requests per copy. Plan limits, GPU availability and charges apply per request.
+
+### Test Screenwriter with hosted MCP
+
+On Takechain 2 version 0.28 or newer, open **Settings** on the device or browser profile where you saved your developer key. If you see the saved-key indicator, leave it in place. Enable **Unlimited only**. The in-app test does not read the desktop agent configuration or require a second copy of your key.
+
+- **Check MCP** opens a short-lived session with [Sogni hosted MCP](https://docs.sogni.ai/agents/mcp/). It checks the account and quotes an eight-second FastH3 sample. It does not start writing or rendering.
+- **Run H3 test** asks for confirmation. Qwen 4 writes and reviews a fixed scene. The app checks an Unlimited quote for the resulting prompt, rechecks the subscription and starts only this job in Queue. It uses the normal Sogni SDK render path for one 1344 × 768 FastH3 text-to-video clip at 24 fps. Check Gallery for the result and **Review against script** for an optional separate visual review. Look for a red marble rolling from left to right, a single bell strike and a final stationary pose. Check the chime manually.
+- The test does not upload the current draft, references, or personas. It uses plan capacity and can count toward developer-key spending limits. No automatic token fallback, other queued work, paid approvals or external vendor models are allowed. A failed check stops the test. If submission is interrupted, inspect Queue and History before trying again.
+- On Android the native app reads the key from its own installation. Docker uses the key saved in the local browser and relays the request through its local worker. Both send the Bearer header only to the fixed Sogni MCP endpoint for this check. Neither writes the credential to MCP configuration. The app bridge permits discovery, balance and quote calls only. A developer key restricted by IP must allow the hosted gateway as described in Sogni's documentation.
 
 ### Screenwriter 2.0
 
@@ -305,7 +314,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.27 parallel-install APK appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.28 APK updates Takechain 2 version 0.27 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -328,8 +337,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.27-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.27
+    docker load -i Takechain-0.28-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.28
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

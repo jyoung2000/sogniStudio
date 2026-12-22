@@ -245,6 +245,13 @@
 <label for=unlimitedOnly><span>Unlimited only</span><input id=unlimitedOnly type=checkbox role=switch aria-describedby=protectionStatus disabled></label>
 <small id=protectionStatus role=status></small>
 </article>
+<article id=mcpPanel>
+<h2>Screenwriter live test</h2>
+<p>Check your saved key with Sogni hosted MCP. The connection check only reads your account and quotes a sample clip.</p>
+<small>Turn on Unlimited only. The live test uses Qwen 4 to write and review a marble rolling into a bell, then renders one 8-second FastH3 video at 768p. No personal references are sent.</small>
+<div class=keyActions><button id=checkMcp>Check MCP</button><button id=runH3Test class=primary>Run H3 test</button></div>
+<p id=mcpStatus role=status></p><p id=mcpScript class=swReport></p>
+</article>
 <article id=contentPreferences>
 <label for=contentFilter><span>Sensitive content filter</span><input id=contentFilter type=checkbox role=switch checked aria-describedby=contentHint></label>
 <small id=contentHint>Applies to new direct image and video jobs on this device. Sogni can enforce its own limits. Cloud workflows and previously withheld results stay unchanged.</small>

@@ -3,12 +3,12 @@ const network=window.fetch.bind(window)
 const pending=new Map()
 let postGuard
 export function setPostGuard(fn){postGuard=fn}
-window.tcResponse=(id,code,data)=>{
+window.tcResponse=(id,code,data,session)=>{
  const job=pending.get(id)
  if(!job)return
  job.cleanup()
  if(!code){job.reject(Error('Sogni API connection failed'));return}
- job.resolve(new Response(code===204?null:Uint8Array.from(atob(data),c=>c.charCodeAt(0)),{status:code,headers:{'content-type':'application/json'}}))
+ job.resolve(new Response(code===204?null:Uint8Array.from(atob(data),c=>c.charCodeAt(0)),{status:code,headers:{'content-type':'application/json',...(session?{'MCP-Session-Id':session}:{})}}))
 }
 window.fetch=async(input,init)=>{
  const url=new URL(input instanceof Request?input.url:input,location.href)
@@ -46,5 +46,25 @@ window.fetch=async(input,init)=>{
    }else Takechain.rest(...args)
   }
   catch(e){cleanup();reject(e)}
+ })
+}
+
+// Never persist or forward a session ID to any other host.
+export async function hostedRead(key,rpc,session,version){
+ const body=JSON.stringify(rpc)
+ const signal=AbortSignal.timeout(35000)
+ if(!window.Takechain){
+  const headers={'x-takechain':'1','api-key':key,'Content-Type':'application/json','MCP-Protocol-Version':version}
+  if(session)headers['MCP-Session-Id']=session
+  return network('/mcp-read',{method:'POST',headers,body,cache:'no-store',redirect:'error',signal})
+ }
+ if(!Takechain.hostedRead)throw Error('Update the Android app to use hosted MCP.')
+ return new Promise((resolve,reject)=>{
+  const id=crypto.randomUUID()
+  const cleanup=()=>{pending.delete(id);signal.removeEventListener('abort',timeout)}
+  const timeout=()=>{cleanup();reject(Error('Hosted MCP timed out.'))}
+  pending.set(id,{resolve,reject,cleanup})
+  signal.addEventListener('abort',timeout,{once:true})
+  try{Takechain.hostedRead(id,key,body,session,version)}catch(e){cleanup();reject(e)}
  })
 }

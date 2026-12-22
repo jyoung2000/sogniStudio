@@ -462,6 +462,47 @@ public class Main extends Activity {
    if(working&&trustedDocument&&web==kept)inform(app,message,true);
   }
 
+  // The WebView can only request discovery, account info and quotes here.
+  @JavascriptInterface public void hostedRead(final String id,final String key,final String body,final String session,final String version){
+   if(!trustedDocument||web!=kept)return;
+   new Thread(new Runnable(){public void run(){
+    int code=0;String encoded="",next="";
+    java.net.HttpURLConnection h=null;
+    try{
+     if(key.isEmpty()||!key.equals(loadApiKey())||body.length()>65536||!session.matches("[!-~]{0,512}")||
+       !version.matches("2025-(03-26|06-18|11-25)"))throw new IOException();
+     org.json.JSONObject rpc=new org.json.JSONObject(body);
+     String method=rpc.getString("method");
+     if(!"2.0".equals(rpc.getString("jsonrpc"))||!(method.equals("initialize")||
+       method.equals("notifications/initialized")||method.equals("tools/list")||
+       method.equals("tools/call")&&rpc.getJSONObject("params").getString("name").matches("get_balance|quote")))
+      throw new IOException();
+     h=(java.net.HttpURLConnection)new java.net.URL("https://mcp.sogni.ai/mcp").openConnection();
+     h.setInstanceFollowRedirects(false);h.setUseCaches(false);
+     h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
+     h.setRequestProperty("Authorization","Bearer "+key);
+     h.setRequestProperty("User-Agent","Takechain/0.28 Android");
+     h.setRequestProperty("Content-Type","application/json");
+     h.setRequestProperty("Accept","application/json, text/event-stream");
+     h.setRequestProperty("MCP-Protocol-Version",version);
+     if(!session.isEmpty())h.setRequestProperty("MCP-Session-Id",session);
+     h.setDoOutput(true);
+     try(OutputStream o=h.getOutputStream()){o.write(rpc.toString().getBytes("UTF-8"));}
+     code=h.getResponseCode();
+     if(code>=200&&code<300){
+      String sid=h.getHeaderField("MCP-Session-Id");
+      if(sid!=null&&sid.matches("[!-~]{1,512}"))next=sid;
+      try(InputStream s=h.getInputStream();ByteArrayOutputStream buffer=new ByteArrayOutputStream()){
+       byte[] bytes=new byte[8192];int n;
+       while((n=s.read(bytes))!=-1){if(buffer.size()+n>2097152)throw new IOException();buffer.write(bytes,0,n);}
+       encoded=android.util.Base64.encodeToString(buffer.toByteArray(),2);
+      }
+     }
+    }catch(Exception ignored){code=0;}finally{if(h!=null)h.disconnect();}
+    final String js="window.tcResponse("+org.json.JSONObject.quote(id)+","+code+",'"+encoded+"',"+org.json.JSONObject.quote(next)+")";
+    runOnUiThread(new Runnable(){public void run(){if(trustedDocument&&web==kept)web.evaluateJavascript(js,null);}});
+   }}).start();
+  }
   @JavascriptInterface public void rest(final String id,final String url,final String method,final String key,final String mime,final String body){
    restWithIdempotency(id,url,method,key,mime,body,null);
   }
@@ -480,7 +521,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.27 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.28 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

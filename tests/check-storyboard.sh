@@ -10,3 +10,9 @@ node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$TEST_D
 node "$TEST_DIR/test.cjs" & pid=$!
 trap 'kill "$pid" || true; rm -rf "$TEST_DIR"' EXIT
 python -u tests/storyboard.py
+kill "$pid"
+wait "$pid" || true
+export DATA_DIR="$TEST_DIR/live-data"
+node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$TEST_DIR/live.cjs" --alias:@sogni-ai/sogni-client=./tests/live-fixture.cjs
+node "$TEST_DIR/live.cjs" & pid=$!
+python -u tests/hosted-mcp.py
