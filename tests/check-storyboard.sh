@@ -11,6 +11,8 @@ node "$TEST_DIR/test.cjs" & pid=$!
 trap 'kill "$pid" || true; rm -rf "$TEST_DIR"' EXIT
 python -u tests/storyboard.py
 python -u tests/history-video.py
+python -u tests/feed-playback.py
+python -u tests/history-regression.py
 python -u tests/backup.py
 kill "$pid"
 wait "$pid" || true

@@ -1,4 +1,4 @@
-# Takechain Studio 0.30
+# Takechain Studio 0.31
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -57,13 +57,13 @@ The pairing code contains a certificate fingerprint and a secret. Android verifi
 
 1. In **Settings**, use **Save key**. An existing saved key carries over when you update.
 2. Turn on **Background backup**. Takechain requests an initial check and checks again about every 15 minutes. **Back up now** runs one check without changing the automatic setting. The same switch covers outputs, prompts, generation settings and reference files. An upgrade with backup already on checks previously seen projects again to recover their inputs. Sync only reads existing media and never submits a generation.
-3. Open **Gallery → Saved from Sogni** to browse images and video players inline. They load as you scroll. Tap play to start a video. Android also offers **Open in…** and Docker offers **Download**. Use **Images** or **Videos** to filter the list. **Saved** counts imported results. **Private references** counts unique backed-up input files across this installation. **New**, **Skipped** and **Failed** summarize the current or latest check. Previously saved, withheld and unsupported results count as skipped. A failed transfer can be retried. Existing Studio exports are shown separately.
+3. Open **Gallery → Saved from Sogni** to browse images and video players inline. They load as you scroll. The video closest to the center plays muted once at least half is visible. Scrolling away or leaving the tab pauses playback. Use the controls to pause or unmute. Android also offers **Open in…** and Docker offers **Download**. Use **Images** or **Videos** to filter the list. **Saved** counts imported results. **Private references** counts unique backed-up input files across this installation. **New**, **Skipped** and **Failed** summarize the current or latest check. Previously saved, withheld and unsupported results count as skipped. A failed transfer can be retried. Existing Studio exports are shown separately.
 
 <img alt="Background backup with separate counts for gallery results and private references" src="docs/backup.png" width="290">
 
 ### Reuse after a result expires
 
-**Saved generation settings** counts the render and workflow records collected on this installation. Each delivered render has a separate snapshot, including text-only projects. Backup captures available prompts, negatives, model, seed, dimensions, sampling, timing, supported model options and links to the correct reference slots. It also keeps available Cloud plans. In **History**, choose **View → Reuse result 2** for the second render of a batch, or **Reuse settings** for the default render. Review the draft before submitting.
+**Saved generation settings** counts the render and workflow records collected on this installation. Each delivered render has a separate snapshot, including text-only projects. Backup captures available prompts, negatives, model, seed, dimensions, sampling, timing, supported model options and links to the correct reference slots. It also keeps available Cloud plans. In **History**, choose **Reuse result 2** for the second render of a batch, or **Reuse settings** for the default render. Review the draft before submitting.
 
 Use **Back up now** after upgrading to capture older projects that Sogni still lists. A verified account is needed to load that account’s snapshots. Takechain cannot reconstruct data that expired before capture, hidden provider settings, or lost uploads. A matching seed does not guarantee identical output.
 
@@ -274,7 +274,7 @@ For older generations, Takechain compares text and media type. A saved single sh
 
 ### Prompt learning
 
-Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's results. Rate videos directly below each player. For external image projects, choose **View** to rate individual outputs. Tap the same thumb to clear it. Use **Add note** to describe what worked or failed, such as “keep the camera still during the turn.” A vote on an unavailable external prompt can be retained locally even if the model cannot use it.
+Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's results. Rate videos directly below each player. For external image projects, rate each output directly below its image. Tap the same thumb to clear it. Use **Add note** to describe what worked or failed, such as “keep the camera still during the turn.” A vote on an unavailable external prompt can be retained locally even if the model cannot use it.
 
 In **Settings → Prompt learning**, review examples by model, forget individual examples, pause recording or clear learning history. Feedback is personal to this installation or browser profile and separated by API key. With no key, the app uses a separate offline profile. Feedback does not sync with the shared prompt library. Excerpts and notes are stored locally in IndexedDB, separate from encrypted credentials. Clearing learning history leaves saved prompts, queue items and media intact.
 
@@ -295,7 +295,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## History and gallery
 
-- **History** loads automatically when you open the tab with a key. Filter by source, images or videos, or search for a model or project ID. **Refresh history** checks again. Videos load inline near the viewport. Tap play when ready. The player streams saved videos directly from the gallery and supports seeking. **View** still opens image and audio results.
+- **History** loads automatically when you open the tab with a key. Filter by source, images or videos, or search for a model or project ID. **Refresh history** checks again. Images and videos load inline as you scroll. As in Gallery, one video plays muted at a time. The player streams saved videos directly from the gallery and supports seeking. Use **View** for audio results.
 - Select **History → Save automatically** once to start saving available account videos and images. This also enables background backup of project settings and references. With backup already enabled, opening History checks for new media if the last check was over a minute ago. **Back up now** requests a check immediately. **Backup settings** shows progress and errors. Android may defer work. Local Takechain video exports continue to save independently.
 - Sogni's [recent project lookup](https://sdk-docs.sogni.ai/interfaces/ListRecentProjectsOptions.html) covers up to 100 completed renders from the last seven days, grouped by project. The lookup includes Sogni Web and other apps. Takechain leaves a minute for network delay. If the server rejects the date range, History and automatic backup each retry once with six days. A rate limit does not trigger an immediate retry. Takechain follows the available [workflow history pages](https://docs.sogni.ai/api-reference/workflows/) separately. There is no guaranteed lifetime list. Try **Find or recover a project → Find by Sogni project ID** for a known project outside the recent window. Sogni [retains generated media for about two days](https://docs.sogni.ai/api-reference/media/). A history record can outlast the file.
 - Each installation keeps a separate local project index for each verified account. It stores project IDs, delivered render IDs, model details, media type, source, render count and completion time. It omits prompts, signed links and files. Records seen on an earlier sync can remain visible when they drop out of the recent list. This index is local metadata and is not encrypted by the saved-key feature. Local Takechain jobs and personas remain accessible across account changes.
@@ -315,7 +315,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.30 APK updates Takechain 2 versions 0.27 through 0.29 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.31 APK updates Takechain 2 versions 0.27 through 0.30 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -338,8 +338,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.30-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.30
+    docker load -i Takechain-0.31-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.31
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

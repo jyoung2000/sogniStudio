@@ -197,10 +197,9 @@ def exercise(page, bundle, mobile, archived_only=False, recipes=False):
     if recipes:
         expect(loc('#backupRecipes')).to_have_text('2')
         expect(loc('.record')).to_contain_text('First bicycle')
-        page.wait_for_function("document.querySelector('.record .thumb')?.naturalWidth>0")
-        loc('.record').get_by_role('button',name='View',exact=True).click()
-        expect(loc('.record img:not(.thumb)[src]')).to_have_count(2)
-        assert pixels('.record img:not(.thumb)') == [[255,0,0],[0,0,255]]
+        expect(loc('.record').get_by_role('button',name='View',exact=True)).to_have_count(0)
+        expect(loc('.record img[src]')).to_have_count(2)
+        assert pixels('.record img') == [[255,0,0],[0,0,255]]
         loc('.record').get_by_role('button',name='Reuse result 2',exact=True).click()
         expect(loc('#s0')).to_have_value('Second bicycle')
         settings=json.loads(page.input_value('#options'))
@@ -244,7 +243,7 @@ def exercise(page, bundle, mobile, archived_only=False, recipes=False):
         assert movie_path in reads and not errors, (reads, errors)
         return
 
-    page.wait_for_function("document.querySelector('.record img.thumb')?.naturalWidth>0")
+    page.wait_for_function("document.querySelector('.record img')?.naturalWidth>0")
     reuse('outside')
     expect(loc('#s0')).to_have_value(PROJECT['positivePrompt'])
     expect(loc('.asset .tag')).to_have_text(['@image1', '@image2', '@image3'])

@@ -116,10 +116,11 @@ def exercise(browser, mobile, movie):
           return v&&v.readyState>=1&&v.videoWidth===160&&v.src.endsWith(path)
         }""",arg=path)
         video=page.locator('#historyList video').first
-        assert video.evaluate('v=>v.paused&&v.controls&&v.playsInline')
+        expect(video).to_have_js_property('paused',False)
+        assert video.evaluate('v=>v.muted&&v.controls&&v.playsInline')
         expect(page.locator('#historyList').get_by_role('button',name='View',exact=True)).to_have_count(0)
         assert video.bounding_box()['y']<650
-        video.evaluate('async v=>{v.muted=true;await v.play();v.pause()}')
+        video.evaluate('v=>v.pause()')
         assert page.evaluate('document.body.scrollWidth<=innerWidth')
 
     playable('/fresh.webm')
@@ -149,7 +150,7 @@ def exercise(browser, mobile, movie):
 
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
     clip=Path(tmp)/'test.webm'
-    subprocess.run([os.getenv('FFMPEG','ffmpeg'),'-loglevel','error','-f','lavfi','-i','testsrc2=s=160x90:r=12:d=2',
+    subprocess.run([os.getenv('FFMPEG','ffmpeg'),'-loglevel','error','-f','lavfi','-i','testsrc2=s=160x90:r=12:d=8',
                     '-c:v','libvpx','-threads','1',str(clip)],check=True)
     browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--no-proxy-server'])
     for mobile in (True,False):

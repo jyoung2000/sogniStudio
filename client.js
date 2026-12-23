@@ -1,3 +1,4 @@
+import {setupFeedPlayback} from './feed-playback.js'
 import {setupLiveTest} from './live-test.js'
 import {setupWriter,addReview} from './studio-writer.js'
 import {roles,newImageRole,imageRole,videoRole,audioRole} from './h3.mjs'
@@ -25,7 +26,7 @@ import {generationLinks,details} from './generation-links.js'
 import {setupReverse} from './reverse-ui.js'
 import {reverseEngineer} from './reverse-engine.js'
 import {snapshots,recipeRows,reconcile} from './history-recipes.js'
-import {outputLink,mediaKind,jobKind,showMedia,renderIndex,restricted,renderId} from './history-media.js'
+import {mediaKind,jobKind,showMedia,renderIndex,restricted} from './history-media.js'
 import {originalFiles,readOriginal,recentRecords,splitReferences,workflowPlan,workflowTarget,workflowText} from './history-draft.js'
 import {privateInputs,referenceProjects,attachHosted} from './archived-inputs.js'
 import {getArchivedResult} from './archived-result.js'
@@ -978,12 +979,12 @@ function gallery(j){
   row.append(node('strong','Full video · '+fmt(duration)+' · '+j.shots.length+(j.shots.length===1?' shot':' shots'),'movieLabel'))
  }
  const title=node('small','Job '+j.id+' · '+filename);row.append(title)
- const tag=['mp4','webm','mov'].includes(ext)?'video':['jpg','jpeg','png','webp','gif','avif'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
+ const tag=['mp4','webm','mov','m4v'].includes(ext)?'video':['jpg','jpeg','png','webp','gif','avif'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
  entry.video=tag==='video';entry.image=tag==='img'
  if(tag){
   const media=node(tag)
   if(entry.image){media.alt='Image from job '+j.id;media.loading='lazy';media.decoding='async'}
-  else{media.controls=true;media.playsInline=true;media.preload='metadata'}
+  else{if(entry.video)media.muted=true;media.controls=true;media.playsInline=true;media.preload='metadata'}
   media.src=url
   row.append(media)
  }
@@ -1006,9 +1007,7 @@ function gallery(j){
  $('output').prepend(row)
  return entry
 }
-$('gallery').addEventListener('play',event=>{
-  for(const video of $('gallery').querySelectorAll('video'))if(video!==event.target&&!video.paused)video.pause()
-},true)
+const resetPlayback=setupFeedPlayback($('gallery'),$('historyList'),document.querySelector('nav'))
 async function server(action,body,k){
  const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected'].includes(action)?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()
@@ -1522,7 +1521,7 @@ const icons={
 }
 let restoring,missingInputs=[],literalTags=[]
 let timer,remote=[],historyKey='',historyWallet='',historyClient,historyGeneration=0,historySync=null,mediaFilter='all',localSnapshot=''
-const historyUrls=new Map(),activePreviews=new Map()
+const activePreviews=new Map()
 function closePreview(uid){
  const preview=activePreviews.get(uid)
  if(!preview)return
@@ -1536,8 +1535,8 @@ function closeAllPreviews(){
 function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setTimeout(()=>$('feedback').textContent='',4600)}
 let previousTab='create'
 function tab(name){
- if(name!=='gallery')for(const video of $('gallery').querySelectorAll('video'))if(!video.paused)video.pause()
- if(name!=='history'){restoring?.abort();closeAllPreviews();releaseHistoryUrls()}
+ resetPlayback()
+ if(name!=='history'){restoring?.abort();closeAllPreviews();resetHistoryPreviews()}
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
   if(from&&from!=='settings')previousTab=from
@@ -2012,7 +2011,7 @@ function installUI(){
    if(account.value())void syncHistory()
   }else{
    $('historyList').replaceChildren()
-   releaseHistoryUrls()
+   resetHistoryPreviews()
   }
  },{onPlan:sub=>{
   catalogUI.updatePlan(sub)
@@ -2031,7 +2030,7 @@ function installUI(){
  cloudInputs=setupCloudInputs({key,lock,flash,protection,account,keepFile})
  backup=setupBackup({account,tab,flash,onSaved:()=>{
   if(!$('history').hidden&&account.value()){
-   for(const [uid,p] of activePreviews)if(p.signature&&!p.panel.querySelector('video'))closePreview(uid)
+   for(const [uid,p] of activePreviews)if(p.signature&&!p.panel.querySelector('video,img'))closePreview(uid)
    historyView()
    void syncHistory()
   }
@@ -2074,14 +2073,11 @@ function installUI(){
  $('cloudModel').onchange=$('brief').oninput=editPlan;$('plan').onchange=cloudFields
  $('sync').onclick=()=>{
   if(!account.value())return openKey()
-  for(const [uid,p] of activePreviews)if(p.signature&&![...p.panel.querySelectorAll('video')].some(v=>!v.paused))closePreview(uid)
+  for(const [uid,p] of activePreviews)if(p.signature&&!p.panel.querySelector('img:not([src])')&&![...p.panel.querySelectorAll('video')].some(v=>!v.paused))closePreview(uid)
   historyView()
   void syncHistory()
   void backup.checkHistory(true)
  }
- $('historyList').addEventListener('play',e=>{
-  for(const v of $('historyList').querySelectorAll('video'))if(v!==e.target&&!v.paused)v.pause()
- },true)
  $('look').onclick=()=>findById()
  $('mode').onchange();tab('create')
 }
@@ -2426,138 +2422,94 @@ $('importResult').onchange=async event=>{
  }catch(e){flash(safe(e))}
 }
 function completedSnapshot(){return jobs.filter(j=>j.state==='Done').map(j=>j.uid).join(',')}
-let thumbController=new AbortController(),thumbObserver
-function historyThumbnail(head,j,id,link){
- const signal=thumbController.signal
- const img=node('img','','thumb')
- img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy'
- head.append(img)
- const start=async()=>{
-  if(signal.aborted)return
-  async function fresh(){
-   img.onerror=()=>img.remove()
-   if(signal.aborted||j.mode==='workflow'||!id)return img.remove()
-   try{
-    const c=await accountClient()
-    if(signal.aborted)return
-    const next=await c.projects.downloadUrl({jobId:j.id,imageId:id,type:'complete'})
-    if(!signal.aborted&&outputLink({url:next})&&next!==link){img.src=next;return}
-   }catch{}
-   img.remove()
-  }
-  function fallback(){
-   if(!link)return fresh()
-   img.onerror=fresh
-   img.src=link
-  }
-  if(j.backed&&id)try{
-   const c=await accountClient()
-   if(signal.aborted)return
-   const blob=await getArchivedResult(j.id,id,signal,c.account?.currentAccount?.walletAddress,j.mode==='workflow')
-   if(signal.aborted)return
-   if(blob?.size){
-    img.src=URL.createObjectURL(blob)
-    historyUrls.set(j.uid,img.src)
-    img.onerror=fallback
-    return
-   }
-  }catch{}
-  if(!signal.aborted)fallback()
- }
- // Debounce list merges and rapid scrolling before signing visible results.
- function schedule(){
-  const timer=setTimeout(()=>{if(!signal.aborted&&img.isConnected)start()},250)
-  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true})
- }
- if(!window.IntersectionObserver)return void schedule()
- thumbObserver??=new IntersectionObserver(entries=>{
-  for(const row of entries)if(row.isIntersecting){
-   thumbObserver?.unobserve(row.target)
-   row.target.startPreview?.()
-  }
- },{rootMargin:'150px'})
- img.startPreview=schedule
- thumbObserver.observe(img)
-}
+let previewList=new AbortController()
 // Only resolve signed URLs near the viewport. Keep at most two visible
 // project lookups in flight and drop work queued for a previous list.
-let videoObserver,loadingVideos=0
-const videoQueue=new Set()
-function pumpVideos(){
- while(loadingVideos<2&&videoQueue.size){
-  const body=videoQueue.values().next().value
-  videoQueue.delete(body)
-  if(!body.isConnected||!body.openVideo)continue
-  loadingVideos++
-  body.openVideo().finally(()=>{loadingVideos--;pumpVideos()})
+let previewObserver,loadingPreviews=0
+const previewQueue=new Set()
+function pumpPreviews(){
+ while(loadingPreviews<2&&previewQueue.size){
+  const body=previewQueue.values().next().value
+  previewQueue.delete(body)
+  if(!body.isConnected||!body.openMedia)continue
+  loadingPreviews++
+  body.openMedia().finally(()=>{loadingPreviews--;pumpPreviews()})
  }
 }
-function inlineVideo(body,j){
- const uid=j.uid,signal=thumbController.signal
+function inlinePreview(body,j){
+ const uid=j.uid,signal=previewList.signal
  const prior=activePreviews.get(uid)
  // An updated batch, retry or new restriction must replace a stale preview.
- const signature=JSON.stringify([j.state,j.backed,j.withheld,renderIndex(j.record),restricted(j.record),
+ const signature=JSON.stringify([j.state,j.media,j.ext,j.backed,j.withheld,renderIndex(j.record),restricted(j.record),
   j.artifacts?.map(f=>[f?.id,restricted(f),restricted(f?.result)])])
  if(prior?.signature!==signature)closePreview(uid)
  if(activePreviews.has(uid))body.append(activePreviews.get(uid).panel)
- body.className='historyVideo'
- body.openVideo=async()=>{
+ body.className='historyMedia'
+ body.openMedia=async()=>{
   if(signal.aborted||activePreviews.has(uid))return
-  const controller=new AbortController(),panel=node('div','Loading video…')
+  const controller=new AbortController(),panel=node('div','Loading preview…')
   activePreviews.set(uid,{panel,controller,signature})
   body.append(panel)
   if(!j.origin){
    const url=displayed.get(uid)?.url
-   if(!url){panel.textContent='This video is missing from Gallery.';return}
-   const video=node('video')
-   video.playsInline=video.controls=true
-   video.preload='metadata'
-   video.onerror=()=>{panel.textContent='Could not read this video from Gallery.'}
-   video.src=url
-   panel.replaceChildren(video)
-   controller.signal.addEventListener('abort',()=>{video.onerror=null;video.removeAttribute('src');video.load()},{once:true})
+   if(!url){panel.textContent='This file is missing from Gallery.';return}
+   const image=isImage(j),el=node(image?'img':'video')
+   if(image){el.alt='Image from job '+j.id;el.decoding='async'}
+   else{el.muted=el.playsInline=el.controls=true;el.preload='metadata'}
+   el.onerror=()=>{panel.textContent='Could not read this file from Gallery.'}
+   el.src=url
+   panel.replaceChildren(el)
+   controller.signal.addEventListener('abort',()=>{
+    el.onerror=null
+    el.removeAttribute('src')
+    if(!image)el.load()
+   },{once:true})
    return
   }
   try{await loadResult(j,panel,controller.signal)}
-  catch{if(!controller.signal.aborted)panel.textContent='Could not load this video. Try Refresh history.'}
+  catch{if(!controller.signal.aborted)panel.textContent='Could not load this preview. Try Refresh history.'}
  }
- body.queueVideo=()=>{
+ body.queueMedia=()=>{
   if(activePreviews.has(uid))return
   clearTimeout(body.delay)
   body.delay=setTimeout(()=>{
-   if(!signal.aborted&&body.isConnected){videoQueue.add(body);pumpVideos()}
+   if(!signal.aborted&&body.isConnected){previewQueue.add(body);pumpPreviews()}
   },150)
  }
- body.releaseVideo=()=>{
+ body.releaseMedia=()=>{
   clearTimeout(body.delay)
-  videoQueue.delete(body)
-  if(!signal.aborted&&![...body.querySelectorAll('video')].some(v=>!v.paused||document.fullscreenElement===v))closePreview(uid)
+  previewQueue.delete(body)
+  if(signal.aborted||!body.firstChild||body.contains(document.fullscreenElement))return
+  // Keep the scroll position stable when releasing a tall image or batch.
+  body.style.minHeight=body.offsetHeight+'px'
+  closePreview(uid)
  }
- if(!window.IntersectionObserver)return body.queueVideo()
- videoObserver??=new IntersectionObserver(entries=>{
-  for(const row of entries)row.isIntersecting?row.target.queueVideo():row.target.releaseVideo()
+ if(!window.IntersectionObserver)return body.queueMedia()
+ previewObserver??=new IntersectionObserver(entries=>{
+  for(const row of entries)row.isIntersecting?row.target.queueMedia():row.target.releaseMedia()
  },{rootMargin:'360px'})
- videoObserver.observe(body)
+ previewObserver.observe(body)
+}
+function isImage(j){
+ return j.origin?j.media==='image'||j.artifacts?.some(a=>jobKind(a)==='image'):
+  !!j.output&&['jpg','jpeg','png','webp','gif','avif'].includes(j.ext)
 }
 function isVideo(j){
  return j.origin?j.media==='video'||j.artifacts?.some(a=>jobKind(a)==='video'):
   !!j.output&&['mp4','webm','mov','m4v'].includes(j.ext)
 }
-function releaseHistoryUrls(){
- videoObserver?.disconnect();videoObserver=null
- videoQueue.clear()
- thumbController.abort();thumbController=new AbortController()
- thumbObserver?.disconnect();thumbObserver=null
- for(const url of historyUrls.values())URL.revokeObjectURL(url)
- historyUrls.clear()
+function resetHistoryPreviews(){
+ previewObserver?.disconnect();previewObserver=null
+ previewQueue.clear()
+ previewList.abort();previewList=new AbortController()
 }
 function historyView(){
  const list=$('historyList'),q=$('query').value.trim().toLowerCase(),scope=$('scope').value
  list.replaceChildren()
- releaseHistoryUrls()
+ resetHistoryPreviews()
  localSnapshot=completedSnapshot()
  const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
- if(mediaFilter!=='all'&&(j.mode==='sequence'||!j.origin&&isVideo(j)?'video':j.media)!==mediaFilter&&
+ if(mediaFilter!=='all'&&(j.mode==='sequence'||!j.origin&&isVideo(j)?'video':!j.origin&&isImage(j)?'image':j.media)!==mediaFilter&&
     !j.artifacts?.some(a=>jobKind(a)===mediaFilter))return false
  if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
  return [labelOf(j),j.id,j.model,j.identity,j.personaText,j.record?.appSource,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
@@ -2569,34 +2521,19 @@ function historyView(){
  const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
  const local=!j.origin,time=j.finished||j.created
  meta.append(node('small',(local?'Takechain':j.origin==='workflow'?'Workflow':'Sogni')+' · '+j.state+(j.mode==='sequence'?' · '+(j.duration??j.shots.length*15)+'s':''),'stamp'),node('h3',labelOf(j)),node('p',j.shots[0]||'No prompt'),node('small',time?new Date(time).toLocaleString():'Earlier generation','stamp'))
- if(!local&&j.media==='image'&&!restricted(j.record)){
-  const selected=renderIndex(j.record)[0]
-  const first=selected&&j.record.jobs.find(f=>renderId(f)===selected)
-  const artifact=j.artifacts?.find(f=>!restricted(f)&&!restricted(f.result)&&jobKind(f)==='image')
-  const direct=outputLink(first)||outputLink(artifact)
-  const id=first?renderId(first):artifact?.id|| (artifact?'#'+(artifact.index??0):null)
-  if(direct||id&&(j.backed||first?.parentRequest))historyThumbnail(head,j,id,direct)
- }
- if(local&&j.output&&['jpg','webp','png'].includes(j.ext)){
- const el=node('img','','thumb')
- el.muted=true;el.playsInline=true;el.preload='metadata';el.loading='lazy'
- const src=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
- if(mobile)historyUrls.set(j.uid,src)
- el.src=src;head.append(el)
- }
  if(j.visualStyle?.name)meta.append(node('small','Style · '+j.visualStyle.name,'stamp'))
  if(j.origin==='remote')meta.append(node('small',(j.media?j.media.toUpperCase()+' · ':'')+j.id,'stamp'))
  head.append(meta);card.append(head,body,foot)
  // A second history page may arrive while a preview is loading. Retain its
  // panel and abort controller across merges, scoped to the current account.
- if(isVideo(j)){
+ if(isVideo(j)||isImage(j)){
   card.prepend(body)
-  inlineVideo(body,j)
+  inlinePreview(body,j)
   if(local){
    const url=displayed.get(j.uid)?.url
    if(mobile&&['mp4','webm'].includes(j.ext))foot.append(button('Save another copy',()=>save(j.output,'Takechain-'+j.uid+'.'+j.ext,true)))
    else if(!mobile&&url){
-    const download=node('a','Download video')
+    const download=node('a',isImage(j)?'Download image':'Download video')
     download.href=url;download.download=j.output;foot.append(download)
    }
   }

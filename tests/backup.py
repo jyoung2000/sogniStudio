@@ -4,7 +4,7 @@ import os, json, subprocess
 from urllib.parse import urlsplit
 
 def generate(*args):
- return subprocess.check_output([os.getenv('FFMPEG','ffmpeg'),'-loglevel','error','-f','lavfi','-i','testsrc2=s=320x180:r=12:d=3','-threads','1',*args,'pipe:1'])
+ return subprocess.check_output([os.getenv('FFMPEG','ffmpeg'),'-loglevel','error','-f','lavfi','-i','testsrc2=s=320x180:r=12:d=8','-threads','1',*args,'pipe:1'])
 
 image=generate('-frames:v','1','-c:v','png','-f','image2pipe')
 movie=generate('-c:v','libvpx','-f','webm')
@@ -118,7 +118,8 @@ with sync_playwright() as p:
   player=t.locator('.savedPreview video')
   player.scroll_into_view_if_needed()
   expect(player).to_have_js_property('videoWidth',320)
-  assert player.evaluate('v=>v.controls&&v.playsInline&&v.paused')
+  expect(player).to_have_js_property('paused',False)
+  assert player.evaluate('v=>v.controls&&v.playsInline&&v.muted')
   assert not t.evaluate("calls.some(x=>x.startsWith('open:'))")
   assert not t.locator('#backupFiles').get_by_role('button',name='View',exact=True).count()
   for width in [320,390,760]:
@@ -127,7 +128,6 @@ with sync_playwright() as p:
    assert img.bounding_box()['width']>200 and player.bounding_box()['width']>200
   t.set_viewport_size(dict(width=390,height=844))
   if os.getenv('PREVIEW'):t.screenshot(path=os.environ['PREVIEW']+'/gallery-'+str(mobile)+'.png')
-  player.evaluate('async v=>{v.muted=true;v.loop=true;await v.play()}')
   t.click('[data-saved=video]')
   expect(img).to_have_count(0)
   expect(player).to_have_js_property('paused',False)

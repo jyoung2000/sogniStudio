@@ -108,14 +108,19 @@ export async function showMedia(client,j,panel,signal,backup,rate){
   if(signal.aborted)return
   const el=document.createElement(file.kind==='image'?'img':file.kind)
   el.controls=true;el.playsInline=true;el.referrerPolicy='no-referrer'
+  if(file.kind==='image'){
+   el.alt='Generated image '+(index+1)
+   el.decoding='async'
+  }
   if(file.kind==='video'){
+   el.muted=true
    el.preload='metadata'
    signal.addEventListener('abort',()=>{el.onerror=null;el.removeAttribute?.('src');el.load?.()},{once:true})
   }
   panel.append(el)
   rate?.(panel,file,index)
   let triedBackup=false,triedRefresh=false,triedRemote=false
-  const preferSaved=file.kind==='video'&&(j.backed||j.record?.renderCount)
+  const preferSaved=(file.kind==='video'||file.kind==='image')&&(j.backed||j.record?.renderCount)
   function remote(){
    if(!file.url||triedRemote)return false
    triedRemote=true

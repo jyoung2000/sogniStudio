@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.takechain.queue" android:versionCode="30" android:versionName="0.30">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.takechain.queue" android:versionCode="31" android:versionName="0.31">
 <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>

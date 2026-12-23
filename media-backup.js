@@ -123,6 +123,7 @@ export function setupBackup({account,tab,flash,onSaved}){
   const media=document.createElement(video?'video':'img')
   media.onerror=()=>media.replaceWith(element('p','This saved file could not be displayed.'))
   if(video){
+   media.muted=true
    media.controls=true
    media.playsInline=true
    media.preload='metadata'

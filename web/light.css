@@ -227,7 +227,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 #history>details[open] { padding-bottom: 14px; }
 #historyList:empty:before { padding: 36px 12px; }
 #history .record>.row:first-child { margin-top: 0; gap: 14px; }
-#history .record .thumb { width: 80px; height: 88px; }
+.record .historyMedia img {display:block;width:100%;min-height:140px;max-height:min(68vh,560px);object-fit:contain;border-radius:12px}
 .record .stamp { font-size: 12px; }
 .record h3 { margin-top: 3px; }
 .record .meta p { margin: 5px 0; color: #3d516a; }
@@ -383,10 +383,10 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 #historySave>div{flex:1;min-width:0}
 #historySave small{line-height:1.4;margin:0}
 #historySave>button{width:auto;max-width:44%;font-size:13px;margin:0}
-.historyVideo{min-height:140px;border-radius:12px;margin:12px 0;background:#edf1f7;display:grid;align-items:center}
-.historyVideo>div{min-width:0;overflow-wrap:anywhere}
-.historyVideo>div:not(:has(video)){padding:14px;color:#4b576c}
-.record .historyVideo video{display:block;background:#10131b;min-height:140px;max-height:min(56vh,440px)}
+.historyMedia{min-height:140px;border-radius:12px;margin:12px 0;background:#edf1f7;display:grid;align-items:center}
+.historyMedia>div{min-width:0;overflow-wrap:anywhere}
+.historyMedia>div:not(:has(video,img)){padding:14px;color:#4b576c}
+.record .historyMedia video{display:block;background:#10131b;min-height:140px;max-height:min(56vh,440px)}
 
 #history #historyBackup{min-height:26px;padding:4px 0 0}
 #history #sync{width:auto;padding:8px 14px;font-size:14px;margin:0}
@@ -395,5 +395,5 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 #history #historyTools{margin-top:6px}
 #historyTools>summary{font-size:13px;padding-block:9px}
 #history .historyKinds{margin-top:6px}
-#history .historyVideo{margin-top:0}
-#history .historyVideo video{background:#10131b}
+#history .historyMedia{margin-top:0}
+#history .historyMedia video{background:#10131b}

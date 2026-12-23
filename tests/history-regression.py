@@ -148,12 +148,12 @@ def exercise(browser, url, mobile):
         # backup through its saved render ID. A reload of the remote rows
         # while the read is pending must not detach the preview.
         page.click('[data-media=image]')
-        records.first.get_by_role('button',name='View',exact=True).click()
+        expect(records.first.get_by_role('button',name='View',exact=True)).to_have_count(0)
         page.wait_for_function('!!window.releasePreview')
         sync('latency')
         page.evaluate('window.releasePreview()')
         page.wait_for_function("document.querySelector('.record img')?.naturalWidth===32")
-        records.first.get_by_role('button',name='Close',exact=True).click()
+        page.click('[data-media=video]')
         expect(loc('.record img')).to_have_count(0)
         page.click('[data-media=all]')
         calls=sync('limited','other')
