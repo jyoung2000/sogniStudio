@@ -2,7 +2,7 @@
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
-Run locally with Docker Compose using `docker compose up -d --build`. Open http://127.0.0.1:8080. For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
+On Unraid, use the [0.35 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
 Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. The two installations have separate queues and galleries. Use the APK for automatic saving to your phone.
 
 ## Settings
@@ -364,12 +364,12 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 ## Unraid
 
-Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.35 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
+Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.34 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-Use the SHA in the release command or review a specific commit on GitHub and substitute its full SHA below. Run this in the Unraid terminal. Set the IP to the server's actual LAN address.
+Run this in the Unraid terminal. The command pins the 0.35 installer and source to the same GitHub revision. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=FULL_GITHUB_COMMIT_SHA
+rev=22a73774ac87cad1d37fbdc7ff11284536a03148
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
@@ -423,7 +423,15 @@ printf 'admin\n%s\n' "$pass" | docker exec -i takechain-studio /node /credential
 unset pass
 ```
 
-The archive uses `/node`. For the Dockerfile or Compose image, use `node` in the command instead. Sign in at [localhost](http://127.0.0.1:8080) as **admin**. Keep that port on loopback and only publish the optional sync port on a trusted LAN. Standalone mode has no tunnel or remote test listener.
+The archive uses `/node`. For the Dockerfile image use `node` instead. For Compose use the following command in the project directory.
+
+```bash
+read -rs -p 'New Studio password (14–128 characters) ' pass && echo
+printf 'admin\n%s\n' "$pass" | docker compose exec -T takechain node /credentials.cjs
+unset pass
+```
+
+Sign in at [localhost](http://127.0.0.1:8080) as **admin**. Keep that port on loopback and only publish the optional sync port on a trusted LAN. Standalone mode has no tunnel or remote test listener.
 
 Reopen the page to view results. Video and image jobs are stored in /data/gallery. To copy all outputs onto the host run
 
