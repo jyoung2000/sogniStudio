@@ -374,10 +374,10 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.34 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-Run this in the Unraid terminal. Replace the revision below with the full 0.36 GitHub commit ID to pin the installer and source to the same revision. Set the IP to the server's actual LAN address.
+Run this in the Unraid terminal. This command pins the installer and the 0.36 source to the same GitHub revision. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=FULL_COMMIT_ID
+rev=b6e7db5878a2611199262ddba6d0f36e033d2b7a
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
