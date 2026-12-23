@@ -48,10 +48,10 @@ async function encoder(wasm,path,blobs){
  }
  return {fs,run}
 }
-async function prepare(wasm,file,duration,last,previousSeconds){
+async function prepare(wasm,file,duration,last,previousSeconds,offset,continuous){
  const inputs=[{name:'input.mp4',data:file}]
  if(last)inputs.push({name:'previous.mov',data:last.data})
- const options={mobile:true,previous:last&&'/raw/previous.mov',previousSeconds}
+ const options={mobile:true,continuous,offset,previous:last&&'/raw/previous.mov',previousSeconds}
  const {fs,run}=await encoder(wasm,'/raw',inputs)
  const input='/raw/input.mp4',name='part.mov',output=blobOutput(fs,name)
  try{run(prepareShot(input,duration,name,options))}catch(e){
@@ -68,7 +68,7 @@ onmessage=async ({data})=>{
    const fs=core.FS
    fs.mkdir('/raw')
    fs.mount(fs.filesystems.WORKERFS,{blobs:[{name:'input.mp4',data:data.lastFrame}]},'/raw')
-   if(!Number.isFinite(data.seconds)||data.seconds<5||data.seconds>15)throw Error('Invalid shot duration.')
+   if(!Number.isFinite(data.seconds)||data.seconds<5||data.seconds>15.09)throw Error('Invalid shot duration.')
    if(core.exec('-loglevel','error','-threads','1','-filter_threads','1','-protocol_whitelist','file','-f','mov',
     '-enable_drefs','0','-use_absolute_path','0','-ss',String(data.seconds-1/24),
     '-i','/raw/input.mp4','-map','0:V:0','-map_metadata','-1','-an',
@@ -88,7 +88,7 @@ onmessage=async ({data})=>{
   for(const [i,duration] of durations.entries()){
    postMessage({status:'Preparing shot '+(i+1)+' of '+files.length})
    const name='part'+i+'.mov'
-   parts.push({name,data:await prepare(wasm,files[i],duration,data.smooth===false?null:parts[i-1],durations[i-1])})
+   parts.push({name,data:await prepare(wasm,files[i],duration,data.smooth===false?null:parts[i-1],durations[i-1],data.offsets?.[i],data.continuous===true&&data.smooth!==false)})
    files[i]=null // Drop the worker's input reference once its part is ready.
    list+='file /parts/'+name+'\nduration '+duration+'\n'
   }

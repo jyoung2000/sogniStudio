@@ -1,8 +1,10 @@
 package studio.takechain.queue;
 
-/** Coordinates the Android service thread and WebView bridge. Only an OS
- * service redelivery or renderer replacement can authorize automatic resume. */
+/** Only one service owner may resume a checkpoint. */
 final class QueueRun {
+ static boolean recent(long age,int boot,int savedBoot,boolean stopped){
+  return !stopped&&boot>=0&&boot==savedBoot&&age>=0&&age<6L*3600000;
+ }
  private String token;
  private boolean pending;
  synchronized boolean active(){return token!=null;}

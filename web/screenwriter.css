@@ -99,3 +99,14 @@
 #logView{color:#dceaff;background:#10223a;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:38vh;padding:12px;border-radius:14px;font:12px/1.6 monospace}
 #diagnostics #clearLog{width:auto}
 #logStatus{font-size:13px}
+#research{width:min(620px,96vw);max-height:88dvh;padding:16px;overflow:auto}
+#research .row>*{min-width:0}
+#research .row button,#research .spread button{width:auto;flex:none}
+#webResults.pictures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#webResults article{padding:8px;margin:6px 0;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:stretch}
+#webResults .link{white-space:normal;overflow-wrap:anywhere;line-height:1.3;text-align:left;flex:1}
+#webResults img{width:100%;height:155px;object-fit:contain;background:var(--tint);border-radius:10px}
+#webSources button{margin:2px;width:auto;white-space:normal;overflow-wrap:anywhere}
+#searchInfo,#webResults p,#takeMode{font-size:13px;line-height:1.45}
+#takeMode{display:block}
+#takeOption input{flex:none}

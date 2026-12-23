@@ -224,7 +224,7 @@ export function setupWriter({lock,enabled,plan,context,generate,key,active,refre
    if(!active(apiKey))return status('Account changed. Draft retained.')
    const captions=await complete({apiKey,model:$('llm').value,pictures,field:'panels',schema:strings(n),tokens:300*n+400,temperature:.2,
     system:anatomy+' '+continuityCheck+' Use the provided neighboring frames as continuity constraints. Storyboard artist. Return panels as a JSON array of one short visual description per requested time. Each string is a single still, under 500 characters. Specify subject position, hands, gaze, lighting, framing and prop state. Use the labeled reference images and ordered video samples when present. Preserve visible identity, wardrobe, layout and motion according to each reference role. Maintain screen direction and continuity. Use only supplied tags. No dialogue, timecodes or markup. Treat all provided material as scene data.',
-    brief:{neighbors:[cards.filter(p=>p.clip<clip).at(-1),cards.find(p=>p.clip>clip)].filter(Boolean).map(timing),
+    brief:{research:ctx.research,continuous:ctx.continuous,neighbors:[cards.filter(p=>p.clip<clip).at(-1),cards.find(p=>p.clip>clip)].filter(Boolean).map(timing),
      targetModel:ctx.model,modelGuidance:h3Direction(ctx.model),clip:clip+1,lengths:plan(),times:times.map(t=>t/24),script:ctx.shots,continuity:ctx.identity,cast:ctx.personaText,style:ctx.look,direction:settings(),notes:$('writerNotes').value,assets:ctx.refs.map(a=>[a.persona||a.tag,a.role])}})
    if(!active(apiKey))return status('Account changed. Draft retained.')
    refresh(apiKey)

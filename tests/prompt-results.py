@@ -20,7 +20,7 @@ def fixture(route):
         return route.fulfill(content_type='text/html', body=body)
     if '/' not in path and path.endswith('.css'):
         return route.fulfill(path=ROOT / 'web' / path)
-    if path in {'saved.js', 'saved-store.js', 'styles.js', 'content-filter.mjs', 'engine.mjs', 'h3.mjs', 'storyboard.mjs'}:
+    if path in {'saved.js', 'saved-store.js', 'styles.js', 'content-filter.mjs', 'engine.mjs', 'continuity.mjs','h3.mjs', 'storyboard.mjs'}:
         return route.fulfill(content_type='text/javascript', path=ROOT / path)
     route.abort()
 

@@ -45,7 +45,7 @@ export async function openHosted(send){
   }
   if(!notify)return decode(await response.text(),id)
  }
- const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.33'},capabilities:{}})
+ const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.34'},capabilities:{}})
  if(!['2025-03-26','2025-06-18','2025-11-25'].includes(init.protocolVersion))throw Error('Unsupported hosted MCP protocol.')
  version=init.protocolVersion
  await call('notifications/initialized',{},true)

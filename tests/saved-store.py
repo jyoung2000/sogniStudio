@@ -14,7 +14,7 @@ class Handler(BaseHTTPRequestHandler):
             mime, body = 'text/html', b'<!doctype html><title>Saved library test</title>'
         elif self.path == '/saved-store.js':
             mime, body = 'application/javascript', module.read_bytes()
-        elif self.path in ('/content-filter.mjs', '/engine.mjs','/h3.mjs','/storyboard.mjs'):
+        elif self.path in ('/content-filter.mjs', '/engine.mjs','/continuity.mjs','/h3.mjs','/storyboard.mjs'):
             mime, body = 'application/javascript', (module.parent/self.path[1:]).read_bytes()
         else:
             self.send_error(404)

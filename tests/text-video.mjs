@@ -97,3 +97,66 @@ test('whole-video timing also works with H3 Reference, keyframes and matching Co
  assert.match(clip.positivePrompt,/Copy the source video in clay/)
  assert.match(clip.positivePrompt,/45–60 of 60/)
 })
+
+import {timeline,continuationModel} from '../continuity.mjs'
+import {assertIncluded} from '../plan-guard.mjs'
+test('continuous H3 starts from text then binds the previous displayed frame to each matching I2V variant',async()=>{
+ for(const model of text){
+  const j={...base,model,continuous:true,shots:['Beat 1: A sailor says "Hello". The blue sail leans east.\nSound: Harbor wind\nBeat 2: The sailor steers left.\nBeat 3: The sailor waves.\nBeat 4: The boat docks.','','','']}
+  const next=continuationModel(j)
+  assertIncluded(j,catalog)
+  assert.throws(()=>assertIncluded(j,catalog.filter(x=>x.id!==next)),/continuation model/)
+  const calls=[],frames=[]
+  const sdk={projects:{async create(p){
+   calls.push(p)
+   return {id:'p'+calls.length,waitForCompletion:async()=>{},jobs:[{getResultData:async()=>new Blob(['ok'])}]}
+  }}}
+  for(let i=0;i<4;i++){
+   await render(j,i,sdk,async()=>{
+    frames[i]=new Blob(['frame'+i],{type:'image/png'})
+    return frames[i]
+   },async()=>{})
+   const p=calls[i],msg=makeMessage('test',p,{type:'video'}),wire=msg.keyFrames[0]
+   assert.equal(msg.billingMode,'subscription')
+   assert.equal(wire.modelID,i?next:model)
+   assert.equal(!!wire.hasReferenceImage,!!i)
+   assert.equal(p.referenceImage,frames[i])
+   assert(!p.keyframes)
+   if(i){
+    assert(!wire.positivePrompt.includes('Hello'))
+    assert.match(wire.positivePrompt,/Harbor wind/)
+    assert.match(wire.positivePrompt,/0.00 seconds/)
+   }
+   if(i===1)assert.match(wire.positivePrompt,/blue sail leans east/)
+  }
+  assert.deepEqual(timeline(j,shotPlan(60)),[0,1,1,1])
+ }
+})
+test('continuous reference clips retain the approved character, pose and motion across all four requests',async()=>{
+ const file=new Blob(['identity']),j={...base,pin:true,continuous:true,model:'minimax-h3-ref2va-fp8_r2v_turbo',
+  refs:[{tag:'@image1',file,kind:'image',role:'Character A'}],promptMode:'shots',
+  shots:['@image1 moves east.','@image1 passes the pier.','@image1 raises her left arm.','@image1 waves.']}
+ assert.deepEqual(timeline(j,shotPlan(60)),[0,2,2,2])
+ assert.deepEqual(timeline(j,[15,8]),[0,0])
+ for(let i=0;i<4;i++){
+  const pose=new Blob(['pose'+i])
+  const sdk={projects:{async create(p){
+   assert.equal(p.referenceImage,file)
+   if(i){
+    assert.equal(p.keyframes[0].image,pose)
+    assert.equal(p.keyframes[0].frameIndex,1)
+    assert(p.positivePrompt.includes(j.shots[i-1].slice(8)))
+   }
+   return {id:'p'+i,waitForCompletion:async()=>{},jobs:[{getResultData:async()=>new Blob(['ok'])}]}
+  }}}
+  await render(j,i,sdk,async()=>pose,async()=>{})
+ }
+})
+test('four unnumbered action paragraphs advance once each without replaying dialogue',async()=>{
+ const j={...base,continuous:true,shots:['Say "Start".\n\nLift the bag.\n\nTurn around.\n\nLeave.','','','']}
+ for(let i=0;i<4;i++){
+  const {positivePrompt}=await sequenceRequest(j,i)
+  assert.equal(positivePrompt.includes('"Start"'),i===0)
+  assert.equal(positivePrompt.includes('Leave.'),i===3)
+ }
+})

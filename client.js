@@ -41,9 +41,11 @@ import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
 import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
+import {setupResearch} from './research.js'
+import {timeline} from './continuity.mjs'
 import {render,sequenceRequest,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
-import {connected,bounded} from './engine.mjs'
+import {connected,bounded,pulseQueue,retryRead} from './engine.mjs'
 import {selection,recoverSelection,pendingJob,canCancel,markCanceled,batchResult,QueueRun} from './queue-recovery.mjs'
 import {readMetadata} from './history-metadata.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
@@ -73,6 +75,16 @@ for(let i=0;i<40;i++)$('shots').insertAdjacentHTML('beforeend','<div hidden><lab
 let promptMode='whole',otherDraft
 const whole=()=>sequence()&&promptMode==='whole'
 const textVideo=()=>sequence()&&isTextSequence($('model').value)
+const continuous=()=>sequence()&&count()>1&&$('continuous').checked
+function takeMode(){
+ $('takeOption').hidden=!sequence()||count()===1
+ $('takeMode').textContent=continuous()?(textVideo()?'Text first, then image to video from the last frame':control()?'Follow source motion':'Carry motion and the last frame'):''
+ $('pin').parentElement.hidden=control()||textVideo()||continuous()
+}
+$('continuous').onchange=()=>{
+ if(continuous()&&!textVideo()&&!control())$('pin').checked=true
+ takeMode()
+}
 const longModel=id=>isSequence(id)||isTextSequence(id)
 function restoreMode(value){
  promptMode=value==='whole'?'whole':'shots'
@@ -112,7 +124,7 @@ const studioWriter=setupWriter({...writerAccess,enabled:()=>sequence()&&!control
  context:()=>{
   const refs=referenceDraft()
   const cast=prepareCast(texts(),$('identity').value.trim(),refs)
-  return {...cast,refs,pin:$('pin').checked,model:$('model').value,look:visual.snapshot()?.direction}
+  return {...cast,refs,research:research.selected(),continuous:continuous(),pin:(continuous()||$('pin').checked),model:$('model').value,look:visual.snapshot()?.direction}
  }})
 function paintPromptMode(){
  studioWriter.sync()
@@ -135,6 +147,7 @@ function paintPromptMode(){
 }
 
 function showShot(i){
+ takeMode()
  paintPromptMode()
  const durations=plan()
  current=whole()||i>=durations.length?0:i
@@ -241,7 +254,7 @@ async function frame(blob,seconds){
  v.src=src
  })
 }
-async function join(files,durations=files.map(()=>15),signal,smooth=true){
+async function join(files,durations=files.map(()=>15),signal,smooth=true,offsets,continuous){
  if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
  for(const [i,file] of files.entries()){
  signal?.throwIfAborted()
@@ -264,7 +277,7 @@ async function join(files,durations=files.map(()=>15),signal,smooth=true){
  signal?.addEventListener('abort',stop,{once:true})
  w.onerror=e=>no(Error(e.message||'Encoder unavailable'))
  w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?status(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
- w.postMessage({files,durations,smooth})
+ w.postMessage({files,durations,smooth,offsets,continuous})
  })
  return blob
  }finally{signal?.removeEventListener('abort',stop);w.terminate()}
@@ -345,7 +358,7 @@ function sourceAsset(){
 function sourceDisplay(){
  const a=sourceAsset()
  $('controlGuide').hidden=!control()
- $('pin').parentElement.hidden=control()||textVideo()
+ takeMode()
  $('videos').parentElement.hidden=imageMode()
  $('audio').parentElement.hidden=control()||imageMode()
  $('refs').parentElement.parentElement.classList.toggle('imageUpload',imageMode())
@@ -498,6 +511,12 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
  $(id).onchange=()=>lock(async()=>{
  const pending=mentionUpload;mentionUpload=null
  const list=[...$(id).files];$(id).value=''
+ await addReferences(id,kind,limit,list,pending)
+ })
+}
+const research=setupResearch({$,button,node,lock,defaultRole:()=>newImageRole(assets),
+ addImage:async(file,role)=>(await addReferences('refs','image',9,[file],null,role))[0]})
+async function addReferences(id,kind,limit,list,pending,role){
  const added=[]
  try{
  const max=kind==='image'&&imageMode()?(currentImageSpec()?.max||16):limit
@@ -508,7 +527,7 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
  if(kind==='video'&&file.size>=(mobile?2:4)*1024**3)throw Error('Choose a source MP4 under '+(mobile?2:4)+' GiB.')
  if(mobile&&file.size>64*1024**2)$('assetmsg').textContent='Copying media into the app…'
  const stored=await keepFile(file)
- const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':newImageRole([...assets,...added])}
+ const a={file:stored,kind,url:URL.createObjectURL(stored),role:kind==='audio'?'Audio':kind==='video'?'Motion':role||newImageRole([...assets,...added])}
  added.push(a)
  if(kind==='video'){
  a.seconds=await duration(a.url);sum+=a.seconds
@@ -542,7 +561,7 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
   insert({tag:added.map(a=>a.tag).join(' ')},false)
   setTimeout(()=>pending.field.focus())
  }
- })
+ return added
 }
 function mentions(s){return s.match(/@[\w-]+/g)||[]}
 function verify(s,refs){
@@ -812,12 +831,12 @@ function improve(expand=false){
   const memory=await learning.context({model:targetModel,media,text:shots.join(' ')})
   if(apiKey!==account.value())return
   const keepWhole=single&&!expand
-  const improved=await writeShots({writer,...studioWriter.writing(files,apiKey),apiKey,memory,model:$('llm').value,
+  const improved=await writeShots({writer,research:research.selected(),...studioWriter.writing(files,apiKey),apiKey,memory,model:$('llm').value,
    shots:keepWhole?[shots[0]]:shots,durations:keepWhole?[+$('length').value]:plan(),
    treatment:single?(expand?'expand':'whole'):undefined,task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
    includeVideoFrames:$('videoVision').checked,assets:files,personas,media,style:$('genre').value,
-   targetModel,workflow:$('workflow').value,segments:sequence()?plan():undefined,matchFrame:sequence()&&$('pin').checked&&!control()&&!textVideo(),instructions:$('writerNotes').value,includePhotos:$('vision').checked})
+   targetModel,workflow:$('workflow').value,segments:sequence()?plan():undefined,continuous:continuous(),matchFrame:sequence()&&!control()&&(continuous()||$('pin').checked&&!textVideo()),instructions:$('writerNotes').value,includePhotos:$('vision').checked})
   if(apiKey!==account.value())return
   void learning.record({id:'draft/'+crypto.randomUUID(),kind:'prompt',model:targetModel,media,text:improved.join('\n')})
   account.generation(apiKey)
@@ -844,7 +863,7 @@ $('previewH3').onclick=()=>lock(async()=>{
  const cast=prepareCast(texts(),$('identity').value.trim(),refs)
  if(!cast.shots[0])throw Error('Write the first action to preview H3.')
  const job={...cast,refs,board:studioWriter.snapshot(refs),model:$('model').value,duration:+$('length').value,promptMode,
-  visualStyle:visual.snapshot(),pin:$('pin').checked&&!control()&&!textVideo(),controlNet:guideSettings()}
+  visualStyle:visual.snapshot(),continuous:continuous(),pin:(continuous()||$('pin').checked)&&!control()&&!textVideo(),controlNet:guideSettings()}
  const list=$('h3Requests')
  list.replaceChildren()
  for(const [i,seconds] of plan().entries()){
@@ -852,7 +871,7 @@ $('previewH3').onclick=()=>lock(async()=>{
   const p=await sequenceRequest(job,i,async file=>file)
   const section=node('details')
   section.open=i===current
-  section.append(node('summary','Clip '+(i+1)+' · '+seconds+'s'),node('pre',p.positivePrompt))
+  section.append(node('summary','Clip '+(i+1)+' · '+seconds+'s'),node('pre',(p.modelId!==job.model?p.modelId+' · previous frame\n':'')+p.positivePrompt))
   list.append(section)
  }
  $('h3Preview').showModal()
@@ -1001,7 +1020,7 @@ async function restore(){
  db=await new Promise((ok,no)=>{const r=indexedDB.open('Takechain03',1);r.onupgradeneeded=()=>r.result.createObjectStore('batch');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
  const list=await new Promise((ok,no)=>{const r=db.transaction('batch').objectStore('batch').get('queue');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})
  for(const j of list){
- if(!['Waiting','Done','Paused','Canceled'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
+ if(!['Waiting','Done','Paused','Canceled','Stopped'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
  jobs.push(j);seq=Math.max(seq,j.id)
  }
  status(list.length?'Queue restored · review before resuming':'Ready for references')
@@ -1192,6 +1211,11 @@ function draw(){
    action('Refresh workflow','refresh')
   }
  }
+ const remaining=groups.get(j.batchId)
+ if(mobile&&!active&&!busy&&remaining?.[0]===j&&j.media==='video'&&
+   (remaining.some(row=>row.completed||row.state!=='Waiting')||jobs.some(row=>row.batchId===j.batchId&&row.state==='Done'))){
+  row.append(button('Resume remaining'+(remaining.length>1?' ('+remaining.length+')':''),()=>lock(()=>batch(true,null,remaining)),'resumeRemaining'))
+ }
  if(j.projectId&&['Interrupted','Stopped'].includes(j.state))row.append(node('small','Resume checks the existing Sogni project first.'))
  if(j.remote||j.projectId)info.append(node('p','Sogni ID '+(j.remote||j.projectId)))
  if(j.screenwriterTest)heading.append(node('small','Screenwriter live test · Unlimited'))
@@ -1327,14 +1351,14 @@ async function enqueue(direct=false){
  }
  await indexInputs(refs)
  const board=sequence()?studioWriter.snapshot(refs):[]
- if(board.length&&plan().some((_,i)=>board.filter(p=>p.clip===i).length+(i&&$('pin').checked?1:0)>2)&&
+ if(board.length&&plan().some((_,i)=>board.filter(p=>p.clip===i).length+(i&&(continuous()||$('pin').checked)?1:0)>2)&&
    !confirm('More than two keyframes in a clip can cost extra. Continue with this storyboard?'))return false
  const videoMode=sequence()?promptMode:undefined
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  const batchId=crypto.randomUUID()
  for(let i=0;i<n;i++){
  const j={batchId,mode,model,media,direction:studioWriter.settings(),board:board.length?board:undefined,disableNSFWFilter:filterOff(),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
- square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
+ square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,continuous:continuous(),smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&(continuous()||$('pin').checked),portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
  await saveJob(j)
@@ -1379,8 +1403,14 @@ function showDirectProgress(){
 }
 $('add').onclick=()=>lock(()=>enqueue())
 $('generateNow').onclick=()=>lock(()=>batch(true))
-$('pause').onclick=()=>{if(mobile){paused=true;void runRecord('delete').catch(()=>{})}else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
-async function batch(direct=false,collect=null){
+$('pause').onclick=()=>{if(mobile){paused=true;Takechain.pauseQueue?.();void runRecord('delete').catch(()=>{})}else server('pause').catch(e=>status(safe(e)));$('pause').textContent='Pausing…'}
+window.tcQueuePulse=pulseQueue
+function reconnecting(){
+ logEvent('reconnect')
+ status('Waiting for a connection · will retry automatically')
+ Takechain.progress($('msg').textContent)
+}
+async function batch(direct=false,collect=null,remaining=null){
  if(makingSheet||previewing)return flash('Finish the current preview first.')
  if(running||serverBusy)return
  const apiKey=key()
@@ -1389,9 +1419,9 @@ async function batch(direct=false,collect=null){
  if(mobile&&Takechain.beginQueue){
   const token=crypto.randomUUID()
   if(!Takechain.beginQueue(token))throw Error('Keep Takechain open and start the queue again. Android could not start background processing.')
-  return withService(token,()=>prepareBatch(apiKey,direct,collect,token))
+  return withService(token,()=>prepareBatch(apiKey,direct,collect,token,remaining))
  }
- return prepareBatch(apiKey,direct,collect)
+ return prepareBatch(apiKey,direct,collect,null,remaining)
 }
 async function withService(token,operation){
  let result=''
@@ -1401,14 +1431,23 @@ async function withService(token,operation){
   try{await runRecord('delete')}finally{Takechain.endQueue(token,result)}
  }
 }
-async function prepareBatch(apiKey,direct,collect,token){
- if(collect)protection.check(collect)
+async function prepareBatch(apiKey,direct,collect,token,remaining){
+ if(remaining){
+  if(!mobile||remaining.some(j=>!jobs.includes(j)||!pendingJob(j)||j.batchId!==remaining[0].batchId))throw Error('The queue changed. Check the selected jobs.')
+  remaining.forEach(j=>protection.check(j))
+  const warning=remaining.some(j=>j.pendingSubmission&&!j.projectId&&!j.remote)?
+   'A submission has no saved ID. Check History first. Continuing could duplicate that render. ':''
+  const cost=remaining.some(j=>j.paid)?' This includes paid jobs using Premium Spark.':''
+  if(!confirm(warning+'Resume only these '+remaining.length+' unfinished video(s)? Completed clips stay in place.'+cost))return
+ }
+ else if(collect)protection.check(collect)
  else if(direct||!jobs.some(pendingJob))protection.check({mode:$('mode').value,model:picked()?.id,media:picked()?.mediaType})
  else for(const j of jobs)if(pendingJob(j))protection.check(j)
  await protection.verify(apiKey)
  let verifiedAt=Date.now()
  directIds=null;note('')
- if(collect)directIds=new Set([collect.uid])
+ if(remaining)directIds=new Set(remaining.map(j=>j.uid))
+ else if(collect)directIds=new Set([collect.uid])
  else if(direct){
   const uids=await enqueue(true)
   if(!uids)return
@@ -1432,7 +1471,13 @@ async function prepareBatch(apiKey,direct,collect,token){
  }
  if(token){
   const saved=await selection(token,work,account.savedKey()===apiKey?apiKey:'',direct,protection.enabled())
+  // A manually resumed, previously stopped job is now approved. Preserve
+  // uncertain submissions until their explicit submission boundary.
+  for(const job of work)if(['Paused','Stopped'].includes(job.state))job.state='Interrupted'
+  await store()
   await runRecord('put',saved)
+  if(saved.owner&&Takechain.armQueue&&!Takechain.armQueue(token))throw Error('Could not save the background run. Check storage and resume.')
+  logEvent('batch_start',work.length,work.reduce((n,j)=>n+j.shots.length-j.completed,0))
  }
  return runMobile(work,apiKey,verifiedAt,direct,token)
 }
@@ -1444,7 +1489,7 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  current=work.find(pendingJob)
  if(current){current.phase='Connecting to Sogni';current.error=null;current.percent=null}
  draw()
- if(work.some(j=>pendingJob(j)&&j.completed<j.shots.length&&j.mode!=='workflow'))client=await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}),activeRun.connection.signal)
+
  for(const j of work){
  if(!pendingJob(j))continue
  if(paused)break
@@ -1453,31 +1498,55 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  try{
  while(j.completed<j.shots.length&&!paused){
  protection.check(j)
- if(protection.enabled()&&Date.now()-verifiedAt>=60000){await protection.verify(apiKey);verifiedAt=Date.now()}
+ if(j.mode!=='workflow'&&(!client||client.apiClient?.socket?.isConnected===false)){
+  client?.dispose?.()
+  client=await retryRead(async()=>{
+   try{return await connected(SogniClient.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'}),signal)}
+   catch(e){
+    if(/network|did not connect|connection|socket|timeout|failed to fetch/i.test(e.message)&&![401,403].includes(e.status))e.retryable=true
+    throw e
+   }
+  },reconnecting,signal)
+ }
+ if(protection.enabled()&&Date.now()-verifiedAt>=60000){
+  await retryRead(()=>protection.verify(apiKey),reconnecting,signal)
+  verifiedAt=Date.now()
+ }
  signal.throwIfAborted()
+ if(paused)break
+ if(account.value()!==apiKey)throw Error('Account changed. Check Queue before resuming.')
  const i=j.completed
  j.phase=null;j.error=null;j.percent=null;j.state='Shot '+(i+1)+' of '+j.shots.length;draw();status('Job '+j.id+' · '+j.state)
  Takechain.progress($('msg').textContent)
- // Until the SDK reports a project ID, an interrupted submission is
- // ambiguous. A recovery must never treat it as a new waiting shot.
- j.pendingSubmission=true
- await store()
- const blob=await render(j,i,client,()=>frame(j.files[i-1],sequencePlan(j)[i-1]),store,apiKey,cutReference,fetch,(phase,percent)=>{
+ // Decoding the previous frame or trimming a reference is safe to repeat.
+ // Mark an ambiguous submission only at the network boundary.
+ const markSubmitting=async()=>{j.pendingSubmission=true;await store()}
+ if(j.mode==='workflow'||j.media==='text')await markSubmitting()
+ else await store()
+ const previousFrame=()=>{
+  const lengths=sequencePlan(j)
+  return frame(j.files[i-1],lengths[i-1]+timeline(j,lengths)[i-1]/24)
+ }
+ const blob=await render(j,i,client,previousFrame,store,apiKey,cutReference,fetch,(phase,percent)=>{
   if(signal.aborted||j.phase===phase&&j.percent===percent)return
   j.phase=phase;j.percent=percent
+  if(phase==='Submitting to Sogni')logEvent('shot_submit',j.id,i+1,j.shots.length)
+  else if(phase==='Checking previous submission')logEvent('shot_resume',j.id,i+1,j.shots.length)
+  else if(/Reconnecting|Retrying download/.test(phase))logEvent('reconnect')
   status('Job '+j.id+' · '+progressLabel(j))
   Takechain.progress($('msg').textContent)
   draw()
- },signal)
+ },signal,markSubmitting)
  signal.throwIfAborted()
  account.generation(apiKey)
  j.pendingSubmission=false;j.phase=null;j.percent=null;j.files.push(blob);j.completed++;if(j.projectId)(j.projectIds??=[]).push(j.projectId);j.projectId=null;await store()
+ logEvent('shot_saved',j.id,j.completed,j.shots.length)
  signal.throwIfAborted()
  if(j.mode==='sequence')draw()
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
  j.state='Exporting';draw();Takechain.progress('Saving job '+j.id)
- const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal,j.smooth!==false):j.files[0]
+ const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal,j.smooth!==false,timeline(j,sequencePlan(j)),j.continuous):j.files[0]
  signal.throwIfAborted()
  j.state='Saving';draw()
  j.ext=extension(result.type,j.media)
@@ -1491,6 +1560,7 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
   j.files=[]
   await store()
  }
+ logEvent('job_saved',j.id,j.completed,j.shots.length)
  pendingLearning();draw()
  }catch(e){if(!signal.aborted)throw e}
  }
@@ -1499,7 +1569,7 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  }catch(e){
  if(activeRun.connection.signal.aborted){status(batchResult(work));return batchResult(work)}
  if(!current||!pendingJob(current))current=work.find(pendingJob)
- if(current){current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
+ if(current){logEvent('render_error');current.state='Stopped';current.phase=null;current.percent=null;current.error=safe(e).replace(/https?:\/\/\S+/g,'[link]');await store()}throw e}
  finally{activeRun=null;running=false;if(!token)Takechain.background(false,'');client?.dispose?.()}
 }
 // The native service can start us after Android reclaimed the whole process,
@@ -1516,7 +1586,8 @@ function recoverQueue(){
   directIds=saved.direct?new Set(saved.ids):null
   if(!work.some(pendingJob))return batchResult(work)
   for(const j of work)if(pendingJob(j))protection.check(j)
-  await protection.verify(key)
+  logEvent('batch_recover',work.filter(pendingJob).length,work.reduce((n,j)=>n+(pendingJob(j)?j.shots.length-j.completed:0),0))
+  await retryRead(()=>protection.verify(key),reconnecting)
   if(account.value()!==key||account.savedKey()!==key)throw Error('Account changed. Check the queue.')
   pendingLearning(work)
   return runMobile(work,key,Date.now(),saved.direct,token)
@@ -2004,6 +2075,7 @@ function resetCreate(){
  studioWriter.restore()
  const medium=$('choices').querySelector('.selected')?.dataset.medium||'video'
  links.reset()
+ research.clear()
  for(const a of assets)URL.revokeObjectURL(a.url)
  assets.length=attached.length=0
  ids={image:0,video:0,audio:0}
@@ -2015,7 +2087,7 @@ function resetCreate(){
  for(const id of ['refs','videos','audio','shotSeeds','writerNotes','brief','plan','cloudSeconds'])$(id).value=''
  for(const f of fields)f.value=''
  for(const el of $('create').querySelectorAll('details'))el.open=false
- for(const id of ['pin','smooth','keepAudio'])$(id).checked=$(id).defaultChecked
+ for(const id of ['pin','smooth','keepAudio','continuous'])$(id).checked=$(id).defaultChecked
  for(const id of ['guide','guideStrength','genre','llm','style','shape'])$(id).selectedIndex=0
  for(const id of ['copies','sourceStart','seconds','width','height','options'])$(id).value=$(id).defaultValue
  for(const id of ['assetmsg','writerStatus','notice','note','timeHint','cutSummary'])$(id).textContent=''
@@ -2423,6 +2495,7 @@ async function reuse(j,trigger){
  if((hasDraftText()||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
  !confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
  links.reset()
+ research.clear()
  for(const a of assets)URL.revokeObjectURL(a.url)
  attached.splice(0,attached.length,...people);assets.splice(0);ids={image:0,video:0,audio:0}
  missingInputs=missing
@@ -2441,6 +2514,7 @@ async function reuse(j,trigger){
  $('guide').value=item.controlNet?.name??'depth'
  $('guideStrength').value=String(item.controlNet?.strength??1).replace(/^0\./,'.')
  $('keepAudio').checked=item.controlNet?.preserveAudio??true
+ $('continuous').checked=item.shots.length<2||item.continuous===true
  $('pin').checked=!!item.pin
  studioWriter.restore(item)
  $('smooth').checked=item.smooth!==false

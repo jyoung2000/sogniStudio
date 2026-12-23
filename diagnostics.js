@@ -4,13 +4,14 @@ const $=id=>document.getElementById(id)
 const storage='takechain.diagnostics.v1'
 const events=new Set(('start visible background online offline script_error unhandled_error network_error chat account history workflow models '+
  'prepare references draft review check complete recovered interrupted writer_failed storage_error reconnect queue render_error '+
- 'storyboard history_sync history_error action_failed validation_error timeout auth_error quota_error filter_error transport_error').split(' '))
+ 'batch_start batch_recover shot_submit shot_resume shot_saved job_saved storyboard history_sync history_error action_failed validation_error timeout auth_error quota_error filter_error transport_error').split(' '))
 const valid=row=>Array.isArray(row)&&row.length>=2&&row.length<=6&&Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<8640000000000000&&events.has(row[1])&&row.slice(2).every(n=>Number.isInteger(n)&&n>=0&&n<=9999999)
 let rows=[],lastQueue
 try{rows=JSON.parse(localStorage.getItem(storage)||'[]').filter(valid).slice(-300)}catch{}
 function report(){
- return 'Takechain 0.33 · '+(window.Takechain?'Android':'Docker')+' · UTC\n'+rows.map(([time,event,...n])=>{
-  const labels=event==='queue'?['jobs','active','done','stopped']:event==='prepare'?['prompts','references','passes']:
+ return 'Takechain 0.34 · '+(window.Takechain?'Android':'Docker')+' · UTC\n'+rows.map(([time,event,...n])=>{
+  const labels=/^batch_/.test(event)?['jobs','rendersLeft']:/^shot_|^job_saved$/.test(event)?['job','shot','of']:
+   event==='queue'?['jobs','active','done','stopped']:event==='prepare'?['prompts','references','passes']:
    event==='complete'?['prompts','ms']:event==='script_error'?['line','column']:['HTTP','ms']
   return new Date(time).toISOString()+'  '+event+n.map((v,i)=>' '+labels[i]+'='+v).join('')
  }).join('\n')

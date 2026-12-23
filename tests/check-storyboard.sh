@@ -10,6 +10,7 @@ node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$TEST_D
 node "$TEST_DIR/test.cjs" & pid=$!
 trap 'kill "$pid" || true; rm -rf "$TEST_DIR"' EXIT
 python -u tests/storyboard.py
+python -u tests/research.py
 python -u tests/screenwriter-vision.py
 python -u tests/prompt-references.py
 python -u tests/cloud-ui.py
@@ -30,3 +31,5 @@ export DATA_DIR="$TEST_DIR/writer-data"
 node --require ./tests/writer-offline.cjs "$TEST_DIR/test.cjs" & pid=$!
 python -u tests/writer-workspace.py
 python -u tests/video-controls.py
+python -u tests/sdk-queue.py
+python -u tests/long-export.py

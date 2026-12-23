@@ -1,4 +1,4 @@
-# Takechain Studio 0.33
+# Takechain Studio 0.34
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -96,11 +96,20 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 
 1. Choose **Video** or **Image**, then select a **Workflow** and model. Video opens on H3 **Reference to video** by default. Supply a visual reference or select **Text to video** for a prompt alone. Tap the model name or **Models** to browse, search or refresh. Workflow categories are suggested from model IDs. Use **All models** for the full media type or **More model types** for audio, 3D and text. Some models need specific SDK options.
 2. Set the output size or duration. For a one-minute H3 video, tap **1 min** and choose landscape, portrait or square. **Custom** accepts 5 seconds to 10 minutes in whole seconds. The five bundled H3 text models, H3 Reference and H3 Control support this timeline.
-3. Add any **References** or personas. With H3 text selected, adding a reference switches to **Reference to video**. This lets the model use the same photos and optional previous-frame guidance across shots. Text-only shots receive the full story and the time interval to render. Characters, motion or sound can change at joins, especially without references.
+3. Add any **References** or personas. With H3 text selected, adding a reference switches to **Reference to video**. Use the same character photos across the timeline and assign each person a separate letter.
 4. Open **Style** to choose a look. **Continue to prompt** collapses the style editor and brings the prompt into view. You can change the style later without losing your text. **More options** contains the batch size and H3 continuity settings.
 5. Write your **Prompt**. Use **One prompt** to describe the whole video, or **Per shot** to enter separate actions using the numbered buttons. Blank later shots continue the last action. Switching between modes keeps separate drafts while editing. Saving or queuing captures the active version. Whole-video prompt sync needs version 0.15 or newer on both clients.
 6. Optionally open **Screenwriter → Improve prompt**. **Write 4 shot prompts** turns a one-minute brief into an editable timeline. Review the result or tap **Undo**. Screenwriter runs only on request and can use Sparks.
 7. Review the copy count, duration and render count. Tap **Generate now** to run this draft, or **Add to queue** to save it for later. Takechain renders up to 15 seconds at a time and joins the results into one video per copy. A minute uses four requests. A 2:01 video uses seven 15-second shots and two 8-second shots. At 10:00 there are 40 requests per copy. Plan limits, GPU availability and charges apply per request.
+
+### Make a continuous minute
+
+1. Select **1 min** and leave **Continuous take** on. H3 generates four clips. With **Text to video**, the first clip uses your chosen H3 text model. Later clips use its matching image-to-video variant with the last visible frame as the opening image. Unlimited only checks both models. Turn the option off to keep text-only generation throughout.
+2. For the strongest character anchor, choose **References → Search character images** or upload your own. Choose one or more views of the same person as **Character A** and use **Character B** for a second person. Tap a reference tag to insert it. H3 Reference keeps the photos throughout and uses a keyframe at frame 1 to carry the closing pose. H3 Control follows the original source timeline.
+3. Describe the action and where it ends. Under **Screenwriter**, choose **Write 4 shot prompts**. Check that the final pose and camera motion of each scene lead into the next. The renderer carries the previous final sentence as starting context when suitable and inherits explicit sound and score cues. For manual timing, use one paragraph per clip separated by blank lines, numbered Beat lines, or Per shot.
+4. Review the full export in Gallery. Each clip is generated separately and visual or sound drift can still occur. Already queued videos keep their original settings.
+
+**Screenwriter → Web search** finds Wikipedia articles. Select **Use in script** to include an excerpt in the current writing and storyboard requests. Remove selected sources with ×. The Images option searches Wikipedia and Wikimedia Commons. Open the linked source to check usage rights. Choose **Add reference** to copy approved imagery into the draft. Normal reference storage and vision settings apply. The searches send the entered terms to those providers without your Sogni key or draft. **Search DuckDuckGo** opens a wider web or image search in your browser. Results there require manual selection and upload.
 
 ### Test Screenwriter with hosted MCP
 
@@ -167,7 +176,7 @@ Screenwriter uses the selected workflow, model, framing and shot lengths. When e
 
 **Queue** shows a numbered tile for every shot. Each tile displays its planned duration and waiting or rendering status. Tap a finished shot to play it, even while later shots are still rendering. **Save shot** saves that individual render. Tap a finished image to enlarge it. For older videos whose original clips have been removed, Queue plays the corresponding time ranges from the full export.
 
-**Gallery → Studio exports** shows one full video per copy. **Watch full video** in Queue jumps to that export. Takechain trims each render to its planned length, normalizes it to 24 fps, joins the stereo audio and encodes one AAC track. **More options → Smooth shot transitions** blends the closing frame into the first four frames of the next shot without reducing the requested duration. Switch it off for hard cuts. **Match the previous closing frame** guides compatible models during generation. A dissolve cannot guarantee consistent faces, voices or movement between independent renders.
+**Gallery → Studio exports** shows one full video per copy. **Watch full video** in Queue jumps to that export. Takechain trims each render to its planned length, normalizes it to 24 fps, joins the stereo audio and encodes one AAC track. Continuous takes trim duplicated opening frames when the model supplies spare frames. **More options → Smooth shot transitions** carries the last 40 ms of audio across each join without shortening the film. With Continuous take off, it blends the previous frame into the first four frames of the next clip. For hard cuts, turn both options off and clear **Match the previous closing frame** on reference models.
 
 New multi-shot jobs keep the original render files in private queue storage. Those files can run slightly longer than their planned durations because the model generates fixed frame counts. They use extra storage until you remove the job. Android can fall back to the joined movie for previews if it runs out of space while saving both. The separate **Saved from Sogni** archive still lists individual account results.
 
@@ -330,7 +339,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.33 APK updates Takechain 2 versions 0.27 through 0.32 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.34 APK updates Takechain 2 versions 0.27 through 0.33 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -345,6 +354,8 @@ Tap **Generate now** or **Run batch** while the app is open. After the queue sta
 
 Use **Settings → Save key** before starting for recovery if Android reclaims the process. If Android restarts the service or replaces the renderer, the service checks its run ID, the saved account key and the approved job list. It retrieves accepted renders using their Sogni IDs and continues from saved clips. Unrelated waiting jobs stay queued. A pause, missing key, changed account, pending approval or uncertain submission requires review. Check Sogni History before manually retrying a job without an ID.
 
+If Android drops the service without restarting it, opening the app within six hours of the original start on the same boot can recover the active selection. A native timer also checks progress when WebView timers stall. Temporary network failures retry reads against the saved project. For a partial Android batch, use **Queue → Resume remaining** on its first unfinished video. The app skips completed copies and unrelated drafts. Check History first if a submission has no saved project ID.
+
 Android may limit background execution, network access or service time. If needed, allow unrestricted battery use for Takechain in your phone settings. Android’s **Stop** or **Force stop**, a reboot or an OS restriction can interrupt a run. Reopen **Queue** and review **Resume batch**. Stopping the app does not cancel a render already accepted by Sogni. For long unattended sessions, start the batch directly in Docker and leave the container running. Closing the browser tab is safe. Android and Docker have separate queues.
 
 The private WebView database stores queued input copies, roles, prompt text, completed shots, job IDs when available, and exports. Queue storage is separate from the native backup index. Keep storage available. Clearing app data or uninstalling removes this queue. Check Sogni before retrying a stopped or interrupted item, because a submitted shot may have completed without being downloaded. Previous locally checkpointed shots are reused. No automatic retry of an uncertain paid submission.
@@ -353,8 +364,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.33-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.33
+    docker load -i Takechain-0.34-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.34
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

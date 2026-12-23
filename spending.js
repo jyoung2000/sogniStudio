@@ -59,14 +59,15 @@ export function spendingProtection({mobile,catalogUI,redraw,account,flash,locked
  }
  async function verify(key){
   if(!enabled)return
-  let subscription
+  let subscription,status
   try{
    const r=await fetch('https://api.sogni.ai/v1/subscriptions/status',{headers:{'api-key':key},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)})
+   status=r.status
    if(!r.ok)throw Error()
    const d=await r.json()
    if(d.status!=='success'||d.error)throw Error()
    subscription=d.data?.subscription
-  }catch{throw Error('Could not verify Unlimited access. Check your connection and API key.')}
+  }catch{throw Object.assign(Error('Could not verify Unlimited access. Check your connection and API key.'),{retryable:!status||status===429||status>=500})}
   if(key!==account().value())throw Error('Account changed. Check your key before running.')
   account().updatePlan(subscription)
   assertActive(subscription)

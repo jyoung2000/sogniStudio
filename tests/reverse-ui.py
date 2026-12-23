@@ -24,7 +24,7 @@ def exercise(browser, directory):
             return route.fulfill(content_type='text/html', body=head+'<button id="open">Start</button>')
         if '/' not in path and path.endswith('.css'):
             return route.fulfill(path=ROOT/'web'/path)
-        if path in {'reverse-ui.js', 'content-filter.mjs', 'engine.mjs', 'h3.mjs', 'storyboard.mjs', 'reverse-engine.js', 'screenwriter.js'}:
+        if path in {'reverse-ui.js', 'content-filter.mjs', 'engine.mjs', 'continuity.mjs','h3.mjs', 'storyboard.mjs', 'reverse-engine.js', 'screenwriter.js'}:
             return route.fulfill(content_type='text/javascript', path=ROOT/path)
         route.abort()
 

@@ -13,7 +13,7 @@ with sync_playwright() as p:
 
     def offline(route):
         filename = route.request.url.split('/')[-1]
-        if filename in ('transport.js', 'screenwriter.js', 'content-filter.mjs'):
+        if filename in ('transport.js', 'screenwriter.js', 'content-filter.mjs', 'continuity.mjs'):
             route.fulfill(path=root / filename, content_type='application/javascript')
         elif filename == '':
             route.fulfill(body='<!doctype html><title>Vision test</title>', content_type='text/html')

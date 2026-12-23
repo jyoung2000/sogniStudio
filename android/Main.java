@@ -55,10 +55,49 @@ public class Main extends Activity {
    java.util.Collections.singletonMap("Content-Security-Policy","default-src 'none'"),
    new ByteArrayInputStream(new byte[0]));
  }
- // Android may redeliver only an already started foreground run. Its random
- // token has no credentials or job information and must match the IDB record.
+ // A receipt is armed only after a saved-key run has committed its exact
+ // approved selection. Never persist media, job details or a key here.
  static final QueueRun run=new QueueRun();
  static long lastRendererLoss;
+ static SharedPreferences receipt(Context c){return c.getSharedPreferences("queue-recovery",MODE_PRIVATE);}
+ static int boot(Context c){
+  return android.provider.Settings.Global.getInt(c.getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,-1);
+ }
+ static void disarm(Context c){receipt(c).edit().clear().commit();}
+ // Some devices reclaim the process without redelivering the service.
+ // Reclaim only our own recent run, in the same boot, on a foreground launch.
+ @Override protected void onResume(){
+  super.onResume();
+  if(working||run.active())return;
+  SharedPreferences saved=receipt(this);
+  String token=saved.getString("token",null);
+  if(token==null)return;
+  try{
+   long started=saved.getLong("started",0);
+   boolean stopped=false;
+   if(android.os.Build.VERSION.SDK_INT>=30){
+    for(android.app.ApplicationExitInfo info:getSystemService(android.app.ActivityManager.class)
+        .getHistoricalProcessExitReasons(getPackageName(),0,10)){
+     if(!getPackageName().equals(info.getProcessName())||info.getTimestamp()<started)continue;
+     int reason=info.getReason();
+     stopped=reason==android.app.ApplicationExitInfo.REASON_USER_REQUESTED||
+             reason==android.app.ApplicationExitInfo.REASON_USER_STOPPED;
+     break;
+    }
+   }
+   long age=android.os.SystemClock.elapsedRealtime()-saved.getLong("elapsed",-1);
+   if(!QueueRun.recent(age,boot(this),saved.getInt("boot",-1),stopped)){
+    disarm(this);return;
+   }
+   if(!run.redeliver(token))return;
+   working=true;
+   startForegroundService(new Intent(this,Runner.class).putExtra("run",token).putExtra("message","Resuming your queue…"));
+   recoverEngine(getApplicationContext());
+  }catch(RuntimeException e){
+   if(run.finish(token))working=false;
+   disarm(this);
+  }
+ }
  static android.app.Notification notice(Context c,String text,boolean ongoing){
   android.app.PendingIntent open=android.app.PendingIntent.getActivity(c,0,
    new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -73,6 +112,23 @@ public class Main extends Activity {
  }
  public static class Runner extends android.app.Service {
   android.os.PowerManager.WakeLock wake;
+  final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
+  // WebView timers can be deferred when the last Activity disappears.
+  // Drive due checks from the service too, using the same one-shot JS timers.
+  final Runnable pulse=new Runnable(){
+   public void run(){
+    if(!run.active())return;
+    if(kept!=null&&trustedDocument)kept.evaluateJavascript("window.tcQueuePulse?.()",null);
+    clock.postDelayed(this,5000);
+   }
+  };
+  @Override public void onTaskRemoved(Intent root){
+   if(run.active()){
+    clock.removeCallbacks(pulse);
+    clock.post(pulse);
+   }
+   super.onTaskRemoved(root);
+  }
   public android.os.IBinder onBind(Intent i){return null;}
   public int onStartCommand(Intent intent,int flags,int id){
    android.app.NotificationManager manager=getSystemService(android.app.NotificationManager.class);
@@ -88,18 +144,20 @@ public class Main extends Activity {
     wake=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"Takechain:queue");
     wake.acquire(6L*3600000);
    }
+   clock.removeCallbacks(pulse);
+   if(run.matches(token))clock.post(pulse);
    if(restored)recoverEngine(getApplicationContext());
    return run.matches(token)?START_REDELIVER_INTENT:START_NOT_STICKY;
   }
   @Override public void onTimeout(int startId,int type){
    stopForeground(STOP_FOREGROUND_REMOVE);
    stopSelf();
-   working=false;run.clear();writerId=null;
+   working=false;run.clear();writerId=null;disarm(this);
    inform(this,"Android paused background processing. Open Queue to review.",false);
    releaseEngine();
    if(screen!=null)screen.attachEngine();
   }
-  public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
+  public void onDestroy(){clock.removeCallbacks(pulse);if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
  }
  static void recoverEngine(Context app){
   if(kept==null){
@@ -110,7 +168,7 @@ public class Main extends Activity {
   // run, the SDK's connection and render timeouts take over.
   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable(){public void run(){
    if(run.expireUnclaimed()){
-    working=false;
+    disarm(app);working=false;
     inform(app,"Open Queue to review interrupted jobs.",false);
     app.stopService(new Intent(app,Runner.class));
    }
@@ -240,7 +298,7 @@ public class Main extends Activity {
     if(retry)recoverEngine(app);
     else{
      if(working){
-      working=false;run.clear();
+      working=false;run.clear();disarm(app);
       inform(app,writerId==null?"Render interrupted. Open Queue to review.":"Screenwriter interrupted. Check the draft before retrying.",false);
       writerId=null;
       app.stopService(new Intent(app,Runner.class));
@@ -444,6 +502,18 @@ public class Main extends Activity {
     libraryReply(id,LibraryLink.error(429,"Library sync is busy. Please try again."));
    }
   }
+  @JavascriptInterface public boolean openSearch(String url){
+   if(!trustedDocument||url==null||url.length()>4096)return false;
+   try{
+    Uri u=Uri.parse(url);
+    if(!"https".equals(u.getScheme()))return false;
+    String host=u.getEncodedAuthority(),path=u.getEncodedPath();
+    if(!("duckduckgo.com".equals(host)&&"/".equals(path)&&u.getQueryParameter("q")!=null)&&
+       !(("commons.wikimedia.org".equals(host)||"en.wikipedia.org".equals(host))&&path.startsWith("/wiki/")))return false;
+    app.startActivity(new Intent(Intent.ACTION_VIEW,u).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    return true;
+   }catch(RuntimeException e){return false;}
+  }
   @JavascriptInterface public boolean saveApiKey(String value){
    synchronized(Keys.class){
     if(!trustedDocument||!new Keys(app).save(value))return false;
@@ -502,18 +572,26 @@ public class Main extends Activity {
   }
   @JavascriptInterface public boolean beginQueue(String token){
    if(!trustedDocument||web!=kept||working||!run.begin(token))return false;
-   working=true;
+   disarm(app);working=true;
    try{
     app.startForegroundService(new Intent(app,Runner.class).putExtra("run",token).putExtra("message","Preparing your batch"));
     return true;
    }catch(RuntimeException e){working=false;run.clear();return false;}
+  }
+  @JavascriptInterface public boolean armQueue(String token){
+   if(!trustedDocument||web!=kept||!run.matches(token))return false;
+   return receipt(app).edit().putString("token",token).putInt("boot",boot(app))
+     .putLong("started",System.currentTimeMillis()).putLong("elapsed",android.os.SystemClock.elapsedRealtime()).commit();
+  }
+  @JavascriptInterface public void pauseQueue(){
+   if(trustedDocument&&web==kept&&run.active())disarm(app);
   }
   @JavascriptInterface public String recoverQueue(){
    return trustedDocument&&web==kept?run.claim():"";
   }
   @JavascriptInterface public void endQueue(String token,String result){
    if(web!=kept||!trustedDocument||!run.finish(token))return;
-   working=false;
+   disarm(app);working=false;
    app.stopService(new Intent(app,Runner.class));
    if(!result.isEmpty())inform(app,result,false);
   }
@@ -546,7 +624,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.33 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.34 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -586,7 +664,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.33 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.34 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

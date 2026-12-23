@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
-import {render,monitor,bounded} from '../engine.mjs'
+import {render,monitor,bounded,retryRead} from '../engine.mjs'
 const data=new Blob(['result'],{type:'video/mp4'})
 const id='submitted-once'
 const completed={id,status:'completed',jobs:[{status:'completed',seed:0,url:'https://example.org/result'}]}
@@ -77,4 +77,55 @@ test('cancel an active workflow without another start, poll, approval or output'
   cancel:async key=>calls.push('cancel '+key)}
  await assert.rejects(render({mode:'workflow',remote:id},0,{workflows},null,async()=>{},null,null,download,()=>{},stop.signal),{name:'AbortError'})
  assert.deepEqual(calls,[id,'cancel '+id])
+})
+test('socket interruption after submission uses the original ID through a status and download outage',async()=>{
+ const calls=[]
+ let checks=0,downloads=0
+ const api={getResult:async key=>{
+  calls.push(key)
+  if(++checks===1)throw new Error('offline')
+  return completed
+ }}
+ const project={id,status:'processing',waitForCompletion:async()=>{throw Error('socket closed')}}
+ const result=await monitor({project,api,id,poll:4,limit:1500,report:()=>{},download:async()=>{
+  if(++downloads===1)throw Error('lost network')
+  return new Response(data)
+ }})
+ assert.equal(result.blob.size,data.size)
+ assert.deepEqual(calls,[id,id,id])
+ assert.equal(downloads,2)
+})
+test('a broken live download can be collected by ID, but withheld media cannot',async()=>{
+ let reads=0
+ const api={getResult:async()=>{reads++;return completed}}
+ const job={getResultData:async()=>{throw Error('download interrupted')}}
+ const project={id,jobs:[job],waitForCompletion:async()=>{}}
+ const opts={project,api,id,poll:4,limit:1500,report:()=>{},download}
+ assert.equal((await monitor(opts)).blob.size,data.size)
+ job.isWithheld=true
+ await assert.rejects(monitor(opts),/withheld/)
+ assert.equal(reads,1)
+})
+test('stop before preparation finishes leaves no ambiguous submission',async()=>{
+ const controls=new AbortController()
+ const j={mode:'sequence',media:'video',model:'minimax-h3-fastvideo-omni-int8_r2v_turbo',
+  duration:30,shots:['One','Two'],refs:[{kind:'image',tag:'@image1',role:'Character A',file:data}],pin:true,completed:1}
+ const client={projects:{create:()=>assert.fail('unexpected creation')}}
+ const before=()=>{j.pendingSubmission=true}
+ await assert.rejects(render(j,1,client,async()=>{throw Error('frame unavailable')},()=>{},'key',null,
+  download,()=>{},controls.signal,before),/frame unavailable/)
+ assert.equal(j.pendingSubmission,undefined)
+ await assert.rejects(render(j,1,client,async()=>data,()=>{},'key',null,download,()=>{},controls.signal,
+  async()=>{before();controls.abort()}),{name:'AbortError'})
+ assert.equal(j.pendingSubmission,true)
+})
+test('preflight retries only temporary outages and respects cancellation',async()=>{
+ let attempts=0
+ const temporary=Object.assign(Error('offline'),{retryable:true})
+ const check=async()=>{if(++attempts<3)throw temporary;return 'verified'}
+ assert.equal(await retryRead(check,()=>{},null,1),'verified')
+ assert.equal(attempts,3)
+ await assert.rejects(retryRead(async()=>{throw Error('denied')},()=>assert.fail('auth retry')),/denied/)
+ const control=new AbortController()
+ await assert.rejects(retryRead(async()=>{throw temporary},()=>control.abort(),control.signal,1),{name:'AbortError'})
 })

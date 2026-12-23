@@ -1,3 +1,4 @@
+const {timeline}=require('./continuity.mjs')
 const {editableFilter}=require('./content-filter.mjs')
 const {validateBoard}=require('./storyboard.mjs')
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
@@ -121,13 +122,14 @@ async function cutVideo(input,start,seconds){
  finally{fs.rmSync(output,{force:true})}
 }
 
-async function stitch(root,plan,signal,smooth){
+async function stitch(root,plan,signal,j){
+ const offsets=timeline(j,plan),smooth=j.smooth!==false
  const parts=[]
  try{
   let list=''
   for(const [i,duration] of plan.entries()){
    const input=root+'/'+i+'.mp4',name='part'+i+'.mov',output=root+'/'+name
-   const options={previous:smooth?parts[i-1]:null,previousSeconds:plan[i-1]}
+   const options={offset:offsets[i],continuous:smooth&&j.continuous===true,previous:smooth?parts[i-1]:null,previousSeconds:plan[i-1]}
    parts.push(output)
    try{await exec(ff,['-y',...prepareShot(input,duration,output,options)],{signal})}catch(e){
     if(signal.aborted||!needsSilence(e.stderr))throw e
@@ -232,7 +234,7 @@ async function processQueue(apiKey,queue){
  const sync=()=>{if(!signal.aborted){j.approval=work.approval;j.waitingReason=work.waitingReason}j.remote=work.remote;j.projectId=work.projectId;j.projectShot=work.projectShot;persist()}
  const blob=await render(work,i,client,async()=>{
  fs.rmSync(root+'/guide.jpg',{force:true})
- await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]-1/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
+ await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]+(timeline(j,plan)[i-1]-1)/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
  return fs.readFileSync(root+'/guide.jpg')
  },sync,apiKey,cutVideo,downloadWorkflow,(phase,percent)=>{
   if(signal.aborted)return
@@ -249,7 +251,7 @@ async function processQueue(apiKey,queue){
  }
  if(j.completed<j.shots.length){j.state='Paused';break}
  j.state='Exporting';message='Saving job '+j.id;persist()
- if(j.mode==='sequence')await stitch(root,plan,signal,j.smooth!==false)
+ if(j.mode==='sequence')await stitch(root,plan,signal,j)
  signal.throwIfAborted()
  j.state='Saving'
  let dest='Takechain-'+j.id+'-'+j.uid.slice(0,8)+'.'+j.ext
@@ -446,7 +448,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.33'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.34'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

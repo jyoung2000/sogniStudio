@@ -54,13 +54,8 @@ export function validateReferences(refs){
   throw Error('Use 2–15 second videos, 15 seconds combined.')
 }
 export const isControl=id=>id==='minimax-h3-ref2va-fp8_v2v_controlnet'
-// Keep to the H3 text workflows whose frame and size grids we support.
-// Other text models still use their own single-request parameters.
-const textModels=new Set([
- 'minimax-h3-fastvideo-int8_t2v_turbo','minimax-h3-fastvideo-int8_t2v_turbo_2stage',
- 'minimax-h3-fl2va-fp8_t2v','minimax-h3-fl2va-fp8_t2v_balanced','minimax-h3-fl2va-fp8_t2v_turbo'
-])
-export const isTextSequence=id=>textModels.has(id)
+import {isTextSequence,continuationModel,continuousAction,frameCount} from './continuity.mjs'
+export {isTextSequence}
 // The queued reference remains whole. Each SDK call gets a fresh cut at the
 // cumulative offset (the two final shots can be shorter than 15 seconds).
 export function sourceWindow(job,index){
@@ -99,6 +94,8 @@ export function sourceWindow(job,index){
 // A whole-video brief stays editable as one string. Derive the beat at
 // render time so resuming a queued job uses the exact same time range.
 function actionFor(j,index,continuation=''){
+ if(j.continuous===true&&j.shots.length>1)
+  return continuousAction(j,index,sequencePlan(j),j.promptMode==='whole'?beatList(j.shots[0],j.shots.length):null)
  if(j.promptMode!=='whole')
   return j.shots[index]||continuation+j.shots.slice(0,index).filter(Boolean).at(-1)
  const plan=sequencePlan(j)
@@ -306,14 +303,16 @@ export function workflowClient(apiKey){
 }
 async function request(j,i){
  const seconds=sequencePlan(j)[i]
- const frames=124+17*Math.max(0,Math.ceil((24*seconds-124)/17))
+ const frames=frameCount(seconds)
  const {width,height}=sequenceSize(j)
  const video={type:'video',numberOfMedia:1,network:'fast',billingMode:'subscription',tokenType:'spark',
   modelId:j.model,frames,generateAudio:true,width,height}
  if(isTextSequence(j.model)){
   const action=actionFor(j,i,'Continue the previous action naturally. ')
   const text=[j.identity,action].filter(Boolean).join('\n')
-  return {...video,positivePrompt:basePrompt(text,j.visualStyle?.direction)}
+  const modelId=i?continuationModel(j):j.model
+  const alignment=modelId===j.model?'':'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.'
+  return {...video,modelId,positivePrompt:basePrompt(text,j.visualStyle?.direction,alignment)}
  }
  validateReferences(j.refs)
  const groups=new Map(),defs=[],retain=[],map=new Map(),images=[],videos=[],audio=[],sound=[]
@@ -394,7 +393,24 @@ ${score}`
  ...(audio.length?{referenceAudio:audio[0].file}:{}),...(audio.length>1?{referenceAudios:audio.slice(1).map(a=>a.file)}:{}),
  ...(videos.length?{referenceVideo:videos[0].file,referenceVideoDurations:videos.map(a=>a.seconds)}:{}),...(videos.length>1?{referenceVideos:videos.slice(1).map(a=>a.file)}:{})}
 }
-export const wait=ms=>new Promise(ok=>setTimeout(ok,ms))
+// A hidden Android WebView may defer its timers. The foreground service
+// wakes the same one-shot callbacks, never a second copy of the queue.
+const deadlines=new Set()
+export function pulseQueue(){
+ const now=performance.now()
+ for(const task of [...deadlines])if(task.due<=now)task.fire()
+}
+function after(ms,callback){
+ const task={due:performance.now()+ms,fire(){
+  if(!deadlines.delete(task))return
+  clearTimeout(handle)
+  callback()
+ }}
+ const handle=setTimeout(task.fire,ms)
+ deadlines.add(task)
+ return ()=>{deadlines.delete(task);clearTimeout(handle)}
+}
+export const wait=ms=>new Promise(ok=>after(ms,ok))
 function expand(x,refs){
  if(typeof x==='string'&&/^@(image|video|audio)\d+$/.test(x)){
  const a=refs.find(a=>a.tag===x);if(!a)throw Error('Missing '+x);return a.file
@@ -507,8 +523,19 @@ async function interruptible(promise,signal){
 export async function bounded(promise,ms,message,signal){
  let timer
  try{return await Promise.race([interruptible(promise,signal),new Promise((_,reject)=>{
-  timer=setTimeout(()=>reject(Error(message)),ms)
- })])}finally{clearTimeout(timer)}
+  timer=after(ms,()=>reject(Error(message)))
+ })])}finally{timer?.()}
+}
+// Retry only connection setup and read-only preflight, never a submission.
+export async function retryRead(read,notify,signal,delay=5000){
+ for(let attempt=0;;attempt++){
+  signal?.throwIfAborted()
+  try{return await read()}catch(e){
+   if(attempt>=9||signal?.aborted||!e?.retryable)throw e
+   notify(attempt+1)
+   await interruptible(wait(Math.min(delay*2**attempt,60000)),signal)
+  }
+ }
 }
 export async function connected(pending,signal){
  try{return await bounded(pending,45000,'Sogni did not connect. Check your network and key, then resume.',signal)}
@@ -522,9 +549,20 @@ const waiting={
 function reason(value){
  return typeof value==='string'&&Object.hasOwn(waiting,value)?waiting[value]:'Waiting for a Sogni worker'
 }
-export async function monitor({project,api,id,media,download,report,signal,poll=25000,limit=90*60000}){
+export async function monitor({project,api,id,media,download,report,signal,poll=25000,limit=90*60000,maxErrors=4}){
  signal?.throwIfAborted()
- let timer,expiry,done=false,downloading=false,lastUpdate=Date.now()
+ let timer,expiry,done=false,downloading=false,lastUpdate=Date.now(),lost=false,checking=false
+ let checkNow
+ const canCheck=id&&typeof api?.getResult==='function'
+ function reconnect(error){
+  if(done||signal?.aborted||!canCheck||error?.terminal||['failed','canceled'].includes(project?.status)||
+     [401,403].includes(error?.status)||filterError(error))throw error
+  lost=true
+  update('Reconnecting to Sogni')
+  checkNow()
+  // Only a verified response for this exact project can finish the shot.
+  return new Promise(()=>{})
+ }
  const subscriptions=[]
  function update(phase,percent){
   if(done)return
@@ -537,47 +575,59 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
   subscriptions.push(typeof off==='function'?off:()=>project.off?.(event,fn))
  }
  function progress(n){
-  if(!downloading&&Number.isFinite(n)&&n>0)update('Rendering',Math.min(100,n))
+  if(!lost&&!downloading&&Number.isFinite(n)&&n>0)update('Rendering',Math.min(100,n))
  }
  async function live(){
   try{await project.waitForCompletion()}
   catch(e){
    const detail=filterError(project.jobs?.[0]?.error)||filterError(e)
    if(detail)throw Object.assign(Error(detail),{terminal:project.status==='failed'})
-   throw e
+   return reconnect(e)
   }
   if(done||downloading)return new Promise(()=>{})
   downloading=true
   const job=project.jobs[0]
   if(job?.isWithheld||withheld(job))throw Error(heldMessage)
   update('Downloading result',100)
-  const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.',signal)
-  return {blob,seed:job.seed}
+  try{
+   const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.',signal)
+   if(!blob?.size)throw Error('Empty download')
+   return {blob,seed:job.seed}
+  }catch(e){
+   downloading=false
+   return reconnect(e)
+  }
  }
  const fallback=new Promise((resolve,reject)=>{
-  expiry=setTimeout(()=>reject(Error('Sogni has not finished. Resume to check this project again.')),limit)
-  if(!id||!api?.getResult){
+  expiry=after(limit,()=>reject(Error('Sogni has not finished. Resume to check this project again.')))
+  if(!canCheck){
    if(!project)reject(Error('Cannot check the earlier project. Check Sogni History.'))
    return
   }
-  let errors=0
+  let errors=0,downloads=0
+  function schedule(delay=poll){
+   timer?.()
+   if(!done)timer=after(delay,check)
+  }
+  checkNow=()=>{if(!checking)schedule(0)}
   async function check(){
    if(done)return
    if(downloading)return
-   if(project&&Date.now()-lastUpdate<poll)return schedule()
+   if(project&&!lost&&Date.now()-lastUpdate<poll)return schedule()
    let data
    try{
+    checking=true
     data=await bounded(api.getResult(id,{kind:media}),25000,'Status timed out',signal)
     if(done||downloading)return
-    if(!data||typeof data.id!=='string'||data.id.toUpperCase()!==id.toUpperCase())throw Error('Project unavailable')
+    if(!data||typeof data.id!=='string'||data.id.toUpperCase()!==id.toUpperCase())return reject(Error('Cannot verify this project. Check Sogni History.'))
     errors=0
    }catch(e){
     if(done||downloading)return
-    if(++errors>=4||[401,403,404,410].includes(e?.status))
+    if(++errors>=maxErrors||[401,403,404,410].includes(e?.status))
      return reject(Error('Cannot verify this project. Check your account and Sogni History before resuming.'))
     update('Reconnecting to Sogni')
-    return schedule()
-   }
+    return schedule(Math.min(60000,poll*errors))
+   }finally{checking=false}
    if(['failed','canceled'].includes(data.status)){
     const error=Error(filterError(data.failure)||filterError(data.jobs?.[0]?.failure)||'Sogni '+(data.status==='canceled'?'canceled this render':'reported a failed render')+'. Review your settings before retrying.')
     error.terminal=true
@@ -597,12 +647,19 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
     const blob=await bounded((async()=>{
      const r=await download(job.url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
      if(!r.ok)throw Error()
-     return r.blob()
+     const file=await r.blob()
+     if(!file.size)throw Error('Empty download')
+     return file
     })(),600000,'Download timed out',signal)
     resolve({blob,seed:job.seed})
-   }catch{reject(Error('Result download failed. Resume to check this project again.'))}
+   }catch{
+    if(done||signal?.aborted)return
+    if(++downloads>=6)return reject(Error('Result download failed. Resume to check this project again.'))
+    downloading=false;lost=true
+    update('Retrying download for the same project')
+    schedule(Math.min(60000,poll*downloads))
+   }
   }
-  function schedule(){if(!done)timer=setTimeout(check,poll)}
   if(project)schedule()
   else void check()
  })
@@ -614,7 +671,7 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
   progress(project.progress)
   return await interruptible(Promise.race([live(),fallback]),signal)
  }finally{
-  done=true;clearTimeout(expiry);clearTimeout(timer)
+  done=true;expiry?.();timer?.()
   for(const off of subscriptions)off()
  }
 }
@@ -639,12 +696,12 @@ async function submitted(request,api,signal){
   throw e
  }
 }
-export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch,report=()=>{},signal){
+export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fetch,report=()=>{},signal,beforeSubmit){
  signal?.throwIfAborted()
  const workflow=j.mode==='workflow'
  const api=workflow?(apiKey?workflowClient(apiKey):client.workflows):client?.projects
  try{
-  return await renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal)
+  return await renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal,beforeSubmit)
  }catch(e){
   if(signal?.aborted){
    const sameShot=(j.projectShot??j.completed??i)===i
@@ -655,7 +712,7 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fet
   throw e
  }
 }
-async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal){
+async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal,beforeSubmit){
  report('Preparing references')
  if(j.media==='text'){
  const r=await fetch('https://api.sogni.ai/v1/chat/completions',{signal,method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,safe_content_filter:j.disableNSFWFilter!==true,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
@@ -674,10 +731,13 @@ async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,si
   p.positivePrompt=framed===p.positivePrompt?styled(framed,j):framed
  }
  if(j.mode==='sequence'&&Number.isSafeInteger(j.seeds?.[i])&&j.seeds[i]>=0)p.seed=j.seeds[i]
+ if(i&&j.mode==='sequence'&&p.modelId!==j.model&&isTextSequence(j.model))p.referenceImage=await frame()
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1},...(p.keyframes||[])]
  // An imported draft cannot change this device preference. Take a
  // snapshot at enqueue time, so a later settings change cannot edit a batch.
  p.disableNSFWFilter=j.disableNSFWFilter===true
+ signal?.throwIfAborted()
+ if(beforeSubmit)await beforeSubmit()
  signal?.throwIfAborted()
  report('Submitting to Sogni')
  project=await submitted(api.create(p),api,signal)
@@ -685,7 +745,7 @@ async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,si
  }else report('Checking previous submission')
  let result
  try{
-  result=await monitor({project,api,id:j.projectId,media:j.media,download,report,signal})
+  result=await monitor({project,api,id:j.projectId,media:j.media,download,report,signal,maxErrors:18})
  }catch(e){
   if(!signal?.aborted&&(e.terminal||['canceled','failed'].includes(project?.status))){j.projectId=null;await checkpoint()}
   throw e

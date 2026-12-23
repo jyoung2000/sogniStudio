@@ -11,6 +11,7 @@ assets = {
     origin+'content-filter.mjs': ('text/javascript', (root/'content-filter.mjs').read_text()),
     origin+'engine.mjs': ('text/javascript', (root/'engine.mjs').read_text()),
     origin+'h3.mjs': ('text/javascript', (root/'h3.mjs').read_text()),
+    origin+'continuity.mjs': ('text/javascript', (root/'continuity.mjs').read_text()),
     origin+'storyboard.mjs': ('text/javascript', (root/'storyboard.mjs').read_text()),
 }
 

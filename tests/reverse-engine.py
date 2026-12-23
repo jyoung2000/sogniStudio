@@ -15,7 +15,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             mime, data = 'text/html', b'<!doctype html><input type="file">'
-        elif self.path in ('/reverse-engine.js', '/screenwriter.js', '/content-filter.mjs', '/engine.mjs', '/h3.mjs', '/storyboard.mjs'):
+        elif self.path in ('/reverse-engine.js', '/screenwriter.js', '/content-filter.mjs', '/engine.mjs', '/continuity.mjs','/h3.mjs', '/storyboard.mjs'):
             mime, data = 'text/javascript', (ROOT/self.path[1:]).read_bytes()
         elif self.path in ('/reverse-frames.js', '/ffmpeg-core.js', '/ffmpeg-core.wasm'):
             mime = 'application/wasm' if self.path.endswith('.wasm') else 'text/javascript'
