@@ -1,4 +1,4 @@
-# Takechain Studio 0.34
+# Takechain Studio 0.35
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -40,6 +40,8 @@ Open **Settings → Unlimited only**. This switch starts off. Turn it on separat
 
 ## Sync your personal libraries
 
+For the Unraid installer with Cloudflare, use [tunnel pairing](#cloudflare-tunnel-and-android). The following steps describe the standalone LAN option.
+
 <img alt="Android pairing form in Library sync" src="docs/link.png" width="300">
 
 Sync is optional and independent of your Sogni key. It shares saved prompts, style presets, favorites and personas including their photos, character sheets and voice recordings. You can keep using either device offline. Pair only devices you trust with the entire library, including entries from other accounts on that installation.
@@ -51,7 +53,7 @@ Sync is optional and independent of your Sogni key. It shares saved prompts, sty
 
 Changes and deletions propagate in both directions. Conflicting offline edits are preserved as separate copies. A suffix distinguishes clashing names and handles. Check your `@mentions` after a merge. Clearing site data does not request a remote deletion. **Unlink phone** removes its stored credentials. **Turn off sync** closes the listener and retains the data. **Replace code** revokes all previous phone pairings.
 
-The pairing code contains a certificate fingerprint and a secret. Android verifies the pinned Docker certificate on the dedicated HTTPS link and stores its pairing credentials separately from the Sogni key using Android Keystore. Synced files are stored in the Docker volume under `/data/library` and in local app/browser storage. These files are not encrypted at rest by Takechain. Protect the volume and its backups. Entries can be up to 200 MiB each. Imported media, render queues, job history, API keys and unsaved drafts stay independent.
+The pairing code contains a certificate fingerprint and a secret. Android verifies the pinned Docker certificate on the dedicated HTTPS link and stores its pairing credentials separately from the Sogni key using Android Keystore. Synced files are stored in the Docker volume under `/data/library` and in local app/browser storage. These files are not encrypted at rest by Takechain. Protect the volume and its backups. Entries can be up to 200 MiB each. Uploaded assets use the separate [asset library](#uploaded-assets). Render queues, job history, API keys and unsaved drafts stay independent.
 
 ## Sensitive content preference
 
@@ -339,7 +341,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.34 APK updates Takechain 2 versions 0.27 through 0.33 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.35 APK updates Takechain 2 versions 0.27 through 0.34 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -362,32 +364,66 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 ## Unraid
 
-For a new installation of Takechain 0.34, start the Unraid array and Docker service. The installer needs the appdata share and outbound internet access for GitHub, Docker Hub, Debian and npm. Review [install-unraid.sh](install-unraid.sh) before running it in the Unraid web terminal.
+Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.35 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-    script=$(curl -fsSL https://raw.githubusercontent.com/jyoung2000/sogniStudio/main/install-unraid.sh) && bash -c "$script"
+Use the SHA in the release command or review a specific commit on GitHub and substitute its full SHA below. Run this in the Unraid terminal. Set the IP to the server's actual LAN address.
 
-The script builds the pinned app revision, starts `takechain-studio` with restart policy `unless-stopped`, and checks the local status endpoint. It stores jobs, references and exports in `/mnt/user/appdata/takechain-studio` under UID 99 and GID 100. A newly created data folder starts with **Unlimited only** enabled. The script can restart its matching container. It leaves a different container of that name or an earlier `takechain-data` volume alone.
+```bash
+rev=FULL_GITHUB_COMMIT_SHA
+script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
+  TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
+```
 
-The UI uses loopback port 18080. Library sync is not published. With SSH enabled on Unraid, run the printed SSH command on your PC, check the destination address, and open http://127.0.0.1:18080 in your browser. Use **Settings → Test API key**, verify **Unlimited only**, and run **Check MCP** before submitting a test clip. Each browser profile keeps its own key. The server keeps rendering if you close the tunnel after a batch starts.
+Set a Studio username and a unique password of 14–128 characters at the hidden password prompts. One owner account protects the whole instance. The password is salted and hashed with scrypt. The private certificate key, login hash and tunnel settings are kept in `/mnt/user/appdata/takechain-access`. Keep both appdata directories private. To replace a forgotten login, rerun the installer with `RESET_LOGIN=1` alongside `TAKECHAIN_LAN_IP`. Signed-in sessions expire after eight hours. Use **Settings → Sign out** on shared workstations and protect your browser profile.
 
-### Optional one-hour support session
+Open [the HTTPS WebGUI](https://192.168.8.119:18443/) or use [the HTTP redirect](http://192.168.8.119:18080/). The LAN certificate is self-signed. Compare its SHA-256 fingerprint with the installer output before accepting it. Do not forward either port to the internet. The new browser address has its own local storage. Save the Sogni key again in Settings on a trusted browser. Server jobs and exports still use the existing data mount. The Unraid profile locks generation to Unlimited, including local requests.
 
-The [diagnostic script](support/takechain-check.sh) is separate from the app. Run `bash support/takechain-check.sh --local` from a checkout on Unraid to inspect the report without connecting a service. It uses the running container’s image in a disposable checker with a read-only root filesystem and temporary scratch space. It requires **Unlimited only** in Docker. No Sogni calls are made. The checker reads the local model list and queue status, tests a synthetic 60-second export and reports counters, frame timing and audio duration. It does not verify your account entitlement, analyze personal media or judge model quality.
+### Cloudflare Tunnel and Android
 
-For remote diagnostics, run the same script without `--local`. Use a dedicated [TRIGGERcmd account](https://www.triggercmd.com/user/computer/create) and enter its agent token at the hidden prompt on Unraid. Client permissions are account-wide. Connect that same account in ChatGPT. Keep the terminal open. A separate, temporary [TRIGGERcmd agent](https://github.com/rvmey/TRIGGERcmd-Agent/blob/master/HEADLESS.md) has one fixed command, **Takechain audit**, with parameters disabled. It reads a one-way pipe. Each request refreshes queue counts. The synthetic test runs at startup. Turning off Unlimited only blocks subsequent reports.
+1. Protect your hostname with a Cloudflare Access self-hosted application. Allow only your identity for browser login. Create a **Service Auth** policy for dedicated service tokens for Android and MCP as needed. Use separate tokens and keep the hostname protected on every path. Do not use Bypass. See [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) and [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
+2. From the LAN session, open **Settings → Remote testing → Cloudflare Tunnel**. Save the hostname, team slug and application AUD. The worker verifies the application token's signature, issuer, audience and expiry. A browser also needs the Studio login.
+3. Attach your existing cloudflared container to the installer network with `docker network connect takechain-private YOUR_CLOUDFLARED_CONTAINER`. In the tunnel's published application route use service type HTTP and origin `http://takechain-studio:8081`. Preserve the original public Host header. Keep the connector on that network when recreating it. Port 8081 is internal. No public port, shell access or Docker socket is needed.
+4. Enable **Settings → Library sync** on Docker and copy its pairing code privately. In Takechain 2 on Android, enter the HTTPS hostname, dedicated Access service token client ID and secret, and the pairing code. Use **Pair with Docker**. Android stores credentials using the Android Keystore and sends them only to the selected HTTPS host without redirects. Never paste these values or a Sogni key into chat. The tunnel does not require publishing port 8787.
+5. Check **Gallery → Asset library**. New uploads download automatically on the paired phone while the app is open. Use **Sync now** to check immediately. Transfers can consume mobile data and storage. A stopped or offline phone catches up on reopening. Removing an asset from the server removes the library copy at the next successful sync. Unlinking clears the phone's Docker asset cache. Existing drafts and queue inputs remain separate.
 
-The service receives connection metadata and requested report output. The provider documents eight months of run history. The agent has no app volume, Docker socket or host shell. No Sogni key, prompt text, media, file paths, job identifiers or raw errors are in the report. Use the app yourself to approve a live test, then request the report again. Changes to the app require a separate deployment.
+### Uploaded assets
 
-Press Ctrl+C in the session terminal to stop. Another terminal can run `docker stop takechain-check-link takechain-check-probe`. Both temporary containers expire within an hour. Remove the temporary computer registration and [revoke its token](https://www.triggercmd.com/user/tokenUsage) when done. The Takechain container stays running.
+**Create → Asset library** or **Gallery → Asset library** opens your saved references. New supported photo, MP4 and audio uploads to Docker are saved under `/data/assets` across browser sessions, accounts and container updates. Wait for uploads to finish. **Import job references** copies available inputs from earlier jobs on demand, including previously deleted references. A missing original cannot be recovered.
+
+Use **Import** for multiple files or a Takechain ZIP, the arrows to reorder, and **Rename**, **Use**, **Export** or **Delete** for an individual item. **Export ZIP** includes all originals in library order. Import supports up to 4 GiB per file or archive and 2,000 archive entries. For larger libraries, export individual files or split the archive. Identical content is stored once. Keep archives private. A separate profile or queue entry may still own another copy.
+
+Default retention is 30 days from import. Expired assets disappear on access and cleanup runs hourly while the worker is up. Turning **Keep assets forever** off gives current assets a fresh 30 days. Changing the setting does not restore expired files. Deleting an asset leaves independent job inputs, persona photos, exports and backups intact.
+
+### Scoped MCP testing
+
+On the LAN WebGUI choose **Settings → Remote testing → Create 15-minute MCP token**. Connect a Streamable HTTP MCP client to `https://YOUR_HOSTNAME/mcp` using these private headers in its secret store.
+
+| Header | Value |
+| --- | --- |
+| Authorization | Bearer followed by a space and the temporary Studio grant |
+| CF-Access-Client-Id | MCP service token client ID |
+| CF-Access-Client-Secret | MCP service token secret |
+
+The client must support custom request headers. The tunnel alone does not connect a chat session. The default tools are `takechain_status` for aggregate counts and `takechain_continuity` for offline request checks over four 15-second segments, with text and reference cases. No file browsing, user prompts, arbitrary command execution or administrative access is provided.
+
+Optional live testing requires a saved key on the LAN browser and explicit approval before creating the token. The worker holds the key in memory. One `takechain_test_h3` attempt allows two subscription Screenwriter calls and one eight-second FastH3 test of a marble rolling into a bell. The worker checks the subscription, model coverage and both quotes. A rejection or an ambiguous quote stops the test. Poll status for progress and inspect the output in the WebGUI. **Revoke remote access**, signing out of the issuing session, a restart or expiry blocks new submissions. A render already submitted can finish. Creating a new grant replaces the previous one.
 
 ## Docker
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.34-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.34
+    docker load -i Takechain-0.35-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.35
 
-Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
+Set the username and password before opening the standalone WebGUI. Run the same command to reset it. For Compose, replace the container name with your running service container name.
+
+```bash
+read -rs -p 'New Studio password (14–128 characters) ' pass && echo
+printf 'admin\n%s\n' "$pass" | docker exec -i takechain-studio /node /credentials.cjs
+unset pass
+```
+
+The archive uses `/node`. For the Dockerfile or Compose image, use `node` in the command instead. Sign in at [localhost](http://127.0.0.1:8080) as **admin**. Keep that port on loopback and only publish the optional sync port on a trusted LAN. Standalone mode has no tunnel or remote test listener.
 
 Reopen the page to view results. Video and image jobs are stored in /data/gallery. To copy all outputs onto the host run
 

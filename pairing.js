@@ -32,9 +32,13 @@ async function request(method,data){
  return result
 }
 
-export function setupPairing(refresh){
+export function setupPairing(refresh,vault){
  const state=$('libraryStatus'),toggle=$('libraryToggle'),code=$('pairCode'),host=$('pairHost')
  const panel=$('libraryPanel')
+ const hostname=()=>host.value.trim().replace(/^https:\/\//i,'').replace(/\/$/,'')
+ const tunnel=()=>/[a-z]/i.test(hostname())
+ const clearPair=()=>{code.value='';$('pairClient').value='';$('pairPassword').value=''}
+ host.oninput=()=>{$('pairCloud').hidden=!tunnel()}
  let config={},active=false,timer,hideTimer,again=false,retries=0
  function clearSecret(){
   clearTimeout(hideTimer)
@@ -80,6 +84,7 @@ export function setupPairing(refresh){
    const {sent,received,copies,failed}=stats
    if(received||copies)await refresh()
    if(copies)again=true
+   if(mobile)await vault.sync(config.hub,request)
    const time=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
    message((config.host?config.host+' · ':'')+time+' · '+sent+' sent · '+received+' received'+
     (failed?' · '+failed+' pending. '+stats.message:''))
@@ -94,7 +99,9 @@ export function setupPairing(refresh){
  }
  async function configure(action){
   clearSecret()
-  const result=mobile?await native(action,host.value.trim(),code.value.trim()):await request('config',{action})
+  const input=mobile&&action==='pair'&&tunnel()?JSON.stringify({code:code.value.trim(),
+   clientId:$('pairClient').value.trim(),secret:$('pairPassword').value.trim()}):code.value.trim()
+  const result=mobile?await native(action,hostname(),input):await request('config',{action})
   if(!mobile&&action==='status'&&localStorage.getItem(pref)!==result.hub)return
   const {enabled,hub,host:address}=result
   config={enabled,hub,host:address}
@@ -102,18 +109,22 @@ export function setupPairing(refresh){
    if(enabled)localStorage.setItem(pref,hub)
    else localStorage.removeItem(pref)
   }
-  code.value=''
+  clearPair()
+  if(mobile){
+   if(enabled)await vault.restore(hub)
+   else await vault.unlink()
+  }
   if(result.code)reveal(result.code)
   if(enabled){message('Connected. Checking for changes…');again=true}
   else message('Sync is off. Existing copies stay on each device.')
  }
- $('pairInfo').textContent=mobile?'On the same Wi-Fi, open Docker → Settings → Library sync. Enter the computer’s private IPv4 address and paste its pairing code.':'Connect Android on your private network. Publish port 8787 to your LAN and keep the web app on localhost. Share the pairing code only with your own devices.'
+ $('pairInfo').textContent=mobile?'Enter the Docker pairing code. For a tunnel, also enter a dedicated Cloudflare Access service token. Assets download automatically while the app is open.':'Pair Android using your Access-protected hostname or private LAN sync port 8787. Only share the code with your own devices.'
  toggle.onclick=()=>perform(async()=>{
   if(config.enabled){
-   if(!confirm(mobile?'Stop syncing this phone? Local and Docker copies will remain.':'Stop sync for every paired device? The library will remain in the Docker volume.'))return
+   if(!confirm(mobile?'Unlink and remove cached Docker assets? Saved profiles, drafts and jobs remain.':'Stop sync for every paired device? The library will remain in the Docker volume.'))return
    await configure(mobile?'unlink':'disable')
   }else{
-   if(!confirm('Merge all saved prompts, styles and personas across accounts, including pictures and voices? Future edits and deletions will sync.'))return
+   if(!confirm('Merge all saved prompts, styles and personas across accounts, including pictures and voices? Edits and deletions sync. Paired phones also download all library assets, including videos.'))return
    message('Connecting…')
    await configure(mobile?'pair':'enable')
   }
@@ -140,5 +151,5 @@ export function setupPairing(refresh){
   }
  })
  setInterval(()=>{if(!document.hidden&&config.enabled)void run()},30000)
- return {hide(){clearSecret();code.value=''}}
+ return {hide(){clearSecret();clearPair()}}
 }

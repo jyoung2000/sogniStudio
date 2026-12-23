@@ -60,6 +60,7 @@
 </div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span><button class=hintButton aria-label="Reference limits" aria-expanded=false aria-controls=refHint>i</button></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Elements</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
+<button id=openAssets class=link>Asset library</button>
 <button id=findImages class=link>Search character images</button>
 <select id=personaPick aria-label="Add a saved persona"><option value="">Add a persona…</option></select>
 <small hidden id=elementMap></small>
@@ -241,6 +242,12 @@
 <div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
 <div id=historyList></div></section>
 <section id=gallery hidden><h1 class=pageTitle>Gallery</h1>
+<article><details id=assetLibrary><summary>Asset library <span id=assetCount></span></summary>
+<div id=assetControls hidden><div class=vaultTools><button id=importAssets>Import</button><button id=recoverAssets>Import job references</button><input hidden id=assetFiles type=file multiple accept="image/png,image/jpeg,image/webp,video/mp4,audio/*,.zip">
+<a id=exportAssets href="/assets/export" download>Export ZIP</a></div>
+<label><input type=checkbox id=assetForever> Keep assets forever</label>
+<small id=retentionInfo></small></div>
+<p role=status id=assetStatus></p><div id=assetGrid></div></details></article>
 <article><h2>Studio exports</h2><p id=emptyGallery>Completed videos, images and audio will appear here.</p><div id=preview></div><div id=output></div></article>
 <article id=backupGallery>
 <div class=spread><div class="row backupHeading" data-icon=backup><h2>Saved from Sogni</h2></div><button id=manageBackup class=link>Manage</button></div>
@@ -257,6 +264,26 @@
 <div class=keyActions><button id=testKey class=primary disabled>Test API key</button><button id=saveKey disabled>Save key</button></div>
 <small id=saveStatus role=status></small>
 <p id=keyStatus role=status aria-live=polite></p>
+</article>
+<article id=accessPanel hidden>
+<div class=spread><h2>Remote testing</h2><button class=link id=logOutStudio>Sign out</button></div>
+<p id=remoteState role=status></p>
+<small id=remoteAddress></small>
+<div id=accessLocal>
+<details><summary>Cloudflare Tunnel</summary>
+<p>Set up Cloudflare Access first. Use the public hostname without https:// and preserve it at the origin.</p>
+<label>Public hostname<input id=cf_hostname placeholder="studio.example.com" autocomplete=off></label>
+<label>Team slug<input id=cf_team placeholder="my-team" autocomplete=off></label>
+<label>Application AUD<input id=cf_audience placeholder="64 hexadecimal characters" autocomplete=off></label>
+<div class=row><button id=cfSave>Save</button><button id=cfOff>Disable tunnel</button></div>
+</details>
+<label class=spread>Allow one live FastH3 test<input id=permitH3 type=checkbox></label>
+<button class=primary id=newGrant>Create 15-minute MCP token</button>
+<div id=grantBox hidden><small>Copy once. Keep this bearer token private.</small>
+<div class=row><input id=grantCode type=password readonly autocomplete=off aria-label="Temporary MCP token"><button id=copyGrant>Copy</button></div></div>
+</div>
+<button id=stopRemote hidden>Revoke remote access</button>
+<small id=accessNote role=status></small>
 </article>
 <article id=diagnostics>
 <details><summary>Live logs</summary>
@@ -303,7 +330,9 @@
 <div class=spread><h2>Library sync</h2><span id=libraryBadge>Off</span></div>
 <p id=pairInfo></p>
 <div id=pairForm hidden>
-<label for=pairHost>Computer’s LAN address</label><input id=pairHost placeholder="192.168.1.25" inputmode=decimal autocomplete=off maxlength=15>
+<label for=pairHost>Docker LAN IP or tunnel hostname</label><input id=pairHost placeholder="studio.example.com or 192.168.1.25" inputmode=url autocomplete=off autocapitalize=none maxlength=253>
+<div id=pairCloud hidden><label for=pairClient>Access service token client ID</label><input id=pairClient autocomplete=off autocapitalize=none maxlength=160>
+<label for=pairPassword>Access service token secret</label><input type=password id=pairPassword autocomplete=off maxlength=256></div>
 <label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off spellcheck=false maxlength=90>
 </div>
 <div class=keyActions><button id=libraryToggle>Enable library sync</button><button id=libraryNow hidden>Sync now</button></div>

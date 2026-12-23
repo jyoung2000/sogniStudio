@@ -12,7 +12,7 @@ const limit=600*1024
 const chunkSize=384*1024
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
 const kinds=new Set(['prompt','style','persona'])
-const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk'])
+const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk','/library/assets','/library/asset'])
 const secret=()=>crypto.randomBytes(32).toString('base64url')
 const privateNet=new (require('node:net').BlockList)()
 for(const [host,bits] of [['127.0.0.0',8],['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10]])privateNet.addSubnet(host,bits)
@@ -163,7 +163,8 @@ function library(root){
  }
 }
 
-function createSyncHub({dir,port=8787}){
+function createSyncHub({dir,port=8787,assetStore}){
+ const tunnel=Symbol('Access-verified sync')
  const root=path.join(dir,'library'),file=path.join(root,'hub.json')
  let state,access,listener,closed=false
  function persist(next){
@@ -237,7 +238,7 @@ function createSyncHub({dir,port=8787}){
   if(!remote)return
   const received=Buffer.from(req.headers.authorization||'')
   const wanted=Buffer.from('Bearer '+state.token)
-  if(remote!==listener||!privateNet.check(req.socket.remoteAddress)||
+  if((remote!==tunnel&&(remote!==listener||!privateNet.check(req.socket.remoteAddress)))||
      received.length!==wanted.length||!crypto.timingSafeEqual(received,wanted))
    throw new Failure(401,'Check the pairing code.')
  }
@@ -260,7 +261,10 @@ function createSyncHub({dir,port=8787}){
    }else{
     // Rotation or disabling during an upload also invalidates that request.
     authorize(req,remote)
-    result=access(state.hub,route,body)
+    if(route==='/library/assets'||route==='/library/asset'){
+     if(!assetStore)throw new Failure(404,'Assets unavailable.')
+     result=assetStore.sync(route,body)
+    }else result=access(state.hub,route,body)
    }
    res.end(JSON.stringify(result))
   }catch(error){
@@ -273,6 +277,7 @@ function createSyncHub({dir,port=8787}){
  }
  return {
   handle:(req,res)=>serve(req,res,null),
+  tunnel:(req,res)=>serve(req,res,tunnel),
   async close(){closed=true;await control;await stop()}
  }
 }

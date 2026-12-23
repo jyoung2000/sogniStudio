@@ -265,7 +265,7 @@ export async function initPersonas({onUse,onClose,enhance,generateSheet,flash}) 
         input.value=''
         if(!files.length)return
         guard(async()=>{
-          try{await fn(files);changed();draw()}
+          try{await fn(files);window.dispatchEvent(new CustomEvent('assetupload',{detail:files}));changed();draw()}
           finally{if(!p.photos.length&&!p.sheet)optIn.checked=false}
         })
       }

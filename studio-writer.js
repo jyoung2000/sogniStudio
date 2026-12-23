@@ -153,7 +153,7 @@ export function setupWriter({lock,enabled,plan,context,generate,key,active,refre
    cut.onchange=()=>p.cut=cut.checked
    const picker=document.createElement('input')
    picker.type='file';picker.accept='image/jpeg,image/png,image/webp'
-   picker.onchange=()=>{const file=picker.files[0];if(file)lock(async()=>{p.file=await resize(file);render();status('Image attached locally.')})}
+   picker.onchange=()=>{const file=picker.files[0];if(file)lock(async()=>{p.file=await resize(file);window.dispatchEvent(new CustomEvent('assetupload',{detail:[file]}));render();status('Image attached locally.')})}
    const pick=button(p.file?'Replace image':'Upload image',()=>picker.click(),'uploadFrame')
    picker.hidden=true
    picker.setAttribute('aria-label','Upload still')

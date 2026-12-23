@@ -380,7 +380,7 @@ export const criticInstruction='\nYou are now the script critic and continuity s
 
 import {takeDirection} from './continuity.mjs'
 export async function writeShots({
-  continuous = false, research,
+  continuous = false, research, dispatch,
   apiKey, model, shots, durations = [], task = 'all', continuity = '', assets = [],
   personas = [], media = 'video', style = '', instructions = '', targetModel = '', includePhotos = true,
   includeVideoFrames = true, visualStyle, aspectRatio, currentShot, memory, treatment, workflow, segments, matchFrame, director, anchors = [], boardVision = false, beforeCritic, writer
@@ -480,10 +480,11 @@ export async function writeShots({
   }
   const validation={shots,plan,structured,split,clipCount:clips.length,instructions,treatment,task,allowed:[...tags]}
   const studio=director?.mode==='Studio'
-  if(writer)request.dispatch=writer.prepare(validation,studio)
+  if(dispatch)request.dispatch=dispatch
+  else if(writer)request.dispatch=writer.prepare(validation,studio)
   let result=await complete(request)
   if(studio&&!writer?.reviewed){
-    delete request.dispatch
+    if(!dispatch)delete request.dispatch
     writer?.stage('review')
     beforeCritic?.()
     result=await complete({...request,temperature:.12,

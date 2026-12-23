@@ -9,3 +9,12 @@ tooling
 .agents
 .codex
 .mcp.json
+
+*.p12
+*.pem
+*.key
+*.apk
+*.idsig
+*.tar.gz
+.env.*
+.keys

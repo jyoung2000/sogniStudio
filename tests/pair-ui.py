@@ -111,7 +111,7 @@ def exercise(desktop, phone, url):
         page.set_default_timeout(10000)
         def route(request):
             req=request.request
-            if req.url.startswith(url) and (req.method=='GET' or req.url.startswith(url+'library/')):
+            if req.url.startswith(url) and (req.method=='GET' or req.url.startswith(url+'library/') or req.url.startswith(url+'assets/')):
                 return request.continue_()
             errors.append('unexpected network request')
             request.abort()
@@ -185,6 +185,15 @@ def exercise(desktop, phone, url):
     expect(phone.locator('#personas')).to_contain_text('Copper coat')
     phone.click('#personaUse')
     expect(phone.locator('#cast .tag')).to_have_text('@Nova')
+    phone.click('[data-tab=gallery]')
+    phone.click('#assetLibrary summary')
+    expect(phone.locator('.vaultCard strong')).to_have_text('cover.png')
+    expect(phone.locator('.vaultCard button')).to_have_text('Use')
+    assert phone.locator('.vaultCard img').evaluate('el=>el.src.startsWith("blob:")')
+    desktop.click('[data-tab=gallery]')
+    desktop.click('#assetLibrary summary')
+    desktop.click('.vaultCard button:text("Delete")')
+    expect(phone.locator('.vaultCard')).to_have_count(0,timeout=12000)
 
     phone.click('[data-tab=settings]')
     phone.click('#libraryToggle')

@@ -13,7 +13,8 @@ const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=pro
 fs.mkdirSync(dir+'/gallery',{recursive:true})
 const archive=createArchive({dir})
 const {createSyncHub}=require('./sync-server.cjs')
-const syncHub=createSyncHub({dir})
+const assetStore=require('./asset-store.cjs').createAssetStore({dir,jobs:()=>jobs})
+const syncHub=createSyncHub({dir,assetStore})
 const {pendingJob,canCancel,markCanceled,batchResult,QueueRun}=require('./queue-recovery.mjs')
 let activeRun
 let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
@@ -27,7 +28,9 @@ function locationOf(j){return dir+'/'+j.uid}
 // One policy protects every tab and queued job sharing the Docker volume.
 // A malformed preference must never silently permit spending.
 const policyFile=dir+'/unlimited-only.json'
-let unlimitedOnly=fs.existsSync(policyFile)&&fs.readFileSync(policyFile,'utf8').trim()!=='false'
+const accessDir=process.env.TAKECHAIN_HTTPS_DIR
+const loginRequired=!!accessDir||process.env.TAKECHAIN_REQUIRE_LOGIN==='1'
+let unlimitedOnly=!!accessDir||fs.existsSync(policyFile)&&fs.readFileSync(policyFile,'utf8').trim()!=='false'
 let interactive=0
 const writers=require('./writer-server.cjs').writerJobs()
 async function readJSON(req,limit){
@@ -43,6 +46,7 @@ async function readJSON(req,limit){
 }
 async function setPolicy(req){
  const data=await readJSON(req,256)
+ if(accessDir&&data?.enabled!==true)throw Error('Remote access requires Unlimited only.')
  if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw Error('Choose whether to use Unlimited only.')
  if(running||interactive||writers.active())throw Error('Wait for the current requests to finish before changing Unlimited only.')
  write(policyFile,JSON.stringify(data.enabled))
@@ -82,7 +86,7 @@ async function protectedChat(req,k){
  await verifySubscription(k)
  return JSON.stringify(body)
 }
-function status(){return {unlimitedOnly,running,message,activeUids:activeRun?.jobs.map(j=>j.uid)||[],jobs:jobs.map(j=>({...j,params:j.params}))}}
+function status(){return {unlimitedOnly,...(loginRequired?{loginRequired:true}:{}),...(accessDir?{unlimitedLocked:true}:{}),running,message,activeUids:activeRun?.jobs.map(j=>j.uid)||[],jobs:jobs.map(j=>({...j,params:j.params}))}}
 // Keep the original input files in place for History. The gallery contains
 // exported results only. Never copy a large source timeline on completion.
 function finishFiles(j){
@@ -179,7 +183,8 @@ async function cancelJobs(req){
  activeRun?.stopCanceled()
  message=targets.length===1?'Job '+targets[0].id+' canceled':targets.length+' jobs canceled'
 }
-async function startQueue(apiKey,queue=jobs){
+async function startQueue(apiKey,queue=jobs,beforeSubmit){
+ if(running)throw Error("Batch is running")
  queue=queue.filter(pendingJob)
  if(!queue.length)throw Error('No pending jobs.')
  // Preflight the complete requested set before a single item reaches Sogni.
@@ -191,7 +196,7 @@ async function startQueue(apiKey,queue=jobs){
   try{await verifySubscription(apiKey)}
   catch(e){activeRun=null;running=false;message=e.message;throw e}
  }
- void processQueue(apiKey,queue)
+ void processQueue(apiKey,queue,beforeSubmit)
 }
 // Use the archive's public-address validation on every signed download and
 // redirect. A workflow artifact URL must never receive the account key.
@@ -199,7 +204,7 @@ async function downloadWorkflow(url){
  const stream=await storage(url,AbortSignal.timeout(10*60*1000))
  return new Response(stream,{headers:{'content-type':stream.headers['content-type']||'application/octet-stream'}})
 }
-async function processQueue(apiKey,queue){
+async function processQueue(apiKey,queue,beforeSubmit){
  let verifiedAt=Date.now()
  let current,client
  try{
@@ -239,7 +244,7 @@ async function processQueue(apiKey,queue){
  },sync,apiKey,cutVideo,downloadWorkflow,(phase,percent)=>{
   if(signal.aborted)return
   j.phase=phase;j.percent=percent;message='Job '+j.id+' · '+phase
- },signal)
+ },signal,beforeSubmit)
  signal.throwIfAborted()
  const ext=j.mode==='sequence'?'mp4':extension(blob.type,j.media)
  const bytes=Buffer.from(await blob.arrayBuffer())
@@ -353,17 +358,18 @@ function file(req,res,p,type=types[p.split('.').pop()]||'application/octet-strea
  res.writeHead(range?206:200,{'Content-Type':type,'Accept-Ranges':'bytes','Content-Length':end-start+1,...(range?{'Content-Range':'bytes '+start+'-'+end+'/'+size}:{})})
  fs.createReadStream(p,{start,end}).on('error',()=>res.destroy()).pipe(res)
 }
-http.createServer(async(req,res)=>{
+async function app(req,res,authorized=false){
  const p=req.url,k=req.headers['api-key']
  res.setHeader('Content-Security-Policy',"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' https: blob: data:; media-src 'self' https: blob: data:; connect-src 'self' https: blob: data: wss://socket.sogni.ai")
  res.setHeader('Referrer-Policy','no-referrer')
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff')
  try{
- if(!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host)||req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw Error('Local use only')
+ if(!authorized&&(!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host)||req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host))throw Error('Local use only')
  if(req.method==='GET'&&(p==='/'||/^\/[\w.-]+\.(js|mjs|css|wasm|html|json)$/.test(p)))return file(req,res,p==='/'?'web/index.html':'web'+p)
  if(req.method==='GET'&&['/style-stock.webp','/style-bikes.webp'].includes(p))return file(req,res,'web'+p)
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.method==='GET'&&p.startsWith('/shot/'))return shotFile(req,res,p)
+ if(p.startsWith('/assets/')&&(req.method==='GET'||req.headers['x-takechain']==='1'))return await assetStore.handle(req,res,readJSON,file)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
  if(p==='/writer-result'&&req.method==='GET')return writers.result(req,res,k)
  if(req.method==='POST'&&p==='/mcp-read')return await require('./mcp-server.cjs').hostedRead(req,res,k,await readJSON(req,65536))
@@ -448,7 +454,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.34'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.35'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }
@@ -481,4 +487,32 @@ http.createServer(async(req,res)=>{
  }else throw Error('Invalid action')
  res.setHeader('Content-Type','application/json');res.end(JSON.stringify(status()))
  }catch(e){res.writeHead(400);res.end(JSON.stringify({error:e.message.slice(0,200)}))}
-}).listen(8080,'0.0.0.0')
+}
+if(accessDir){
+ const busy=()=>running||interactive>0||writers.active()
+ const mcp=require('./remote-tests.cjs').remoteTests({
+  models,busy,enabled:()=>unlimitedOnly,verify:verifySubscription,
+  status:()=>({unlimitedOnly,running,jobs:jobs.length,completed:jobs.filter(j=>j.state==='Done').length,
+    interrupted:jobs.filter(j=>['Stopped','Interrupted','Paused'].includes(j.state)).length}),
+  submit:async(job,key,guard)=>{
+   guard()
+   if(busy())throw Error('Busy')
+   assertIncluded(job,models)
+   job.id=1+Math.max(0,...jobs.map(j=>j.id))
+   fs.mkdirSync(locationOf(job))
+   jobs.push(job)
+   persist()
+   await startQueue(key,[job],guard)
+  }
+ })
+ require('./secure-access.cjs').start({app,sync:syncHub.tunnel,dir:accessDir,lan:process.env.TAKECHAIN_LAN_IP,mcp,readJSON})
+ // Only a liveness and idle check inside the container. No admin API here.
+ http.createServer((req,res)=>{
+  if(req.method!=='GET'||req.url!=='/health'){res.writeHead(404);return res.end()}
+  res.setHeader('Content-Type','application/json')
+  res.end(JSON.stringify({version:'0.35',busy:busy()||mcp.working()||assetStore.busy(),unlimitedOnly}))
+ }).listen(8080,'127.0.0.1')
+}else if(loginRequired){
+ const gate=require('./secure-access.cjs').createAccess({app,local:true,dir:dir+'/.access'})
+ http.createServer(gate.lan).listen(8080,'0.0.0.0')
+}else http.createServer((req,res)=>app(req,res)).listen(8080,'0.0.0.0')

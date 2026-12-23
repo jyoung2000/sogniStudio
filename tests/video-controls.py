@@ -24,6 +24,11 @@ def exercise(page, bundle, mobile):
                 return route.fulfill(path=bundle, content_type='application/javascript')
             if asset.parent == WEB and asset.is_file():
                 return route.fulfill(path=asset)
+        if not mobile and url.netloc == 'studio.test' and url.path == '/assets/upload':
+            assert route.request.method == 'POST'
+            assert 'api-key' not in route.request.headers
+            assert route.request.headers['x-takechain'] == '1'
+            return route.fulfill(json={'items': [], 'forever': False})
         errors.append(route.request.url)
         route.abort()
 

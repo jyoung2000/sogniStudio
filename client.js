@@ -1,3 +1,5 @@
+import {setupAssets} from './asset-library.js'
+import {accessControls} from './access-ui.js'
 import {highlightReferences} from './prompt-references.js'
 import {filterOff,setFilterOff,filterKey,editableFilter} from './content-filter.mjs'
 import {setupFeedPlayback} from './feed-playback.js'
@@ -501,7 +503,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#accessPanel #stopRemote,#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){logError(e);note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -516,7 +518,7 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
 }
 const research=setupResearch({$,button,node,lock,defaultRole:()=>newImageRole(assets),
  addImage:async(file,role)=>(await addReferences('refs','image',9,[file],null,role))[0]})
-async function addReferences(id,kind,limit,list,pending,role){
+async function addReferences(id,kind,limit,list,pending,role,reuse=false){
  const added=[]
  try{
  const max=kind==='image'&&imageMode()?(currentImageSpec()?.max||16):limit
@@ -561,6 +563,7 @@ async function addReferences(id,kind,limit,list,pending,role){
   insert({tag:added.map(a=>a.tag).join(' ')},false)
   setTimeout(()=>pending.field.focus())
  }
+ if(!reuse)await vault.remember(list)
  return added
 }
 function mentions(s){return s.match(/@[\w-]+/g)||[]}
@@ -905,6 +908,11 @@ $('undo').onclick=()=>{
  previous=null;$('undo').disabled=true;$('writerStatus').textContent='Original draft restored.'
 }
 const mobile=!!window.Takechain,api='https://api.sogni.ai/v1/'
+const vault=setupAssets({flash,open:()=>tab('gallery'),use:(file,kind)=>lock(async()=>{
+ const id=kind==='image'?'refs':kind==='video'?'videos':'audio'
+ await addReferences(id,kind,kind==='image'?9:3,[file],null,null,true)
+ tab('create')
+})})
 $('help').textContent=mobile?'The queue stays on this phone. Start a batch, then leave the screen. Finished videos go to Movies/Takechain.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
 let catalog=[],templates=[],tools=[],source='Bundled',serverBusy=false
 const picked=()=>catalog.find(x=>x.id===(sequence()?$('model'):$('pick')).value)
@@ -1618,12 +1626,12 @@ async function init(){
  $('generateNow').disabled=$('add').disabled=$('run').disabled=true
  await account.ready
  await profileReady
- if(!mobile)await server('status')
+ if(!mobile&&(await server('status')).loginRequired)void accessControls(account)
  const models=await (await fetch('models.json')).json()
  tools=await (await fetch('tools.json')).json()
  $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
  personaOptions()
- pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]).then(personaOptions))
+ pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]).then(personaOptions),vault)
  if(mobile){await restore();pendingLearning();navigator.storage?.persist?.().catch(()=>{})}
  else{
  const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
@@ -1684,6 +1692,7 @@ function tab(name){
  }
  if(name==='create')personaOptions()
  if(name==='models')catalogUI.open()
+ if(name==='gallery'&&$('assetLibrary').open)void vault.refresh()
  if(name!=='settings')pairing?.hide()
  backup?.visible(name)
  window.scrollTo(0,0)

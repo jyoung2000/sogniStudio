@@ -199,6 +199,7 @@ export function setupCloudInputs({key,lock,flash,protection,account,keepFile=f=>
    checkDraft()
    const upload=await uploadCloudSource(stored,field.kind,apiKey)
    checkDraft()
+   window.dispatchEvent(new CustomEvent('assetupload',{detail:[f]}))
    originals.set(upload.cloudUrl,{...upload,kind:field.kind,role:field.label,cloudSlot:field.slot,name:f.name,file:stored})
    url.value=upload.cloudUrl;set(url.value);check()
    const active=bindings(read(),originals)

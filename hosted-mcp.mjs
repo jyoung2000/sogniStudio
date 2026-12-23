@@ -24,7 +24,7 @@ export function requireCovered(data){
  const q=data?.quote??data
  if(q?.available!==true||q.covered_by_subscription!==true||
    data?.available===false||data?.covered_by_subscription===false||
-   [data,q].some(v=>v?.requires_approval||v?.approval||v?.billing_mode==='tokens'||
+   [data,q].some(v=>v?.requires_approval||v?.approval||[v?.billing_mode,v?.billingMode].some(mode=>mode!=null&&mode!=='subscription')||
     v?.premium===true||v?.model&&v.model!==h3||v?.model_id&&v.model_id!==h3))
   throw Error('No confirmed Unlimited quote for FastH3. No video submitted.')
 }
@@ -45,7 +45,7 @@ export async function openHosted(send){
   }
   if(!notify)return decode(await response.text(),id)
  }
- const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.34'},capabilities:{}})
+ const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.35'},capabilities:{}})
  if(!['2025-03-26','2025-06-18','2025-11-25'].includes(init.protocolVersion))throw Error('Unsupported hosted MCP protocol.')
  version=init.protocolVersion
  await call('notifications/initialized',{},true)

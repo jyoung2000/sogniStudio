@@ -18,7 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 
-VERSION = '0.34'
+VERSION = '0.35'
 
 
 def metadata(info):
@@ -51,7 +51,7 @@ def make_layer(layer, node, ffmpeg):
         tar.add(ffmpeg, arcname='ffmpeg', filter=metadata)
         for lib in re.findall(r'(/[^\s]+) \(0x', deps):
             tar.add(lib, arcname=lib.lstrip('/'), filter=metadata)
-        for item in ('worker.cjs', 'web', 'notices'):
+        for item in ('worker.cjs', 'credentials.cjs', 'web', 'notices'):
             tar.add(item, filter=metadata)
         tar.add('/usr/share/common-licenses/GPL-3', arcname='notices/GPL-3', filter=metadata)
         for name, uid, mode in [('data', 65534, 0o750), ('tmp', 0, 0o1777)]:
@@ -74,8 +74,8 @@ def package(node, ffmpeg, output):
             'created': created, 'architecture': 'amd64', 'os': 'linux',
             'config': {
                 'User': '65534:65534', 'Entrypoint': ['/node', '/worker.cjs'],
-                'Env': ['DATA_DIR=/data', 'FFMPEG=/ffmpeg', 'HOME=/tmp'],
-                'Volumes': {'/data': {}}, 'ExposedPorts': {'8080/tcp': {}, '8787/tcp': {}},
+                'Env': ['TAKECHAIN_REQUIRE_LOGIN=1','DATA_DIR=/data', 'FFMPEG=/ffmpeg', 'HOME=/tmp'],
+                'Volumes': {'/data': {}}, 'ExposedPorts': {'8080/tcp': {}, '8081/tcp': {}, '8082/tcp': {}, '8443/tcp': {}, '8787/tcp': {}},
                 'Labels': {'org.opencontainers.image.version': VERSION}
             },
             'rootfs': {'type': 'layers', 'diff_ids': [diff_id]},

@@ -4,12 +4,12 @@ import {setPostGuard} from './transport.js'
 const $=id=>document.getElementById(id)
 const storageKey='takechain.unlimitedOnly'
 export function spendingProtection({mobile,catalogUI,redraw,account,flash,locked}){
- let enabled=false,writing=false,models=[],available=mobile
+ let serverLock=false,enabled=false,writing=false,models=[],available=mobile
  const field=$('unlimitedOnly'),message=$('protectionStatus')
  const headers=()=>enabled?{'x-takechain-unlimited-only':'1'}:{}
  function controls(){
   field.checked=enabled
-  field.disabled=!available||writing||locked()
+  field.disabled=serverLock||!available||writing||locked()
   if(enabled){
    $('includedOnly').checked=true
    $('includedOnly').disabled=true
@@ -25,6 +25,7 @@ export function spendingProtection({mobile,catalogUI,redraw,account,flash,locked
  }
  function status(data){
   if(mobile)return
+  serverLock=data.unlimitedLocked===true
   available=typeof data.unlimitedOnly==='boolean'
   if(!available){field.disabled=true;message.textContent='Update the Docker server to enable Unlimited only.';return}
   // A previously protected tab stays fail-closed after another tab disables
@@ -35,7 +36,7 @@ export function spendingProtection({mobile,catalogUI,redraw,account,flash,locked
  }
  field.onchange=async()=>{
   const target=field.checked
-  if(!available||writing||locked()){controls();return}
+  if(serverLock||!available||writing||locked()){controls();return}
   if(!target&&!confirm('Turn off Unlimited only? Premium Spark models and separately billed workflows will be available'+(mobile?' on this phone.':' to all browsers on this Docker server.'))){controls();return}
   writing=true;field.disabled=true
   try{

@@ -110,3 +110,20 @@
 #searchInfo,#webResults p,#takeMode{font-size:13px;line-height:1.45}
 #takeMode{display:block}
 #takeOption input{flex:none}
+#accessPanel{overflow-wrap:anywhere}
+#accessPanel details{margin:14px 0}
+#accessPanel label:not(.spread){display:block}
+#accessPanel #stopRemote{margin-top:12px;color:#9d3626;background:#ffebe6}
+#remoteAddress{font-family:monospace}
+#grantCode{min-width:0}
+#grantBox .row button{width:auto}
+
+#assetLibrary summary{cursor:pointer;font-weight:700;padding:10px 0}
+#assetForever{width:auto;vertical-align:middle}
+#assetGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,224px),1fr));gap:12px}
+.vaultCard{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #8994a655;border-radius:16px;overflow-wrap:anywhere;min-width:0}
+.vaultCard :is(img,video,audio){background:#131c2a;width:100%;height:164px;object-fit:contain;border-radius:10px}
+.vaultCard audio{height:54px}
+.vaultTools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+.vaultTools button,.vaultTools a{padding:7px 10px;width:auto;min-width:36px;min-height:36px;font-size:14px}
+.vaultTools a{color:inherit}

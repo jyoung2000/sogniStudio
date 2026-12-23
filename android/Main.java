@@ -491,7 +491,7 @@ public class Main extends Activity {
   }
   @JavascriptInterface public void library(final String id,final String action,final String path,final String body){
    if(!trustedDocument||id==null||id.length()>128)return;
-   if(body==null||body.length()>LibraryLink.LIMIT||path==null||path.length()>64||action==null||action.length()>12){
+   if(body==null||body.length()>LibraryLink.LIMIT||path==null||path.length()>253||action==null||action.length()>12){
     libraryReply(id,LibraryLink.error(400,"Invalid sync request."));return;
    }
    try{
@@ -624,7 +624,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.34 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.35 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -664,7 +664,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.34 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.35 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

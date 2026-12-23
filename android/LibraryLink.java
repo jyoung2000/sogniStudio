@@ -103,19 +103,29 @@ final class LibraryLink {
         public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
     }
 
-    private static Reply post(String host,String code,String path,String body)throws Exception {
-        if(!isPrivate(host)||!isCode(code)||!path.matches("/library/(index|read|chunk|commit)"))
+    static boolean tunnel(String host,String client,String secret){
+        return host.length()<=253&&host.matches("([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?[.])+[A-Za-z]{2,63}")
+            &&client.matches("[A-Za-z0-9_.-]{8,160}")&&secret.matches("[A-Za-z0-9_+=/-]{16,256}");
+    }
+    private static Reply post(String host,String code,String path,String body,String client,String secret)throws Exception {
+        boolean local=isPrivate(host);
+        if((!local&&!tunnel(host,client,secret))||!isCode(code)||!path.matches("/library/(index|read|chunk|commit|asset|assets)"))
             return error(400,"Invalid sync endpoint.");
         byte[] input=body.getBytes(StandardCharsets.UTF_8);
         if(input.length>LIMIT)return error(413,"Sync request is too large.");
         Peer peer=new Peer(host,code.substring(0,43));
         SSLContext context=SSLContext.getInstance("TLS");
         context.init(null,new TrustManager[]{peer},null);
-        URL url=new URL("https",host,8787,path);
+        URL url=new URL("https",host,local?8787:443,path);
         HttpsURLConnection connection=(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
         try{
-            connection.setSSLSocketFactory(context.getSocketFactory());
-            connection.setHostnameVerifier(peer);
+            if(local){
+                connection.setSSLSocketFactory(context.getSocketFactory());
+                connection.setHostnameVerifier(peer);
+            }else{
+                connection.setRequestProperty("CF-Access-Client-Id",client);
+                connection.setRequestProperty("CF-Access-Client-Secret",secret);
+            }
             connection.setConnectTimeout(6000);
             connection.setReadTimeout(15000);
             connection.setUseCaches(false);
@@ -153,27 +163,35 @@ final class LibraryLink {
             }
             if("pair".equals(action)){
                 String host=path.trim(),code=body.trim();
-                if(!isPrivate(host))return error(400,"Enter the private IPv4 address of the Docker computer.");
+                String client="",secret="";
+                if(!isPrivate(host)){
+                    if(!body.startsWith("{"))return error(400,"Enter a private IPv4 address or the HTTPS tunnel hostname.");
+                    JSONObject auth=new JSONObject(body);
+                    code=auth.getString("code");
+                    client=auth.getString("clientId");
+                    secret=auth.getString("secret");
+                    if(!tunnel(host,client,secret))return error(400,"Check the hostname and Cloudflare Access service credentials.");
+                }
                 if(!isCode(code))return error(400,"Paste the complete pairing code from Docker.");
-                Reply check=post(host,code,INDEX,"{}");
+                Reply check=post(host,code,INDEX,"{}",client,secret);
                 if(check.code!=200)return check;
                 String hub=new JSONObject(new String(check.body,StandardCharsets.UTF_8)).getString("hub");
                 if(!hub.matches(HUB))return error(502,"Invalid library ID.");
-                if(!store.save(host+":"+code+":"+hub))return error(500,"Could not save the pairing on this phone.");
+                if(!store.save(host+":"+code+":"+hub+(client.isEmpty()?"":":"+client+":"+secret)))return error(500,"Could not save the pairing on this phone.");
                 return status(host,hub);
             }
             String saved=store.load();
             if("".equals(saved))return "status".equals(action)?status("",""):error(401,"Pair with Docker first.");
             String[] fields=saved==null?new String[0]:saved.split(":",-1);
-            if(fields.length!=3||!isPrivate(fields[0])||!isCode(fields[1])||!fields[2].matches(HUB))
+            if(!((fields.length==3&&isPrivate(fields[0]))||(fields.length==5&&tunnel(fields[0],fields[3],fields[4])))||!isCode(fields[1])||!fields[2].matches(HUB))
                 return error(500,"Cannot read the saved pairing. Unlink and pair again.");
             if("status".equals(action))return status(fields[0],fields[2]);
-            if("post".equals(action))return post(fields[0],fields[1],path,body);
+            if("post".equals(action))return post(fields[0],fields[1],path,body,fields.length==5?fields[3]:"",fields.length==5?fields[4]:"");
             return error(400,"Unknown library action.");
         }catch(SSLException e){
             return error(502,"Could not verify this Docker server. Check its address and pairing code.");
         }catch(IOException e){
-            return error(503,"Cannot reach Docker. Check the local network and sync port 8787.");
+            return error(503,"Cannot reach Docker. Check Wi-Fi, the tunnel hostname or the LAN sync port.");
         }catch(Exception e){
             return error(502,"Could not complete library sync.");
         }
