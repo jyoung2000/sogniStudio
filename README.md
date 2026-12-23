@@ -370,6 +370,16 @@ The script builds the pinned app revision, starts `takechain-studio` with restar
 
 The UI uses loopback port 18080. Library sync is not published. With SSH enabled on Unraid, run the printed SSH command on your PC, check the destination address, and open http://127.0.0.1:18080 in your browser. Use **Settings → Test API key**, verify **Unlimited only**, and run **Check MCP** before submitting a test clip. Each browser profile keeps its own key. The server keeps rendering if you close the tunnel after a batch starts.
 
+### Optional one-hour support session
+
+The [diagnostic script](support/takechain-check.sh) is separate from the app. Run `bash support/takechain-check.sh --local` from a checkout on Unraid to inspect the report without connecting a service. It uses the running container’s image in a disposable checker with a read-only root filesystem and temporary scratch space. It requires **Unlimited only** in Docker. No Sogni calls are made. The checker reads the local model list and queue status, tests a synthetic 60-second export and reports counters, frame timing and audio duration. It does not verify your account entitlement, analyze personal media or judge model quality.
+
+For remote diagnostics, run the same script without `--local`. Use a dedicated [TRIGGERcmd account](https://www.triggercmd.com/user/computer/create) and enter its agent token at the hidden prompt on Unraid. Client permissions are account-wide. Connect that same account in ChatGPT. Keep the terminal open. A separate, temporary [TRIGGERcmd agent](https://github.com/rvmey/TRIGGERcmd-Agent/blob/master/HEADLESS.md) has one fixed command, **Takechain audit**, with parameters disabled. It reads a one-way pipe. Each request refreshes queue counts. The synthetic test runs at startup. Turning off Unlimited only blocks subsequent reports.
+
+The service receives connection metadata and requested report output. The provider documents eight months of run history. The agent has no app volume, Docker socket or host shell. No Sogni key, prompt text, media, file paths, job identifiers or raw errors are in the report. Use the app yourself to approve a live test, then request the report again. Changes to the app require a separate deployment.
+
+Press Ctrl+C in the session terminal to stop. Another terminal can run `docker stop takechain-check-link takechain-check-probe`. Both temporary containers expire within an hour. Remove the temporary computer registration and [revoke its token](https://www.triggercmd.com/user/tokenUsage) when done. The Takechain container stays running.
+
 ## Docker
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
