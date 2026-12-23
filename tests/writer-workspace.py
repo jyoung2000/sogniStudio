@@ -83,7 +83,8 @@ with sync_playwright() as pw:
        exportLog(text){window.saved=text;return true},
        rest(id,url,method,key,type,body){
         if(!url.endsWith('/chat/completions'))return tcResponse(id,401,btoa('{}'))
-        const shots=window.fail?[]:['First','Second','Third','Fourth']
+        const ordered=['First','Second','Third','Fourth']
+        const shots=window.fail?[]:window.beats?[ordered]:ordered
         setTimeout(()=>tcResponse(id,200,btoa(JSON.stringify({choices:[{message:{content:JSON.stringify({shots})}}]}))),200)
        }
       }""")
@@ -98,6 +99,15 @@ with sync_playwright() as pw:
     expect(page.locator('#ai')).to_be_enabled()
     assert page.evaluate("calls.at(-1)[0]==='end'&&!calls.at(-1)[2]")
     expect(page.locator('#s0')).to_have_value('First')
+    page.evaluate('window.fail=false;window.beats=true')
+    page.click('#wholePrompt')
+    page.click('#ai')
+    expect(page.locator('#writerTrack textarea').last).to_have_value('Fourth')
+    expect(page.locator('#undo')).to_be_enabled()
+    assert 'Beat 4: Fourth' in page.input_value('#s0')
+    page.eval_on_selector('#writerTrack','e=>e.scrollLeft=e.scrollWidth')
+    expect(page.locator('#writerIndex')).to_have_text('4 of 4')
+    print('PASS · H3 beats stay together in the master editor and scroll as separate timed prompts')
     page.click('#account')
     page.click('#diagnostics summary')
     page.click('#exportLog')

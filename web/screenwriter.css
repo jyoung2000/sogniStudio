@@ -77,8 +77,8 @@
  #create .refEditor.hasRefs>textarea {color:CanvasText;-webkit-text-fill-color:CanvasText}
 }
 
-#create .hintButton,#writer2 .hintButton {display:inline-grid;place-content:center;vertical-align:middle;margin:0 0 0 6px;width:23px;height:23px;min-height:0;padding:0;border-radius:50%;background:var(--subtle);color:#486689;font:600 13px system-ui;border:1px solid #cddbea}
-#create .hintButton[aria-expanded=true]{color:white;background:var(--action)}
+#create .hintButton,#writer2 .hintButton {display:inline-grid;place-content:center;vertical-align:middle;margin:-10px -7px -10px -4px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:radial-gradient(circle,var(--subtle) 10px,#cddbea 10.5px 11px,transparent 11.5px);color:#486689;font:600 13px system-ui;border:0}
+#create .hintButton[aria-expanded=true]{color:white;background:radial-gradient(circle,var(--action) 11px,transparent 11.5px)}
 #create :is(#modeHint,#refHint,#videoSizeHint):not([hidden]){display:block;background:#eff6ff;color:#264361;padding:10px;border-radius:10px;line-height:1.5}
 #writerProgress{font-size:13px;color:var(--action);padding-top:12px}
 #writerElapsed,#writerIndex {font-variant-numeric:tabular-nums}

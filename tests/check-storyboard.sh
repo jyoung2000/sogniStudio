@@ -29,3 +29,4 @@ wait "$pid" || true
 export DATA_DIR="$TEST_DIR/writer-data"
 node --require ./tests/writer-offline.cjs "$TEST_DIR/test.cjs" & pid=$!
 python -u tests/writer-workspace.py
+python -u tests/video-controls.py
