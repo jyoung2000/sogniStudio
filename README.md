@@ -379,7 +379,7 @@ Back up appdata and let active jobs, uploads and Screenwriter finish. The previo
 Run this in the Unraid terminal. Use the full 0.39 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=FULL_COMMIT_ID
+rev=966304fc9df79d3b6a33acec8efd42b146d7fc45
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
