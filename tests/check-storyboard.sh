@@ -32,4 +32,5 @@ node --require ./tests/writer-offline.cjs "$TEST_DIR/test.cjs" & pid=$!
 python -u tests/writer-workspace.py
 python -u tests/video-controls.py
 python -u tests/sdk-queue.py
+node tests/continuous-export.cjs
 python -u tests/long-export.py

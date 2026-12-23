@@ -25,7 +25,7 @@ function prepareShot(input,seconds,output,{mobile=false,silent=false,previous,pr
   ['-map','0:v:0','-vf',normalize]
  return ['-loglevel','error','-threads','1','-i',input,...audio,...tail,
   ...video,'-map',mix?'[a]':sound,'-t',String(seconds),
-  '-c:v','libx264','-threads',mobile?'1':'2','-preset',mobile?'ultrafast':'veryfast',
+  '-r','24','-c:v','libx264','-threads',mobile?'1':'2','-preset',mobile?'ultrafast':'veryfast',
   '-crf','18','-maxrate','12M','-bufsize','24M','-bf','0',
   ...(mix?[]:['-af',gain+',afade=t=in:d=0.008'+(continuous?'':',afade=t=out:st='+fade+':d=0.008')]),
   '-ac','2','-c:a','pcm_s16le',output]
