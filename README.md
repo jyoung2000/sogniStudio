@@ -360,6 +360,16 @@ Android may limit background execution, network access or service time. If neede
 
 The private WebView database stores queued input copies, roles, prompt text, completed shots, job IDs when available, and exports. Queue storage is separate from the native backup index. Keep storage available. Clearing app data or uninstalling removes this queue. Check Sogni before retrying a stopped or interrupted item, because a submitted shot may have completed without being downloaded. Previous locally checkpointed shots are reused. No automatic retry of an uncertain paid submission.
 
+## Unraid
+
+For a new installation of Takechain 0.34, start the Unraid array and Docker service. The installer needs the appdata share and outbound internet access for GitHub, Docker Hub, Debian and npm. Review [install-unraid.sh](install-unraid.sh) before running it in the Unraid web terminal.
+
+    script=$(curl -fsSL https://raw.githubusercontent.com/jyoung2000/sogniStudio/main/install-unraid.sh) && bash -c "$script"
+
+The script builds the pinned app revision, starts `takechain-studio` with restart policy `unless-stopped`, and checks the local status endpoint. It stores jobs, references and exports in `/mnt/user/appdata/takechain-studio` under UID 99 and GID 100. A newly created data folder starts with **Unlimited only** enabled. The script can restart its matching container. It leaves a different container of that name or an earlier `takechain-data` volume alone.
+
+The UI uses loopback port 18080. Library sync is not published. With SSH enabled on Unraid, run the printed SSH command on your PC, check the destination address, and open http://127.0.0.1:18080 in your browser. Use **Settings → Test API key**, verify **Unlimited only**, and run **Check MCP** before submitting a test clip. Each browser profile keeps its own key. The server keeps rendering if you close the tunnel after a batch starts.
+
 ## Docker
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
