@@ -43,9 +43,14 @@ jobs:
           expected=$(awk -v apk="Takechain-$VERSION.apk" '$2==apk {print $1}' SHA256SUMS)
           [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
           echo "$expected  $RUNNER_TEMP/Takechain.apk" | sha256sum -c -
-          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
-          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/Takechain.apk" > "$RUNNER_TEMP/signer"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: d15543357364ae2053d35c75d57b092bdae6b74e307b40df083cc9d236258a9d' "$RUNNER_TEMP/signer"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          fi
+          "$tools/apksigner" verify --verbose --print-certs --print-certs-pem "$RUNNER_TEMP/Takechain.apk" | tee "$RUNNER_TEMP/signer"
+          test "$(grep -c 'BEGIN CERTIFICATE' "$RUNNER_TEMP/signer")" = 1
+          openssl x509 -in "$RUNNER_TEMP/signer" -outform der -out "$RUNNER_TEMP/signer.der"
+          echo "d15543357364ae2053d35c75d57b092bdae6b74e307b40df083cc9d236258a9d  $RUNNER_TEMP/signer.der" | sha256sum -c -
           "$tools/aapt" dump badging "$RUNNER_TEMP/Takechain.apk" > "$RUNNER_TEMP/manifest"
           grep -F "package: name='studio.takechain.screenwriter'" "$RUNNER_TEMP/manifest" | grep -F "versionName='$VERSION'"
           rm -rf signed-package
@@ -56,7 +61,7 @@ jobs:
           set -euo pipefail
           docker build -t "takechain:$VERSION" .
           docker run -d --name takechain-smoke -p 127.0.0.1:18080:8080 "takechain:$VERSION"
-          curl --retry 8 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18080/ -o "$RUNNER_TEMP/login"
+          curl --retry 8 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:18080/ -o "$RUNNER_TEMP/login"
           grep -Fq 'name="username"' "$RUNNER_TEMP/login"
           docker rm -f takechain-smoke
           cd "$RUNNER_TEMP"
