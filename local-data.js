@@ -75,3 +75,14 @@ export async function projectIndex(wallet){
   })
  }
 }
+
+// Keep the latest Screenwriter result and one in-flight Docker receipt per
+// profile. Store only text and timings, never the request, key or media.
+export function writerStore(scope){
+ const access=(write,fn)=>transaction('TakechainWriter','results',write,fn)
+ return {
+  get:name=>access(false,s=>s.get([scope,name])),
+  set:(name,data)=>access(true,s=>s.put(data,[scope,name])),
+  remove:name=>access(true,s=>s.delete([scope,name]))
+ }
+}

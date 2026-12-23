@@ -14,13 +14,13 @@
 <div id=modelCard><div id=workflowRow>
 <label for=workflow>Workflow</label><select id=workflow></select>
 </div>
-<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small id=modelCaption>Browse models</small><span class=planBadge id=modelPlan></span></span><span>›</span></button>
+<div id=activeModel><label for=browseModel>Model</label><button id=browseModel><span id=family>H3</span><span><b id=currentModel>Loading…</b><small hidden id=modelCaption>Browse models</small><span class=planBadge id=modelPlan></span></span><span>›</span></button>
 <button id=setDefaultModel type=button hidden></button></div>
 <select hidden id=mode aria-label="Studio mode"><option value=sequence>H3 sequence</option><option value=single>Model catalog</option><option value=workflow>Cloud workflows</option></select>
 <select id=model hidden></select>
 <div id=browser hidden>
 <select hidden id=kind><option value="">All models</option><option value=image>Image</option><option value=video>Video</option><option value=audio>Audio</option><option value=model>3D</option><option value=text>Text</option></select>
-<select hidden id=pick aria-label="Catalog model"></select><p id=info></p>
+<select hidden id=pick aria-label="Catalog model"></select><p hidden id=info></p>
 <div id=dimensions><div id=imagePresets></div><div class=dual id=customDimensions hidden><div><label for=width>Width</label><input id=width type=number min=1 value=1024></div><div><label for=height>Height</label><input id=height type=number min=1 value=1024></div></div></div>
 <div id=timing><label for=seconds>Seconds</label><input id=seconds type=number min=1 step=any inputmode=decimal value=5><small id=frameHint hidden></small></div>
 <details><summary>Advanced model options</summary><textarea id=options rows=5 spellcheck=false>{}</textarea><p>For manual file binding, use an exact tag such as {"referenceImage":"@image1"}. Required settings vary by model.</p></details></div>
@@ -35,7 +35,7 @@
 <div class=dual><label>Minutes<input id=minutes type=number min=0 max=10 step=1 inputmode=numeric></label><label>Seconds<input id=sec type=number min=0 max=59 step=1 inputmode=numeric></label></div>
 <p id=timeHint></p><div class=row><button id=cancelTime>Cancel</button><button class=primary id=applyTime>Apply duration</button></div></div>
 <input type=hidden id=length value=30>
-<div id=ruler></div><div class=spread><small id=timingSummary></small><small>Max 10:00</small></div>
+<div id=ruler></div><div class=spread><small id=timingSummary></small></div>
 <div id=videoSizePanel>
 <h2 id=formatTitle>Aspect ratio</h2>
 <div id=formatIcons role=group aria-labelledby=formatTitle>
@@ -50,12 +50,12 @@
 </div>
 </div>
 <div id=references>
-<div class="spread sectionTitle"><h2>References <span id=refCount></span></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Elements</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
+<div class="spread sectionTitle"><h2>References <span id=refCount></span><button class=hintButton aria-label="Reference limits" aria-expanded=false aria-controls=refHint>i</button></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Elements</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
 <select id=personaPick aria-label="Add a saved persona"><option value="">Add a persona…</option></select>
 <small hidden id=elementMap></small>
 <dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Elements</h2><button class=link id=closePurpose>Done</button></div><p>Choose the same letter for multiple views of one person. Use different letters for different people. Mention the tags in your prompt to assign actions.</p><div id=purposeOptions></div></dialog>
 <div id=missingInputs></div><div id=cast></div><div id=castFiles></div>
-<div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg,image/webp" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small id=refHint></small></div>
+<div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg,image/webp" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small hidden id=refHint></small></div>
 <section id=controlGuide hidden>
 <h3>Follow the source video</h3>
 <div class=dual>
@@ -121,15 +121,15 @@
 </div>
 <details id=assistant><summary>Screenwriter settings</summary>
 <div id=writer2>
-<div class=spread id=writerHeading><h2 data-icon=pen>Screenwriter</h2><button class=link id=closeWriter>Close</button></div>
+<div class=spread id=writerHeading><h2 data-icon=pen>Screenwriter<button class=hintButton aria-label="About this writing mode" aria-controls=modeHint aria-expanded=false>i</button></h2><button class=link id=closeWriter>Close</button></div>
 <select id=writerMode hidden aria-label="Writing mode"><option>Quick</option><option>Cinematic</option><option>Precision</option><option>Studio</option></select>
 <div id=writingModes role=group aria-label="Writing mode">
 <button data-mode=Quick data-icon=spark>Quick</button><button data-mode=Cinematic data-icon=film>Cinematic</button>
 <button data-mode=Precision data-icon=focus>Precision</button><button data-mode=Studio data-icon=layers>Studio</button>
 </div>
-<small id=modeHint></small>
+<small id=modeHint hidden></small>
 <div id=writerTask>
-<label for=style>Task</label><select id=style><option>Polish all shots and complete empty shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
+<label for=style>Task</label><select id=style><option>Polish and fill all shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
 </div>
 <label for=genre>Style</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
 <textarea rows=2 id=writerNotes aria-label="Additional direction" placeholder="Optional notes on camera, pacing or dialogue…"></textarea>
@@ -143,7 +143,7 @@
 <label>Reference priority<select id=priority><option>By assigned role</option><option>Identity first</option><option>Motion first</option><option>Setting first</option></select></label>
 </div>
 <label>Dialogue<select id=speechLock><option>Verbatim only</option><option>Keep words and speaker timing</option></select></label>
-<small>Screenwriter checks poses, hands, gaze and prop positions across shots.</small>
+
 </details>
 <details id=writerMore><summary>Vision &amp; content <span id=writerBadge></span></summary>
 <label for=llm>Writing model</label><select id=llm><option value="deepseek-v4-flash-vision-exp-dspark-1m">DeepSeek V4 Flash Vision</option><option value="qwen4-35b-a3b-gguf-iq4xs">Qwen 4</option></select>
@@ -169,8 +169,21 @@
 <dialog id=h3Preview aria-labelledby=h3PreviewName><div class=spread><h2 id=h3PreviewName>H3 prompts</h2><button class=link id=closeH3>Done</button></div>
 <small id=h3Tip></small><p>Local preview only. Check the subjects, speech and final pose in each clip. Audio labels can change when source video is trimmed.</p><div id=h3Requests></div></dialog>
 <div class=writerActions><button id=ai>Improve prompt</button><button id=expandShots>Write shot prompts</button></div>
+<div id=writerProgress hidden>
+<div class=spread><strong id=writerStage role=status></strong><span id=writerElapsed></span></div>
+<progress id=writerMeter aria-label="Screenwriter stages" max=5 value=0></progress>
+<div id=writerBackground></div>
+</div>
 <div id=writerReply><p id=writerStatus role=status></p><button id=undo class=link disabled>Undo</button></div>
 </details>
+<section id=writerResults hidden aria-roledescription=carousel aria-label="Screenwriter prompts">
+<div class=spread><h3>Screenwriter prompts</h3><button id=discardResults class=link>Dismiss</button></div>
+<div id=writerTrack></div>
+<button id=useResults hidden>Use prompts</button>
+<div class=spread id=writerNav>
+<button id=writerPrev aria-label="Previous prompt">‹</button><span id=writerIndex aria-live=polite></span>
+<button id=writerNext aria-label="Next prompt">›</button>
+</div></section>
 <div class=spread id=shotHeader><h2 id=shotTitle>Prompt</h2><button id=fill class=link>Fill empty shots</button></div>
 <div id=shotTabs></div>
 <div id=composer>
@@ -234,6 +247,13 @@
 <small id=saveStatus role=status></small>
 <p id=keyStatus role=status aria-live=polite></p>
 </article>
+<article id=diagnostics>
+<details><summary>Live logs</summary>
+<small>Recent activity on this device. Prompts, keys, media and account details are excluded.</small>
+<pre id=logView tabindex=0 role=log aria-label="Live diagnostics"></pre>
+<div class=row><button id=copyLog>Copy logs</button><button id=exportLog>Export .txt</button></div>
+<div class=spread><span id=logStatus role=status></span><button id=clearLog class=link>Clear</button></div>
+</details></article>
 <article id=accountCard>
 <div class=spread><h2>Account</h2><small id=accountTime></small></div>
 <div class=accountRow><span>Username</span><strong id=accountName>—</strong></div>

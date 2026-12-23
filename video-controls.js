@@ -74,8 +74,8 @@ export function setupVideoControls(flash,included,choose){
   b.innerHTML='<svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect x="'+(36-w)/2+'" y="'+(36-h)/2+'" width="'+w+'" height="'+h+'" rx="3" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity=".08"/></svg><span>'+title+'</span><small>'+ratio+'</small>'
   formats.append(b)
  }
- panel.insertAdjacentHTML('beforeend','<div class="spread" id="videoResolutionHead"><h2 id="videoResolutionTitle">Resolution</h2><span id="videoPixels" aria-live="polite"></span></div>'+
-  '<div id="videoResolutions" role="group" aria-labelledby="videoResolutionTitle"></div><small id="videoSizeHint"></small>')
+ panel.insertAdjacentHTML('beforeend','<div class="spread" id="videoResolutionHead"><h2 id="videoResolutionTitle">Resolution<button class=hintButton aria-label="Resolution details" aria-controls=videoSizeHint aria-expanded=false>i</button></h2><span id="videoPixels" aria-live="polite"></span></div>'+
+  '<div id="videoResolutions" role="group" aria-labelledby="videoResolutionTitle"></div><small hidden id="videoSizeHint"></small>')
  const quality=$('videoResolutions')
  function read(){
   const mode=$('mode').value
@@ -145,6 +145,7 @@ export function setupVideoControls(flash,included,choose){
    source?'Keeps the aspect ratio of the original video.':
    choices.length===1?'This model has one output resolution.':
    !active&&hasSize(args||{})?'Choose a preset to replace the custom video size.':''
+  $('videoResolutionTitle').querySelector('button').hidden=!$('videoSizeHint').textContent
  }
  function change(shape,id){
   if($('workflow').disabled)return

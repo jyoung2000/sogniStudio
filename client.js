@@ -49,7 +49,9 @@ import {readMetadata} from './history-metadata.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
 import {styleControls} from './styles.js'
-import './transport.js'
+import {observeRequests} from './transport.js'
+import {logEvent,logQueue,logError,setupDiagnostics} from './diagnostics.js'
+import {setupWorkspace} from './writer-workspace.js'
 import {SogniClient} from '@sogni-ai/sogni-client'
 const $=id=>document.getElementById(id), status=t=>$('msg').textContent=t
 const imageMode=()=>$('mode').value==='single'&&$('kind').value==='image'
@@ -91,6 +93,20 @@ function switchPromptMode(next){
 }
 $('wholePrompt').onclick=()=>switchPromptMode('whole')
 $('perShot').onclick=()=>switchPromptMode('shots')
+const writerWorkspace=setupWorkspace({flash,use:({shots,lengths,media})=>{
+ if(busy)return
+ if(media!==(sequence()?'video':$('kind').value)||$('mode').value==='workflow')return flash('Choose a matching '+media+' model first.')
+ if(lengths.length&&lengths.join()!==plan().join())return flash('Set the duration to '+lengths.reduce((a,b)=>a+b,0)+'s first.')
+ if(hasDraftText()&&!confirm('Replace the current prompt with these Screenwriter prompts?'))return
+ previous={mode:promptMode,other:otherDraft,values:fields.slice(1).map(f=>f.value),current}
+ links.rewritten(texts(),shots)
+ if(sequence())restoreMode(shots.length>1?'shots':'whole')
+ fields.slice(1).forEach((field,i)=>field.value=shots[i]||'')
+ showShot(0)
+ $('undo').disabled=false
+ $('writerStatus').textContent='Prompts restored. Check references before generating.'
+ $('composer').scrollIntoView({block:'center'})
+}})
 const writerAccess={lock,key,active:k=>account.value()===k,refresh:k=>account.generation(k)}
 const studioWriter=setupWriter({...writerAccess,enabled:()=>sequence()&&!control()&&!textVideo(),plan,generate:generateSheet,frame,
  context:()=>{
@@ -438,7 +454,7 @@ $('editRoles').onclick=()=>{
 function renderAssets(){
  showMissingInputs()
  sourceDisplay()
- $('refCount').textContent=assets.length+' added'
+ $('refCount').textContent=assets.length?String(assets.length):''
  $('assets').replaceChildren()
  $('editRoles').hidden=!sequence()||control()||!assets.length
  $('elementMap').hidden=$('editRoles').hidden
@@ -472,9 +488,9 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
- try{await fn()}catch(e){note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
+ try{await fn()}catch(e){logError(e);note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
 }
 for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','audio',3]]){
@@ -784,14 +800,19 @@ function improve(expand=false){
  if(task==='extend'&&shots.every(Boolean))throw Error('Leave a shot empty to extend the sequence.')
  const apiKey=key()
  $('writerStatus').textContent=expand?'Planning '+shots.length+' shots…':'Improving your prompt…'
+ let writer,success=false
  const snapshot={mode:promptMode,other:otherDraft,values:fields.slice(1).map(f=>f.value),current}
  try{
   const media=sequence()?'video':$('kind').value,targetModel=picked().id
+  writer=writerWorkspace.begin({key:apiKey,media,lengths:media==='video'?plan():[],studio:$('writerMode').value==='Studio',count:single&&!expand?1:shots.length,refs:files.length})
+  $('writerProgress').scrollIntoView({block:'nearest'})
   await profileReady
+  if(apiKey!==account.value())return
+  writer.bindProfile(profile)
   const memory=await learning.context({model:targetModel,media,text:shots.join(' ')})
   if(apiKey!==account.value())return
   const keepWhole=single&&!expand
-  const improved=await writeShots({...studioWriter.writing(files,apiKey),apiKey,memory,model:$('llm').value,
+  const improved=await writeShots({writer,...studioWriter.writing(files,apiKey),apiKey,memory,model:$('llm').value,
    shots:keepWhole?[shots[0]]:shots,durations:keepWhole?[+$('length').value]:plan(),
    treatment:single?(expand?'expand':'whole'):undefined,task,continuity:identity,
    currentShot:current,visualStyle:visual.snapshot(),aspectRatio:sequence()?['16:9','9:16','1:1'][$('shape').selectedIndex]:undefined,
@@ -811,8 +832,11 @@ function improve(expand=false){
   showShot(expand?0:current)
   const examples=memory?Object.values(memory).flat().length:0
   $('writerStatus').textContent=(expand?'Review your '+improved.length+' shots.':'Prompt updated.')+(examples?' Used '+examples+' model example'+(examples===1?'':'s')+'.':'')
-  $('composer').scrollIntoView({block:'center'})
+  await writer.finish(improved)
+  success=true
+  if(!$('create').hidden)$('writerResults').scrollIntoView({block:'center'})
  }catch(e){$('writerStatus').textContent=safe(e);throw e}
+ finally{await writer?.end(success)}
  })
 }
 $('previewH3').onclick=()=>lock(async()=>{
@@ -1090,6 +1114,7 @@ function meter(bar,items){
  else bar.value=value
 }
 function draw(){
+ logQueue(jobs,running||serverBusy)
  $('queue').replaceChildren()
  const present=new Set(jobs.map(j=>j.uid))
  releaseShots(present)
@@ -1534,6 +1559,7 @@ async function init(){
  setTimeout(poll,1700)
  }
  initialized=true
+ void writerWorkspace.restore(profile,account.value())
  draw()
  void recoverQueue()
 }
@@ -1831,6 +1857,7 @@ let learning,links,reverse,profile='device',profileReady=Promise.resolve()
 async function changeProfile(){
  const epoch=historyGeneration,k=account.value()
  profile=''
+ writerWorkspace.reset()
  void learning.refresh()
  links.changeAccount()
  reverse.cancel()
@@ -1845,6 +1872,7 @@ async function changeProfile(){
  }
  if(epoch!==historyGeneration)return
  profile=next
+ if(initialized)void writerWorkspace.restore(profile,k)
  await learning.refresh()
  if(epoch!==historyGeneration)return
  pendingLearning()
@@ -1972,6 +2000,7 @@ function pendingLearning(jobsToRun=[]){
 // Reset the active medium in place. Reloading the WebView would interrupt
 // active work and discard session-only credentials.
 function resetCreate(){
+ writerWorkspace.dismiss()
  studioWriter.restore()
  const medium=$('choices').querySelector('.selected')?.dataset.medium||'video'
  links.reset()
@@ -2005,6 +2034,15 @@ function resetCreate(){
  flash('Create form reset.')
 }
 function installUI(){
+ setupDiagnostics()
+ observeRequests(logEvent)
+ $('create').addEventListener('click',e=>{
+  const button=e.target.closest('.hintButton')
+  if(!button)return
+  const hint=$(button.getAttribute('aria-controls'))
+  hint.hidden=!hint.hidden
+  button.setAttribute('aria-expanded',String(!hint.hidden))
+ })
  setupCreateReset({reset:resetCreate,flash,locked:()=>!initialized||busy||running||serverBusy||makingSheet||previewing||!!restoring})
  for(const el of document.querySelectorAll('[data-icon]'))el.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>')
  for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab)
@@ -2256,12 +2294,14 @@ async function syncHistory(){
  if(historySync||!account.value())return
  const epoch=historyGeneration,request=new AbortController()
  historySync=request
+ logEvent('history_sync')
  $('sync').disabled=true
  $('historyState').textContent='Checking recent projects and workflows…'
  try{
   const [projects,flows]=await Promise.allSettled([loadProjects(epoch,request.signal),loadWorkflows(account.value(),request.signal)])
   if(epoch!==historyGeneration)return
   const warnings=[]
+  if([projects,flows].some(x=>x.status==='rejected'))logEvent('history_error')
   if(projects.status==='rejected')warnings.push('Recent projects unavailable.')
   else if(projects.value)warnings.push(projects.value)
   if(flows.status==='rejected')warnings.push('Workflow sync incomplete.')

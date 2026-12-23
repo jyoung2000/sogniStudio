@@ -47,6 +47,8 @@ export function highlightReferences(field){
  field.setRangeText=(...args)=>{replace(...args);paint()}
  field.addEventListener('input',paint)
  field.addEventListener('scroll',scroll,{passive:true})
- new ResizeObserver(layout).observe(field)
+ const resize=new ResizeObserver(layout)
+ resize.observe(field)
  paint()
+ return ()=>resize.disconnect()
 }

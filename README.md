@@ -1,4 +1,4 @@
-# Takechain Studio 0.32
+# Takechain Studio 0.33
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -10,6 +10,10 @@ Personal preview for Android 10+ and Docker. Each runs independently using a Sog
 Open **Settings** or tap the header account indicator. Enter your Sogni developer key. Choose **Test API key** for this session or **Save key** to verify it and reconnect on launch. Testing reads [Sogni account information](https://docs.sogni.ai/api-reference/account-and-usage/) without submitting a generation. A failed verification leaves the previous saved key intact. **Done** returns to the previous tab.
 
 The account card shows your username, subscription tier and status, net Spark balance and Premium Spark credit. The credit is already classified by Sogni and is shown separately. The balance refreshes after each completed render, including each shot in a sequence. Docker checks for new completions when the queue updates. Simultaneous completions can share a refresh. A network error leaves rendering running. Use **Refresh account** to retry.
+
+### Live logs
+
+Open **Settings → Live logs** to see the last 300 events for this installation. **Copy logs** puts plain text on the clipboard for Codex. **Export .txt** saves the same report in Downloads/Takechain on Android or downloads it in your browser. **Clear** removes the local event buffer. The log records UTC timestamps, writing stages, request categories, durations, status codes and queue counts. It excludes raw errors, prompts, file contents, URLs, account details and keys. Review the activity times before sharing.
 
 ### Workflow and model defaults
 
@@ -108,6 +112,14 @@ On Takechain 2 version 0.28 or newer, open **Settings** on the device or browser
 - On Android the native app reads the key from its own installation. Docker uses the key saved in the local browser and relays the request through its local worker. Both send the Bearer header only to the fixed Sogni MCP endpoint for this check. Neither writes the credential to MCP configuration. The app bridge permits discovery, balance and quote calls only. A developer key restricted by IP must allow the hosted gateway as described in Sogni's documentation.
 
 ### Screenwriter 2.0
+
+**Create → Screenwriter** shows a progress bar by stage and an elapsed timer. After writing, swipe through the separate prompt cards or use the arrows. Each card shows its time range and has a **Copy** button. Whole-video H3 beats appear separately. Edit your working draft below the cards or use **Undo** to return to the previous text. Tap the small **i** beside a setting to see details.
+
+**Improve prompt**, **Improve shots** and **Write shot prompts** support background writing, including Studio’s second pass.
+
+- Android keeps a foreground service and wake lock active while writing. After the background message appears, you can switch apps, lock the screen or swipe the task away. Force-stopping the app, Android killing its process, or restarting the phone can interrupt a write. Takechain never automatically repeats a potentially billable request.
+- Docker prepares references in the browser. Wait until **Running in Docker** appears before closing the tab. Keep the container running. Reopen the same browser profile and address with the same key within an hour of completion. The server holds the result in memory for that hour. Restarting the container discards pending results.
+- The latest prompts and timings are saved in this browser or app per key. Docker also caches the original brief and validation data locally during a write. **Dismiss** removes the saved result. On reopening, choose the matching media and duration, then **Use prompts** to restore the text. Reattach any reference files before rendering. Recovery leaves a newer edit untouched.
 
 Choose **Create → Video → Reference to video**, attach a photo or persona, describe the action and open **Screenwriter**. Quick makes one concise rewrite. Cinematic emphasizes blocking, lighting and framing. Precision prioritizes timing, choreography and continuity. Studio makes a second request to review and correct the draft. **Undo** restores the original. Choose the model under **Vision & content**.
 
@@ -318,7 +330,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.32 APK updates Takechain 2 versions 0.27 through 0.31 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.33 APK updates Takechain 2 versions 0.27 through 0.32 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -341,8 +353,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.32-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.32
+    docker load -i Takechain-0.33-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.33
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

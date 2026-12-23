@@ -28,6 +28,7 @@ function locationOf(j){return dir+'/'+j.uid}
 const policyFile=dir+'/unlimited-only.json'
 let unlimitedOnly=fs.existsSync(policyFile)&&fs.readFileSync(policyFile,'utf8').trim()!=='false'
 let interactive=0
+const writers=require('./writer-server.cjs').writerJobs()
 async function readJSON(req,limit){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw Error('Expected JSON.')
  const chunks=[]
@@ -42,7 +43,7 @@ async function readJSON(req,limit){
 async function setPolicy(req){
  const data=await readJSON(req,256)
  if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw Error('Choose whether to use Unlimited only.')
- if(running||interactive)throw Error('Wait for the current requests to finish before changing Unlimited only.')
+ if(running||interactive||writers.active())throw Error('Wait for the current requests to finish before changing Unlimited only.')
  write(policyFile,JSON.stringify(data.enabled))
  unlimitedOnly=data.enabled
 }
@@ -362,6 +363,7 @@ http.createServer(async(req,res)=>{
  if(req.method==='GET'&&/^\/gallery\/Takechain-[\w-]+\.\w+$/.test(p))return file(req,res,dir+p)
  if(req.method==='GET'&&p.startsWith('/shot/'))return shotFile(req,res,p)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ if(p==='/writer-result'&&req.method==='GET')return writers.result(req,res,k)
  if(req.method==='POST'&&p==='/mcp-read')return await require('./mcp-server.cjs').hostedRead(req,res,k,await readJSON(req,65536))
  if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
  if(req.method==='POST'&&req.headers['x-takechain-unlimited-only']==='1'&&!unlimitedOnly&&p!=='/unlimited-only')
@@ -424,6 +426,10 @@ http.createServer(async(req,res)=>{
   if(!post||p!=='/sogni/v1/chat/completions')throw Error('Unlimited only blocks hosted cost approvals and other paid tools.')
   body=await protectedChat(req,k)
  }
+ if(post&&p==='/sogni/v1/chat/completions'&&req.headers['x-writer-id']){
+  const chat=unlimitedOnly?JSON.parse(body):await readJSON(req,64*1024**2)
+  return writers.start(req,res,k,chat,unlimitedOnly?verifySubscription:null)
+ }
  const extra={}
  if(workflowAction){
   const token=req.headers['idempotency-key']
@@ -440,7 +446,7 @@ http.createServer(async(req,res)=>{
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.32'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.33'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }

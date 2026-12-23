@@ -1,6 +1,8 @@
 // Only Sogni REST calls use this adapter. Signed media URLs use normal browser fetch.
 const network=window.fetch.bind(window)
 const pending=new Map()
+let report
+export function observeRequests(fn){report=fn}
 let postGuard
 export function setPostGuard(fn){postGuard=fn}
 window.tcResponse=(id,code,data,session)=>{
@@ -17,6 +19,16 @@ window.fetch=async(input,init)=>{
  const modelRead=window.Takechain&&url.origin==='https://socket.sogni.ai'&&
   /^\/api\/v[12]\/(?:models\/(?:list|tiers)|artist\/projects\/sync|size-presets\/network\/[\w-]+\/model\/[\w.-]+|status\/network\/[\w-]+\/models)$/.test(url.pathname)
  if(url.origin!=='https://api.sogni.ai'&&!modelRead)return network(input,init)
+ const event=url.pathname.endsWith('/chat/completions')?'chat':url.pathname.includes('/workflows')?'workflow':
+  url.pathname.includes('/account/')||url.pathname.includes('/subscriptions/')?'account':url.pathname.includes('model')?'models':'history'
+ const start=Date.now()
+ try{
+  const response=await forward(input,init,url,modelRead)
+  report?.(event,response.status,Date.now()-start)
+  return response
+ }catch(e){report?.('network_error',0,Date.now()-start);throw e}
+}
+async function forward(input,init,url,modelRead){
  const req=new Request(input,init)
  if(modelRead&&req.method!=='GET')throw Error('Expected read-only model lookup')
  if(req.method==='POST'&&postGuard)await postGuard(req,url.pathname)

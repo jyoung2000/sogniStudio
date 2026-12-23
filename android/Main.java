@@ -23,6 +23,7 @@ public class Main extends Activity {
  static android.content.MutableContextWrapper wrapper;
  static Main screen;
  static volatile boolean working;
+ static volatile String writerId;
  static final String CHANNEL="queue";
  static final String APP_HOST="appassets.androidplatform.net";
  static final String APP_URL="https://"+APP_HOST+"/index.html";
@@ -93,7 +94,7 @@ public class Main extends Activity {
   @Override public void onTimeout(int startId,int type){
    stopForeground(STOP_FOREGROUND_REMOVE);
    stopSelf();
-   working=false;run.clear();
+   working=false;run.clear();writerId=null;
    inform(this,"Android paused background processing. Open Queue to review.",false);
    releaseEngine();
    if(screen!=null)screen.attachEngine();
@@ -240,7 +241,8 @@ public class Main extends Activity {
     else{
      if(working){
       working=false;run.clear();
-      inform(app,"Render interrupted. Open Queue to review.",false);
+      inform(app,writerId==null?"Render interrupted. Open Queue to review.":"Screenwriter interrupted. Check the draft before retrying.",false);
+      writerId=null;
       app.stopService(new Intent(app,Runner.class));
      }
      if(screen!=null)screen.attachEngine();
@@ -458,6 +460,46 @@ public class Main extends Activity {
   @JavascriptInterface public String archive(String action){
    return trustedDocument?ArchiveJob.command(app,action):"{}";
   }
+  // The existing foreground Runner holds the process WebView and a partial
+  // wake lock across screen-off and task removal. Writer requests are never
+  // redelivered as queue runs or automatically posted a second time.
+  @JavascriptInterface public boolean beginWriter(String id){
+   if(!trustedDocument||web!=kept||working||id==null||!id.matches("[a-f0-9-]{36}"))return false;
+   working=true;writerId=id;
+   try{
+    app.startForegroundService(new Intent(app,Runner.class).putExtra("message","Screenwriter · Preparing references"));
+    return true;
+   }catch(RuntimeException e){writerId=null;working=false;return false;}
+  }
+  @JavascriptInterface public void endWriter(String id,boolean success){
+   if(web!=kept||!trustedDocument||id==null||!id.equals(writerId))return;
+   writerId=null;working=false;
+   app.stopService(new Intent(app,Runner.class));
+   inform(app,success?"Screenwriter finished. Open Create to review.":"Screenwriter stopped. Check your draft.",false);
+  }
+  @JavascriptInterface public boolean exportLog(String text){
+   if(!trustedDocument||web!=kept||text==null||text.length()>65536)return false;
+   ContentResolver resolver=app.getContentResolver();
+   Uri target=null;
+   try{
+    ContentValues values=new ContentValues();
+    values.put("_display_name","Takechain-log-"+System.currentTimeMillis()+".txt");
+    values.put("mime_type","text/plain");
+    values.put("relative_path","Download/Takechain");
+    values.put("is_pending",1);
+    target=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+    if(target==null)return false;
+    try(OutputStream stream=resolver.openOutputStream(target)){
+     stream.write(text.getBytes(StandardCharsets.UTF_8));
+    }
+    values.clear();values.put("is_pending",0);
+    if(resolver.update(target,values,null,null)!=1)throw new IOException();
+    return true;
+   }catch(IOException|RuntimeException e){
+    if(target!=null)try{resolver.delete(target,null,null);}catch(RuntimeException ignored){}
+    return false;
+   }
+  }
   @JavascriptInterface public boolean beginQueue(String token){
    if(!trustedDocument||web!=kept||working||!run.begin(token))return false;
    working=true;
@@ -476,7 +518,7 @@ public class Main extends Activity {
    if(!result.isEmpty())inform(app,result,false);
   }
   @JavascriptInterface public void background(final boolean enable, final String message){
-   if(web!=kept||!trustedDocument||run.active())return;
+   if(web!=kept||!trustedDocument||run.active()||writerId!=null)return;
    working=enable;
    Intent x=new Intent(app,Runner.class).putExtra("message",message);
    if(enable)app.startForegroundService(x);else app.stopService(x);
@@ -504,7 +546,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.32 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.33 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -544,7 +586,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.32 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.33 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
