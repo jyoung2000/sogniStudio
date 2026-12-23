@@ -1,3 +1,4 @@
+const {editableFilter}=require('./content-filter.mjs')
 const {validateBoard}=require('./storyboard.mjs')
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{promisify}=require('node:util'),exec=promisify(require('node:child_process').execFile)
 const {connected}=require('./engine.mjs')
@@ -432,12 +433,14 @@ http.createServer(async(req,res)=>{
   }
   if(p.endsWith('/resume')){
    const options=await readJSON(req,1024)
-   if(options?.billing_mode!=='subscription'||options.token_type!=='spark'||Object.keys(options).length!==2)
+   if(options?.billing_mode!=='subscription'||options.token_type!=='spark'||
+      Object.keys(options).some(key=>!['billing_mode','token_type','safe_content_filter'].includes(key))||
+      ('safe_content_filter' in options&&typeof options.safe_content_filter!=='boolean'))
     throw Error('Resume requires subscription billing.')
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.31'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.32'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }
@@ -448,6 +451,16 @@ http.createServer(async(req,res)=>{
  else if(p==='/pause')paused=true
  else if(running)throw Error('Batch is running')
  else if(/^\/source\/[a-f0-9-]{36}$/.test(p))return await stageVideo(req,res,p.slice(8))
+ else if(p==='/job-filter'){
+  const data=await readJSON(req,256)
+  const job=jobs.find(j=>j.uid===data?.uid)
+  if(running||interactive||!editableFilter(job)||typeof data?.disableNSFWFilter!=='boolean'||Object.keys(data).length!==2)
+   throw Error('Review the waiting job before changing its filter.')
+  const before=job.disableNSFWFilter
+  job.disableNSFWFilter=data.disableNSFWFilter
+  try{persist()}catch(e){job.disableNSFWFilter=before;throw e}
+  message='Job filter updated'
+ }
  else if(p==='/add')await upload(req)
  else if(p==='/run-selected'&&k){
   interactive++

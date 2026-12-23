@@ -13,7 +13,7 @@ exports.serveSheet=async function(req,res,key,Client){
   if(!photos.length||photos.length>3||photos.some(f=>!f.size||!['image/jpeg','image/png','image/webp'].includes(f.type))||
      typeof data!=='string'||data.length>18000)throw Error()
   const buffers=await Promise.all(photos.map(async f=>Buffer.from(await f.arrayBuffer())))
-  const blob=await createSheet(Client,key,JSON.parse(data),buffers,()=>!res.destroyed)
+  const blob=await createSheet(Client,key,JSON.parse(data),buffers,()=>!res.destroyed,req.headers['x-takechain-filter']==='off')
   const bytes=Buffer.from(await blob.arrayBuffer())
   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':bytes.length})
   res.end(bytes)

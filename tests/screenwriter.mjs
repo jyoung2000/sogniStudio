@@ -23,6 +23,7 @@ function mock(t, reply, code = 200) {
     const body = JSON.parse(request.body)
     assert.equal(body.billing_mode,'subscription')
     assert.equal(body.sogni_tools,false)
+    assert.equal(body.safe_content_filter,true)
     assert.equal(body.sogni_tool_execution,false)
     assert.equal(body.chat_template_kwargs.enable_thinking,false)
     assert.equal(body.response_format.type,'json_schema')
@@ -36,7 +37,7 @@ function brief(mocked) {
   return JSON.parse(JSON.parse(mocked.mock.calls[0].arguments[1].body).messages[1].content)
 }
 
-test('uses exact per-shot lengths, character information and text only by default',async t => {
+test('uses exact per-shot lengths, character information and text alone without media',async t => {
   const result = ['Track @Nova up @ridge.', 'Pan to @Nova.']
   const call = mock(t,{shots:result})
   assert.deepEqual(await writeShots(shot),result)
@@ -80,7 +81,6 @@ test('refuses missing artwork for explicitly requested analysis and missing note
   const opts = {apiKey:shot.apiKey,profile:{name:'Nova'}}
   await assert.rejects(enhancePersona({...opts,includePhotos:true}),/portrait/)
   await assert.rejects(enhancePersona(opts),/character notes/)
-  await assert.rejects(writeShots({...shot,includePhotos:true}),/image references/)
   await assert.rejects(writeShots({...shot,shots:['@missing']}),/Unknown/)
   assert.equal(call.mock.callCount(),0)
 })
@@ -121,7 +121,7 @@ test('40 shots use one structured request with visual context and source offsets
   const draft = Array.from({length:40},(_,i)=>'@Nova walks along @ridge at @video1 landmark '+i+'.')
   const call = mock(t,{shots:draft})
   const result = await writeShots({
-    ...shot, shots:[shot.shots[0],...Array(39).fill('')], durations:Array(40).fill(15),
+    ...shot, includeVideoFrames:false,includePhotos:false,shots:[shot.shots[0],...Array(39).fill('')], durations:Array(40).fill(15),
     assets:[...shot.assets,
       {kind:'video',tag:'@video1',role:'Camera movement',timeline:true,seconds:720,start:30,file:'sentinel'},
       {kind:'image',tag:'@image1',role:'Character @Nova',persona:'@Nova',file:'sentinel'}],
@@ -172,10 +172,9 @@ test('rejects injected handles in a persona draft without modifying its source',
   assert.equal(profile.description,'Copper flight suit')
 })
 
-test('requires explicit video opt-in and usable source file before billing',async t => {
+test('requires an attached video to have a usable source file before billing',async t => {
   const call = mock(t,{})
   const options = {...shot,includeVideoFrames:true}
-  await assert.rejects(writeShots(options),/Add a reference video/)
   await assert.rejects(writeShots({...options,assets:[...shot.assets,{kind:'video',tag:'@video1'}]}),/Reattach/)
   assert.equal(call.mock.callCount(),0)
 })

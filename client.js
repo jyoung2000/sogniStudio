@@ -1,3 +1,5 @@
+import {highlightReferences} from './prompt-references.js'
+import {filterOff,setFilterOff,filterKey,editableFilter} from './content-filter.mjs'
 import {setupFeedPlayback} from './feed-playback.js'
 import {setupLiveTest} from './live-test.js'
 import {setupWriter,addReview} from './studio-writer.js'
@@ -15,7 +17,7 @@ import {setupWorkflowIcons} from './workflow-icons.js'
 import {imageReferenceSpec,bindImageReferences} from './image-references.mjs'
 import {referenceImageModel} from './image-flow.mjs'
 let protection,cloudInputs,videoControls,initialized=false
-import {coverage,hostedCoverage,badgeText,activePlan} from './coverage.mjs'
+import {coverage,hostedCoverage,badgeText} from './coverage.mjs'
 import {bikePreviews} from './bike-previews.js'
 import {setupStyleCapture} from './style-capture.js'
 import {analyzeStyle} from './style-vision.js'
@@ -123,7 +125,7 @@ function showShot(i){
  const start=durations.slice(0,current).reduce((a,b)=>a+b,0)
  $('shotTitle').textContent=sequence()?'Shot '+(current+1)+' of '+durations.length:'Prompt'
  Array.from($('shots').children).forEach((e,k)=>e.hidden=k!==current)
- $('s'+current).previousElementSibling.textContent=whole()?'Video prompt for '+fmt(+$('length').value):sequence()?fmt(start)+' – '+fmt(start+durations[current])+' · '+durations[current]+' seconds':'Describe the result'
+ $('s'+current).labels[0].textContent=whole()?'Video prompt for '+fmt(+$('length').value):sequence()?fmt(start)+' – '+fmt(start+durations[current])+' · '+durations[current]+' seconds':'Describe the result'
  active=$('s'+current)
  menu.replaceChildren()
  $('shotTabs').replaceChildren()
@@ -252,12 +254,13 @@ async function join(files,durations=files.map(()=>15),signal,smooth=true){
  }finally{signal?.removeEventListener('abort',stop);w.terminate()}
 }
 const assets=[],jobs=[],fields=[$('identity'),...document.querySelectorAll('#shots textarea')]
+for(const field of [...fields,$('brief'),$('writerNotes')])highlightReferences(field)
 let active=fields[1],busy=false,previous=null,paused=false,seq=0
 const button=(name,fn,cls='mini')=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;b.className=cls;return b}
 const node=(tag,txt='',cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e}
 function insert(a,focus=true){
  if(!$('styleEditor').hidden)visual.prompt()
- if(active.parentElement.hidden)active=fields[current+1]
+ if(active.closest('#shots > [hidden]'))active=fields[current+1]
  const t=active,end=t.selectionEnd,pre=t.value.slice(0,t.selectionStart)
  const start=pre.search(/@[a-z0-9_-]*$/i)
  t.setRangeText((start<0&&pre&&!/\s$/.test(pre)?' ':'')+a.tag+' ',start<0?t.selectionStart:start,end,'end')
@@ -278,11 +281,11 @@ function markOption(n){
  items[highlight].scrollIntoView({block:'nearest'})
 }
 function suggest(){
- if(active.parentElement.hidden)active=fields[current+1]
+ if(active.closest('#shots > [hidden]'))active=fields[current+1]
  const match=active.value.slice(0,active.selectionStart).match(/@[a-z0-9_-]*$/i)
  closeMenu()
  if(!match||active.selectionStart!==active.selectionEnd)return
- active.after(menu)
+ active.parentElement.after(menu)
  const prefix=match[0].slice(1).toLowerCase()
  for(const p of profiles().filter(p=>[p.handle,p.name,...String(p.aliases||'').split(',')].some(x=>x?.trim().toLowerCase().replace(/^@/,'').startsWith(prefix))))
   menu.append(button(personaTag(p)+' · '+p.name,()=>{if(attach(p))insert({tag:personaTag(p)})},'tag'))
@@ -517,7 +520,7 @@ for(const [id,kind,limit] of [['refs','image',9],['videos','video',3],['audio','
   showShot(current)
  }
  note('');renderAssets();status(assets.length+' references ready')
- if(pending?.id===id&&added.length&&pending.field.value===pending.text&&!pending.field.parentElement.hidden){
+ if(pending?.id===id&&added.length&&pending.field.value===pending.text&&!pending.field.closest('#shots > [hidden]')){
   active=pending.field
   active.setSelectionRange(pending.caret,pending.caret)
   insert({tag:added.map(a=>a.tag).join(' ')},false)
@@ -669,6 +672,7 @@ async function generateSheet({photos,...profile}){
  if(!apiKey)throw Error('Enter your Sogni key in Settings and return to this editor.')
  if(photos.reduce((sum,f)=>sum+f.size,0)>63*1024**2)throw Error('Choose smaller reference photos, up to 63 MB combined.')
  const currentAccount=()=>historyGeneration===epoch&&account.value()===apiKey
+ const off=filterOff()
  makingSheet=true
  try{
   protection.controls()
@@ -676,12 +680,12 @@ async function generateSheet({photos,...profile}){
   let blob
   if(mobile){
    Takechain.background?.(true,profile.purpose==='storyboard'?'Generating a storyboard still':'Generating a character sheet')
-   blob=await createSheet(SogniClient,apiKey,profile,photos,currentAccount)
+   blob=await createSheet(SogniClient,apiKey,profile,photos,currentAccount,off)
   }else{
    const data=new FormData()
    data.append('profile',JSON.stringify(profile))
    for(const photo of photos)data.append('photo',photo)
-   const response=await fetch('/sheet',{method:'POST',headers:{'x-takechain':'1',...protection.headers(),'api-key':apiKey},body:data,redirect:'error',cache:'no-store'})
+   const response=await fetch('/sheet',{method:'POST',headers:{'x-takechain-filter':off?'off':'on','x-takechain':'1',...protection.headers(),'api-key':apiKey},body:data,redirect:'error',cache:'no-store'})
    if(!response.ok)throw Error()
    blob=await response.blob()
   }
@@ -751,8 +755,9 @@ function prepareCast(raw,continuity,files){
 function writerOpen(){
  $('assistant').open=true
  $('openWriter').setAttribute('aria-expanded','true')
- $('assistant').scrollIntoView({block:'center'})
+ $('assistant').scrollIntoView({block:'start'})
 }
+$('closeWriter').onclick=()=>{$('assistant').open=false;$('openWriter').focus()}
 $('assistant').ontoggle=()=>$('openWriter').setAttribute('aria-expanded',String($('assistant').open))
 $('openWriter').onclick=()=>{
  if($('assistant').open)$('assistant').open=false
@@ -830,11 +835,22 @@ $('previewH3').onclick=()=>lock(async()=>{
 })
 $('closeH3').onclick=()=>$('h3Preview').close()
 $('h3Preview').onclose=()=>$('h3Requests').replaceChildren()
-$('tryDeepSeek').onclick=()=>{
- $('llm').value='deepseek-v4-flash-vision-exp-dspark-1m'
- $('writerMore').open=true
- $('llm').focus()
+function visionStatus(){
+ const kinds=[]
+ if($('vision').checked)kinds.push('reference images')
+ if($('videoVision').checked)kinds.push('sampled video frames')
+ $('visionStatus').textContent=(kinds.length?'Sogni receives attached '+kinds.join(' and ')+'.':'Reference analysis off.')+' AI requests may use Sparks.'
+ $('writerBadge').textContent=(kinds.length===2?'Auto':kinds.length?($('vision').checked?'Photos':'Frames'):'Text')+(filterOff()?' · NSFW':'')
 }
+for(const id of ['vision','videoVision']){
+ const key='takechain.writer.'+id
+ try{$(id).checked=localStorage.getItem(key)!=='off'}catch{}
+ $(id).onchange=()=>{
+  try{localStorage.setItem(key,$(id).checked?'on':'off')}catch{flash('Choice saved for this session only.')}
+  visionStatus()
+ }
+}
+visionStatus()
 $('ai').onclick=()=>improve()
 $('expandShots').onclick=()=>improve(true)
 $('undo').onclick=()=>{
@@ -1009,7 +1025,7 @@ function gallery(j){
 }
 const resetPlayback=setupFeedPlayback($('gallery'),$('historyList'),document.querySelector('nav'))
 async function server(action,body,k){
- const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected'].includes(action)?{'Content-Type':'application/json'}:{})},body})
+ const r=await fetch('/'+action,{method:action==='status'?'GET':'POST',headers:{'x-takechain':'1',...protection.headers(),...(k?{'api-key':k}:{}),...(['cancel','run-selected','job-filter'].includes(action)?{'Content-Type':'application/json'}:{})},body})
  const d=await r.json()
  if(!r.ok)throw Error(d.error)
  protection.status(d)
@@ -1030,8 +1046,9 @@ async function collectWorkflow(j,action){
   if(!confirm('Approve '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units for job '+j.id+'? Paid usage may apply.'))return
   await api.confirm(j.remote,j.approval)
  }else if(action==='resume'){
-  if(!confirm('Resume this Sogni workflow? Its remaining steps may incur charges.'))return
-  await api.resume(j.remote)
+  const off=filterOff()
+  if(!confirm('Resume this Sogni workflow with the sensitive content filter '+(off?'off':'on')+'? Remaining steps may incur charges.'))return
+  await api.resume(j.remote,!off)
  }
  if(account.value()!==apiKey)throw Error('Account changed. Return to the original account to refresh this workflow.')
  // The worker polls the same remote ID. Never re-submit or start neighbors.
@@ -1112,6 +1129,17 @@ function draw(){
  }
  heading.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
  if(pendingJob(j)){
+  const off=j.disableNSFWFilter===true
+  row.append(node('small',off?'Filter off requested':'Sensitive content filter on'))
+  if(!active&&!busy&&editableFilter(j)&&off!==filterOff()){
+   const requested=filterOff()
+   row.append(button(requested?'Apply filter off to this job':'Apply filter on to this job',()=>lock(async()=>{
+    if(activeRun||serverBusy||!editableFilter(j)||requested!==filterOff())throw Error('Review the current job and filter preference.')
+    if(!mobile)return server('job-filter',JSON.stringify({uid:j.uid,disableNSFWFilter:requested}))
+    j.disableNSFWFilter=requested
+    try{await store()}catch(e){j.disableNSFWFilter=off;throw e}
+   }),'link'))
+  }
   const bar=node('progress')
   bar.setAttribute('aria-label','Job '+j.id+' progress')
   meter(bar,[j]);row.append(bar)
@@ -1280,7 +1308,7 @@ async function enqueue(direct=false){
  const promptIds=await links.promptIds({mode,model,media,params,shots,identity,promptMode:videoMode,duration:sequence()?+$('length').value:undefined})
  const batchId=crypto.randomUUID()
  for(let i=0;i<n;i++){
- const j={batchId,mode,model,media,direction:studioWriter.settings(),board:board.length?board:undefined,disableNSFWFilter:!$('contentFilter').checked&&mode!=='workflow'&&['image','video'].includes(media),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
+ const j={batchId,mode,model,media,direction:studioWriter.settings(),board:board.length?board:undefined,disableNSFWFilter:filterOff(),videoResolution:sequence()?videoControls.resolution():undefined,workflowName:media==='image'?$('workflow').value:undefined,promptIds,promptMode:videoMode,literalTags:mode==='single'&&literalTags.length?literalTags:undefined,seeds:sequence()?draftSeeds():undefined,controlNet:guideSettings(),personas,personaText,singlePrompt,visualStyle,duration:sequence()?+$('length').value:undefined,
  square:$('shape').selectedIndex===2,genre:$('genre').value,writerNotes:$('writerNotes').value,created:Date.now(),assistantModel:$('llm').value,assistantStyle:$('style').value,paid:mode==='single'&&coverage(catalog.find(m=>m.id===model))==='premium',params,id:++seq,uid:crypto.randomUUID(),shots,identity,refs,smooth:mode==='sequence'?$('smooth').checked:undefined,pin:mode==='sequence'&&!control()&&!textVideo()&&$('pin').checked,portrait:$('shape').selectedIndex===1,files:[],completed:0,state:'Waiting'}
  protection.check(j)
  uids.push(j.uid)
@@ -1475,12 +1503,21 @@ $('join').onclick=()=>lock(async()=>{
  const blob=await join([...$('local').files].sort((a,b)=>a.name.localeCompare(b.name)))
  show(blob,'Local','output');if(mobile)await save(blob,'Local-'+Date.now()+'.mp4')
 })
-const filterKey='takechain.contentFilter.v1'
-try{$('contentFilter').checked=localStorage.getItem(filterKey)!=='off'}catch{}
-$('contentFilter').onchange=()=>{
- try{localStorage.setItem(filterKey,$('contentFilter').checked?'on':'off')}
- catch{flash('Preference changed for this session only.')}
+function showFilter(){
+ const off=filterOff()
+ $('contentFilter').checked=$('nsfwMode').checked=off
+ visionStatus()
+ $('filterState').textContent=off?'Sensitive content filter off requested':'Sensitive content filter on'
 }
+showFilter()
+$('nsfwMode').onchange=$('contentFilter').onchange=event=>{
+ if(!setFilterOff(event.target.checked))flash('Preference changed for this session only.')
+ showFilter()
+ draw()
+}
+window.addEventListener('storage',e=>{
+ if(e.key===filterKey||e.key===null){showFilter();draw()}
+})
 async function init(){
  $('generateNow').disabled=$('add').disabled=$('run').disabled=true
  await account.ready
@@ -1501,6 +1538,7 @@ async function init(){
  void recoverQueue()
 }
 const icons={
+ focus:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
  shield:'M12 2 3.5 5v6c0 5.3 3.8 9 8.5 11 4.7-2 8.5-5.7 8.5-11V5L12 2zM8 12l3 3 5-6',
  play:'M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20z',
  bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4zM9 9h6M12 6v6',
@@ -1749,6 +1787,7 @@ async function testCapture({notes,direction,signal}){
  if(!apiKey)throw Error('Enter your Sogni key in Settings before testing a style.')
  if(previewing||busy||makingSheet)throw Error('Wait for the current operation to finish.')
  signal.throwIfAborted()
+ const off=filterOff()
  previewing=true
  try{
   protection.controls()
@@ -1758,9 +1797,9 @@ async function testCapture({notes,direction,signal}){
    Takechain.background?.(true,'Testing your style')
    const res=await fetch('style-stock.webp',{signal,redirect:'error'})
    if(!res.ok)throw Error()
-   preview=await createStyleTest(SogniClient,apiKey,direction?{direction}:notes,await res.blob(),current)
+   preview=await createStyleTest(SogniClient,apiKey,direction?{direction}:notes,await res.blob(),current,off)
   }else{
-   const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain':'1',...protection.headers(),'api-key':apiKey,'Content-Type':'application/json'},
+   const res=await fetch('/style-test',{method:'POST',headers:{'x-takechain-filter':off?'off':'on','x-takechain':'1',...protection.headers(),'api-key':apiKey,'Content-Type':'application/json'},
     body:JSON.stringify(direction?{direction}:{notes}),redirect:'error',cache:'no-store',signal})
    if(!res.ok)throw Error()
    preview=await res.blob()
@@ -1947,7 +1986,7 @@ function resetCreate(){
  for(const id of ['refs','videos','audio','shotSeeds','writerNotes','brief','plan','cloudSeconds'])$(id).value=''
  for(const f of fields)f.value=''
  for(const el of $('create').querySelectorAll('details'))el.open=false
- for(const id of ['pin','smooth','keepAudio','vision','videoVision'])$(id).checked=$(id).defaultChecked
+ for(const id of ['pin','smooth','keepAudio'])$(id).checked=$(id).defaultChecked
  for(const id of ['guide','guideStrength','genre','llm','style','shape'])$(id).selectedIndex=0
  for(const id of ['copies','sourceStart','seconds','width','height','options'])$(id).value=$(id).defaultValue
  for(const id of ['assetmsg','writerStatus','notice','note','timeHint','cutSummary'])$(id).textContent=''
@@ -2015,7 +2054,6 @@ function installUI(){
   }
  },{onPlan:sub=>{
   catalogUI.updatePlan(sub)
-  $('tryDeepSeek').hidden=!activePlan(sub)
  },stopBackup:()=>backup.stopForKeyChange(),onStored:()=>backup.refresh()})
  setupLiveTest({account,protection,lock,blocked:()=>running||serverBusy||makingSheet||previewing,
   submit:async(j,apiKey)=>{
@@ -2359,7 +2397,7 @@ async function reuse(j,trigger){
  $('mode').value=m;current=0;$('length').value=m==='sequence'?(item.duration??item.shots.length*15):30;customDuration=![15,30,60,120].includes(+$('length').value)
  $('shape').selectedIndex=item.square?2:item.portrait?1:0
  videoControls.restore(item.videoResolution)
- $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('vision').checked=false;$('videoVision').checked=false;$('writerStatus').textContent=''
+ $('genre').value=item.genre||'Follow my prompt';$('writerNotes').value=item.writerNotes||'';$('writerStatus').textContent=''
  $('guide').value=item.controlNet?.name??'depth'
  $('guideStrength').value=String(item.controlNet?.strength??1).replace(/^0\./,'.')
  $('keepAudio').checked=item.controlNet?.preserveAudio??true

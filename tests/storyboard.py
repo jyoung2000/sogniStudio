@@ -18,13 +18,16 @@ with sync_playwright() as pw:
         if mobile:
             page.add_init_script("""window.Takechain={background(){},rest(id){setTimeout(()=>tcResponse(id,401,btoa('{}')),5)}}""")
         page.goto(URL)
-        page.evaluate("""() => {window.calls=[]
+        page.evaluate("""() => {window.calls=[];window.visual=[]
         const network=window.fetch.bind(window)
         window.fetch=async (input,init)=>{
           if(!String(input).endsWith('/v1/chat/completions'))return network(input,init)
           const body=JSON.parse(init.body)
           const name=body.response_format.json_schema.name
+          if(name!=='takechain_review'&&!body.messages[0].content.includes('weight transfer'))throw Error('Missing anatomy guidance')
           calls.push(name)
+          const parts=body.messages[1].content
+          visual.push([body.model,body.safe_content_filter,Array.isArray(parts)?parts.filter(p=>p.type==='image_url').length:0])
           const result=name==='takechain_panels'?{panels:['Hand at door','Inside office']}:
            name==='takechain_review'?{review:'Matched office.'}:{shots:['@image1 enters the office.']}
           return Response.json({choices:[{message:{content:JSON.stringify(result)}}]})
@@ -32,13 +35,23 @@ with sync_playwright() as pw:
         click,loc=page.click,page.locator
         expect(loc('#add')).to_be_enabled()
         click('#account')
+        page.check('#contentFilter')
         page.fill('#key','sheet-test')
         click('#closeKey')
         page.set_input_files('#refs',ROOT/'face.png')
         page.fill('#s0','@image1 enters.')
         click('[data-secs="15"]')
         click('#openWriter')
-        page.select_option('#writerMode','Studio')
+        expect(loc('#llm')).to_have_value('deepseek-v4-flash-vision-exp-dspark-1m')
+        click('#writerMore summary')
+        expect(loc('#nsfwMode')).to_be_checked()
+        page.uncheck('#nsfwMode')
+        expect(loc('#contentFilter')).not_to_be_checked()
+        page.check('#nsfwMode')
+        expect(loc('#contentFilter')).to_be_checked()
+        click('#writerMore summary')
+        click('[data-mode=Studio]')
+        expect(loc('[data-mode=Studio]')).to_have_attribute('aria-pressed','true')
         click('#storyboard summary')
         click('#planBoard')
         expect(loc('#panels article')).to_have_count(2)
@@ -49,12 +62,24 @@ with sync_playwright() as pw:
             expect(loc('#swStill')).to_be_visible(timeout=12000)
             click('#swStill button:text("Use this still")')
         expect(loc('#panels img')).to_have_count(1)
+        click('#frameStrip button:last-child')
+        expect(loc('#panels article:visible')).to_have_count(1)
+        expect(loc('#panels article:visible')).to_contain_text('Frame 2 of 2')
         loc('#panels input[type=file]').last.set_input_files(ROOT/'face.png')
         expect(loc('#panels img')).to_have_count(2)
+        expect(loc('#frameStrip img')).to_have_count(2)
+        click('#panels article:visible .stillPreview')
+        expect(loc('#swStill')).to_be_visible()
+        click('#swClose')
+        slider=loc('#panels article:visible input[type=range]')
+        slider.press('ArrowLeft')
+        expect(loc('#panels article:visible input[type=number]')).to_have_value('9.958')
+        slider.press('ArrowRight')
         loc('#panels input[type=checkbox]').last.check()
         click('#ai')
         expect(loc('#s0')).to_have_value('@image1 enters the office.')
         assert page.evaluate('calls')==['takechain_panels','takechain_shots','takechain_shots']
+        assert page.evaluate('visual')==[['deepseek-v4-flash-vision-exp-dspark-1m',False,1]]*3
         click('#previewH3')
         expect(loc('#h3Requests')).to_contain_text('00:10.000')
         click('#closeH3')

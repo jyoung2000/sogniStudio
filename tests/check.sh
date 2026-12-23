@@ -72,6 +72,7 @@ python -u tests/style-capture.py
 python -u tests/style-match-studio.py
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
+python -u tests/prompt-references.py
 node --test tests/storyboard.mjs
 node --test tests/h3-director.mjs tests/screenwriter.mjs tests/render-monitor.mjs tests/queue-recovery.mjs
 node tests/sequences.mjs

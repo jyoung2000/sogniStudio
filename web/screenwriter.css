@@ -16,3 +16,63 @@
 #swStill {max-width:min(92vw,900px);padding:12px;border:0;border-radius:14px}
 #swStill img {display:block;max-width:100%;max-height:75vh;margin:0 auto 10px}
 .swReport {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+
+/* Keep the common rewrite controls above the detailed shot controls. */
+#assistant {scroll-margin-top:14px}
+#writerHeading {margin:0 0 12px;align-items:center}
+#writerHeading h2 {display:flex;align-items:center;gap:8px;font-size:19px}
+#writerHeading h2 svg {width:20px;color:var(--action)}
+#writerHeading #closeWriter {width:auto;min-height:36px;padding:6px}
+#writingModes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#writer2 #writingModes button {margin:0;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 0;font-size:clamp(10px,3vw,13px);font-weight:600;letter-spacing:-.15px;background:var(--subtle);color:#455771;border:1px solid var(--line);border-radius:12px}
+#writer2 #writingModes button[aria-pressed=true] {background:var(--tint);color:var(--action);border-color:var(--accent)}
+#writingModes svg {width:21px;height:21px}
+#writer2 #modeHint {margin:8px 0 14px;color:var(--muted)}
+#writer2 #writerNotes {margin:10px 0 8px;min-height:64px;padding:11px;resize:vertical}
+#writer2 #genre,#writer2 #style {margin-top:0}
+#writer2 label[for=genre],#writer2 label[for=style] {margin:6px 0 4px}
+#writer2 .writerTools {border-block:1px solid var(--line)}
+#writer2 .writerTools details {border:none;margin:0;border-radius:0;padding:0;background:none}
+#writer2 .writerTools details+details {border-top:1px solid var(--line)}
+#writer2 .writerTools summary {padding:14px 0;color:var(--ink)}
+#writer2 details[open]>summary {color:var(--action)}
+#writer2 #writerBadge,#boardCount {float:right;color:var(--action);font-size:12px;font-weight:600}
+#writer2 #visionStatus {font-size:12px;margin-bottom:0}
+#writer2 #nsfwLabel {justify-content:space-between;font-size:15px;font-weight:650;color:var(--ink)}
+#writer2 #nsfwMode {appearance:none;position:relative;width:46px;height:27px;min-height:0;padding:0;flex:none;border-radius:99px;border:none;background:#c8d2de;margin:0;cursor:pointer}
+#writer2 #nsfwMode:checked {background:var(--accent)}
+#writer2 #nsfwMode:before {content:"";position:absolute;left:3px;top:3px;width:21px;height:21px;border-radius:99px;background:white;box-shadow:0 2px 5px #03245038}
+#writer2 #nsfwMode:checked:before {transform:translateX(19px)}
+#writer2 #nsfwHelp {margin-bottom:15px}
+#h3Help #previewH3 {margin:0;padding-block:5px;min-height:34px}
+#frameStrip {display:flex;overflow-x:auto;position:relative;gap:7px;scrollbar-width:thin;padding-block:3px 6px;scroll-snap-type:x proximity}
+#frameStrip:empty {display:none}
+#writer2 .frameThumb {flex:0 0 94px;display:grid;grid-template-rows:50px auto;padding:3px;border:2px solid transparent;border-radius:11px;background:var(--subtle);color:var(--muted);scroll-snap-align:center}
+#writer2 .frameThumb[aria-pressed=true] {border-color:var(--accent);color:var(--action);background:var(--tint)}
+.frameThumb b,.frameThumb img {width:100%;height:50px;object-fit:cover;border-radius:6px;background:#182b46}
+.frameThumb b {display:grid;place-items:center;color:#c6deff;font-size:18px;background:linear-gradient(135deg,#162940,#304d71)}
+.frameThumb span {font-variant-numeric:tabular-nums;padding:5px 0 2px;font-size:11px}
+#writer2 #panels article {padding:12px;background:var(--subtle);box-shadow:none}
+#panels strong {display:block;font-size:13px;letter-spacing:.1px;font-variant-numeric:tabular-nums}
+#writer2 #panels .stillPreview {padding:0;overflow:hidden;display:block;margin-top:10px;background:#14243b;cursor:zoom-in}
+#writer2 #panels img {width:100%;height:auto;max-height:clamp(200px,38vh,360px);object-fit:contain;margin:0}
+#writer2 #panels textarea {background:white;min-height:72px;padding:10px;font-size:15px}
+#writer2 #panels input[type=range] {padding:0;border:none;box-shadow:none;accent-color:var(--accent);min-height:30px;cursor:pointer}
+#writer2 #panels .swGrid {margin:3px 0}
+#writer2 #panels .swGrid label {margin:0}
+#writer2 #panels .swGrid :is(input,select) {background:white;padding:8px;min-height:40px}
+#writer2 .removeStill {margin-top:6px;min-height:34px;padding:4px}
+#writer2 #planBoard svg,#writer2 #addPanel svg {width:15px;height:15px;vertical-align:middle;margin-right:5px}
+#writer2 #boardStatus:empty {display:none}
+
+.refEditor {position:relative;min-width:0}
+.refEditor>textarea {display:block;position:relative}
+.refInk {position:absolute;overflow:hidden;pointer-events:none;user-select:none;color:var(--ink);background:var(--subtle);box-sizing:border-box}
+#shots .refInk {background:transparent}
+.refInk mark {color:white;background:#0966ca;box-shadow:0 0 0 1px #0966ca,0 0 0 2px #00489f;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#create .refEditor.hasRefs>textarea {background:transparent;color:transparent;caret-color:var(--ink);-webkit-text-fill-color:transparent}
+#create .refEditor.hasRefs>textarea::selection {background:#83baff80}
+@media(forced-colors:active){
+ .refInk {display:none}
+ #create .refEditor.hasRefs>textarea {color:CanvasText;-webkit-text-fill-color:CanvasText}
+}

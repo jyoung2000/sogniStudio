@@ -20,7 +20,7 @@ export function previewText(value){
  return text
 }
 
-export async function createStyleTest(Client,apiKey,notes,stock,stillCurrent=()=>true){
+export async function createStyleTest(Client,apiKey,notes,stock,stillCurrent=()=>true,off=false){
  const direction=previewText(notes)
  if(!apiKey?.trim())throw Error('Enter your Sogni developer key.')
  const size=stock instanceof Blob?stock.size:stock instanceof Uint8Array?stock.byteLength:0
@@ -45,7 +45,7 @@ export async function createStyleTest(Client,apiKey,notes,stock,stillCurrent=()=
   // A slow connection can finish after the timeout or account change.
   if(canceled)client.dispose?.()
   check()
-  const project=await client.projects.create(params)
+  const project=await client.projects.create({...params,disableNSFWFilter:off===true})
   await project.waitForCompletion()
   check()
   const result=await project.jobs[0]?.getResultData()

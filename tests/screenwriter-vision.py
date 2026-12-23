@@ -13,7 +13,7 @@ with sync_playwright() as p:
 
     def offline(route):
         filename = route.request.url.split('/')[-1]
-        if filename in ('transport.js', 'screenwriter.js'):
+        if filename in ('transport.js', 'screenwriter.js', 'content-filter.mjs'):
             route.fulfill(path=root / filename, content_type='application/javascript')
         elif filename == '':
             route.fulfill(body='<!doctype html><title>Vision test</title>', content_type='text/html')
@@ -50,8 +50,8 @@ with sync_playwright() as p:
             {tag:'@image1',kind:'image',role:'Portrait',file:photo},
             {tag:'@audio1',kind:'audio',role:'Voice',file:voice}
         ]}
-        await writeShots({...input,includePhotos:true})
         await writeShots(input)
+        await writeShots({...input,includePhotos:false})
         const summary = []
         for (const {url,body,key} of calls) {
             if (key !== apiKey || /private[.]png|private[.]wav|private recording|audio\\/wav/.test(body)) throw Error('Unexpected request')
@@ -78,12 +78,12 @@ with sync_playwright() as p:
     # Exercise actual in-browser seeking on a small 610-second clip.
     # The first half is red and the last half blue. No user media or key.
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp)/'private.mp4'
+        path = Path(tmp)/'private.webm'
         subprocess.run([os.environ.get('FFMPEG','ffmpeg'),'-loglevel','error',
             '-f','lavfi','-i','color=red:size=160x90:rate=2:duration=310',
             '-f','lavfi','-i','color=blue:size=160x90:rate=2:duration=300',
             '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]','-map','[v]',
-            '-c:v','libx264','-threads','1','-g','10','-pix_fmt','yuv420p',str(path)],check=True)
+            '-c:v','libvpx','-threads','1','-g','10','-pix_fmt','yuv420p',str(path)],check=True)
         source = base64.b64encode(path.read_bytes()).decode()
     video_result = page.evaluate("""async source => {
         const {writeShots} = await import('./screenwriter.js')
@@ -96,17 +96,17 @@ with sync_playwright() as p:
             calls.push(content)
             return Response.json({choices:[{message:{content:JSON.stringify({shots})}}]})
         }
-        const file = new File([Uint8Array.from(atob(source),s=>s.charCodeAt(0))],'private.mp4',{type:'video/mp4'})
+        const file = new File([Uint8Array.from(atob(source),s=>s.charCodeAt(0))],'private.webm',{type:'video/webm'})
         const asset = {tag:'@video1',role:'Motion',kind:'video',file,seconds:610,timeline:true,start:10}
         const inputs = {apiKey:'mock-key',shots:['By the sea.',...Array(39).fill('')],durations:Array(40).fill(15),assets:[asset]}
-        await writeShots(inputs)
-        if (typeof calls[0]!=='string') throw Error('Missing opt-in')
+        await writeShots({...inputs,includeVideoFrames:false})
+        if (typeof calls[0]!=='string') throw Error('Ignored opt-out')
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 64
         const photo = new File([await new Promise(ok=>canvas.toBlob(ok))],'private.png',{type:'image/png'})
         const photos = Array.from({length:9},(_,i)=>({tag:'@image'+(i+1),kind:'image',file:photo,role:'Portrait'}))
-        await writeShots({...inputs,assets:[asset,...photos],includePhotos:true,includeVideoFrames:true})
-        await writeShots({...inputs,shots:['By the sea.'],assets:[{...asset,timeline:false}],includeVideoFrames:true})
+        await writeShots({...inputs,assets:[asset,...photos]})
+        await writeShots({...inputs,shots:['By the sea.'],assets:[{...asset,timeline:false}]})
         const frames = content=>content.filter(p=>p.type==='image_url')
         const sheets = frames(calls[1]).slice(9), colors=[]
         for (const part of sheets) {
@@ -130,5 +130,5 @@ with sync_playwright() as p:
     }""",source)
     assert video_result == [3,19,3,['red']*20+['blue']*20],video_result
     browser.close()
-    print('PASS · Screenwriter photo opt-in, metadata handling and adapter routing')
-    print('PASS · Video opt-in, source offsets and 40 sampled frames with 9 attached photos')
+    print('PASS · Screenwriter default photo analysis and opt-out, metadata handling and adapter routing')
+    print('PASS · Default video analysis, source offsets and 40 sampled frames with 9 attached photos')

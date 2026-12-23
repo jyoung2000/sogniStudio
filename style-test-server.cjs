@@ -23,7 +23,7 @@ exports.serveStyleTest=async function(req,res,key,Client){
  }
  try{
   const stock=await readFile('web/style-stock.webp')
-  const blob=await createStyleTest(Client,key,notes,stock,()=>!res.destroyed)
+  const blob=await createStyleTest(Client,key,notes,stock,()=>!res.destroyed,req.headers['x-takechain-filter']==='off')
   const bytes=Buffer.from(await blob.arrayBuffer())
   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':bytes.length})
   res.end(bytes)

@@ -28,14 +28,14 @@ export function sheetRequest(profile,photos){
   seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1,billingMode:'subscription',tokenType:'spark'}
 }
 
-export async function createSheet(Client,apiKey,profile,photos,stillCurrent=()=>true){
+export async function createSheet(Client,apiKey,profile,photos,stillCurrent=()=>true,off=false){
  const params=sheetRequest(profile,photos)
  let client,timer
  try{
   client=await Client.createInstance({apiKey,appId:'takechain-'+crypto.randomUUID(),appSource:'takechain'})
   if(!stillCurrent())throw Error('Account changed.')
   const work=async()=>{
-   const project=await client.projects.create(params)
+   const project=await client.projects.create({...params,disableNSFWFilter:off===true})
    await project.waitForCompletion()
    const result=await project.jobs[0]?.getResultData()
    if(!result?.size||result.size>32*1024**2)throw Error('No usable sheet returned.')

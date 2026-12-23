@@ -1,3 +1,4 @@
+import {filterError,heldMessage} from './content-filter.mjs'
 import {validateBoard,boardPrompt} from './storyboard.mjs'
 import {basePrompt,framePrompt,sceneParts,beatList,imageRole,videoRole,audioRole} from './h3.mjs'
 // Some vendor models require URLs for loose references. Keep local tags
@@ -272,13 +273,13 @@ export function workflowClient(apiKey){
   return data
  }
  return {
-  async start({input,workflowId,inputs,mediaReferences,idempotencyKey}){
+  async start({input,workflowId,inputs,mediaReferences,idempotencyKey,safeContentFilter=true}){
    if(!!input===!!workflowId)throw Error('Choose either workflow steps or one saved template.')
    if(!idempotencyKey)throw Error('Missing workflow request key.')
    if(mediaReferences!=null&&!Array.isArray(mediaReferences))throw Error('Provide a list of cloud workflow references.')
    const plan=input?{input}:{workflow_id:workflowId,inputs:inputs??{}}
    const data=await request('',{...plan,media_references:mediaReferences?.map(workflowReference),...workflowBilling,
-    app_source:'takechain',confirm_cost:true},idempotencyKey)
+    app_source:'takechain',confirm_cost:true,safe_content_filter:safeContentFilter!==false},idempotencyKey)
    return workflowSnapshot(data)
   },
   cancel(id){return request(workflowPath(id)+'/cancel',{})},
@@ -297,8 +298,8 @@ export function workflowClient(apiKey){
    if(data.workflow?.workflowId!==id||data.decision!=='confirm'&&!data.idempotent)
     throw Error('Approval was not confirmed. Refresh the workflow status.')
   },
-  async resume(id){
-   const data=await request(workflowPath(id)+'/resume',workflowBilling)
+  async resume(id,safeContentFilter=true){
+   const data=await request(workflowPath(id)+'/resume',{...workflowBilling,safe_content_filter:safeContentFilter!==false})
    if(data.workflow?.workflowId!==id)throw Error('Resume was not confirmed. Refresh the workflow status.')
   }
  }
@@ -449,7 +450,7 @@ async function renderWorkflow(j,api,checkpoint,download,report,signal){
   const plan=j.params
   w=await submitted(api.start({input:workflowInput(j),workflowId:plan.workflowId??plan.workflow_id,inputs:plan.inputs,
    mediaReferences:plan.mediaReferences??plan.media_references,tokenType:'spark',billingMode:'subscription',
-   idempotencyKey:j.uid,confirmCost:true}),api,signal)
+   idempotencyKey:j.uid,confirmCost:true,safeContentFilter:j.disableNSFWFilter!==true}),api,signal)
   workflowPath(w.workflowId)
   j.remote=w.workflowId
   if(!signal?.aborted){
@@ -475,6 +476,7 @@ async function renderWorkflow(j,api,checkpoint,download,report,signal){
   }
   signal?.throwIfAborted()
   if(costReason(waiting))throw Error('Workflow waiting for cost approval. Review the estimate in Queue.')
+  if(waiting==='safety_review_required')throw Error('Sogni paused this workflow for content review. Check Settings, then choose Resume workflow in Queue.')
   if(w.status==='waiting_for_user')throw Error('Workflow paused · '+(waiting||'input required').replaceAll('_',' ')+'. Check Sogni before resuming.')
   if(w.status==='completed'){
    const expectMedia=!!j.params?.input?.steps?.some(s=>visualStep(s)||/^generate_|^upscale_|^restore_/.test(s.toolName))
@@ -538,10 +540,16 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
   if(!downloading&&Number.isFinite(n)&&n>0)update('Rendering',Math.min(100,n))
  }
  async function live(){
-  await project.waitForCompletion()
+  try{await project.waitForCompletion()}
+  catch(e){
+   const detail=filterError(project.jobs?.[0]?.error)||filterError(e)
+   if(detail)throw Object.assign(Error(detail),{terminal:project.status==='failed'})
+   throw e
+  }
   if(done||downloading)return new Promise(()=>{})
   downloading=true
   const job=project.jobs[0]
+  if(job?.isWithheld||withheld(job))throw Error(heldMessage)
   update('Downloading result',100)
   const blob=await bounded(job.getResultData(),600000,'Download timed out. Resume to check this result again.',signal)
   return {blob,seed:job.seed}
@@ -571,7 +579,7 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
     return schedule()
    }
    if(['failed','canceled'].includes(data.status)){
-    const error=Error('Sogni '+(data.status==='canceled'?'canceled this render':'reported a failed render')+'. Review your settings before retrying.')
+    const error=Error(filterError(data.failure)||filterError(data.jobs?.[0]?.failure)||'Sogni '+(data.status==='canceled'?'canceled this render':'reported a failed render')+'. Review your settings before retrying.')
     error.terminal=true
     return reject(error)
    }
@@ -580,6 +588,7 @@ export async function monitor({project,api,id,media,download,report,signal,poll=
     return schedule()
    }
    const job=data.jobs?.find(x=>x.status==='completed')
+   if(withheld(job)||data.sensitiveContentWithheld)return reject(Error(heldMessage))
    if(!job||job.urlUnavailable||job.mediaEncrypted||job.sensitiveContentWithheld||!/^https:\/\//i.test(job.url))
     return reject(Error('Sogni finished without a downloadable result. Check History.'))
    downloading=true
@@ -641,15 +650,18 @@ export async function render(j,i,client,frame,checkpoint,apiKey,cut,download=fet
    const sameShot=(j.projectShot??j.completed??i)===i
    await requestStop(api,workflow?j.remote:sameShot&&j.projectId)
   }
+  const detail=!signal?.aborted&&filterError(e)
+  if(detail)throw Error(detail)
   throw e
  }
 }
 async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,signal){
  report('Preparing references')
  if(j.media==='text'){
- const r=await fetch('https://api.sogni.ai/v1/chat/completions',{signal,method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
+ const r=await fetch('https://api.sogni.ai/v1/chat/completions',{signal,method:'POST',headers:{...(typeof window==='undefined'?{Authorization:'Bearer '+apiKey}:{'api-key':apiKey}),'Content-Type':'application/json'},body:JSON.stringify({model:j.model,safe_content_filter:j.disableNSFWFilter!==true,messages:[{role:'user',content:j.shots[0]}],billing_mode:'subscription',token_type:'spark',sogni_tools:false,stream:false})})
  const d=await r.json()
  if(!r.ok||!d.choices?.length)throw Error(d.error?.message||'Chat failed')
+ if(d.choices[0].message?.refusal||d.choices[0].finish_reason==='content_filter')throw Error('Sogni declined this text request.')
  return new Blob([d.choices[0].message.content],{type:'text/plain'})
  }
  if(j.mode==='workflow')return renderWorkflow(j,api,checkpoint,download,report,signal)
@@ -665,7 +677,7 @@ async function renderShot(j,i,api,frame,checkpoint,apiKey,cut,download,report,si
  if(i&&j.pin)p.keyframes=[{image:await frame(),frameIndex:1},...(p.keyframes||[])]
  // An imported draft cannot change this device preference. Take a
  // snapshot at enqueue time, so a later settings change cannot edit a batch.
- if(['image','video'].includes(j.media))p.disableNSFWFilter=j.disableNSFWFilter===true
+ p.disableNSFWFilter=j.disableNSFWFilter===true
  signal?.throwIfAborted()
  report('Submitting to Sogni')
  project=await submitted(api.create(p),api,signal)

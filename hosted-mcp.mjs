@@ -1,6 +1,6 @@
 // Read-only MCP client. Rendering stays on the SDK queue so the same
 // subscription locks, local history, progress tracking and download path apply.
-export const writer='qwen4-35b-a3b-gguf-iq4xs'
+export const writer='deepseek-v4-flash-vision-exp-dspark-1m'
 export const h3='minimax-h3-fastvideo-int8_t2v_turbo'
 export const protocol='2025-06-18'
 export function allowedRead(rpc){
@@ -45,7 +45,7 @@ export async function openHosted(send){
   }
   if(!notify)return decode(await response.text(),id)
  }
- const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.31'},capabilities:{}})
+ const init=await call('initialize',{protocolVersion:protocol,clientInfo:{name:'Takechain',version:'0.32'},capabilities:{}})
  if(!['2025-03-26','2025-06-18','2025-11-25'].includes(init.protocolVersion))throw Error('Unsupported hosted MCP protocol.')
  version=init.protocolVersion
  await call('notifications/initialized',{},true)
@@ -67,7 +67,7 @@ export async function openHosted(send){
   const spec=tool('quote').inputSchema?.properties||{}
   const field=Object.hasOwn(spec,'tool_name')?'tool_name':'tool'
   const args={request_id:crypto.randomUUID(),model:h3,mode:'t2v',prompt:p.positivePrompt,duration:8,
-   billing_mode:'subscription',token_type:'spark',safe_content_filter:true,parameters:{aspectRatio:'16:9'}}
+   billing_mode:'subscription',token_type:'spark',safe_content_filter:p.disableNSFWFilter!==true,parameters:{aspectRatio:'16:9'}}
   const quote=await read('quote',{[field]:'generate_video',arguments:args})
   requireCovered(quote)
  }

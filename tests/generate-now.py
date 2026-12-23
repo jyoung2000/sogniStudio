@@ -90,8 +90,9 @@ def exercise(page, mobile):
     generate.click()
     expect(loc('#settings')).to_be_visible()
     expect(jobs).to_have_count(initial + 1)
-    expect(loc('#contentFilter')).to_be_checked()
-    loc('#contentFilter').uncheck()
+    expect(loc('#contentFilter')).not_to_be_checked()
+    loc('#contentFilter').check()
+    expect(loc('#filterState')).to_contain_text('off requested')
     page.fill('#key', 'fixture-only')
     click('#closeKey')
     click('#custom')
@@ -152,12 +153,17 @@ def exercise(page, mobile):
         assert prior['state'] == 'Waiting' and not prior['completed'] and not prior['output']
         assert first['output'] and second['output'] and first['output'] != second['output']
         assert runs == [('/run-selected', {'uids': [first['uid'], second['uid']]})], runs
+    click('[data-tab=queueTab]')
+    waiting = jobs.nth(initial)
+    waiting.get_by_role('button',name='Apply filter off to this job').click()
+    expect(waiting).to_contain_text('Filter off requested')
     # Decode the actual saved exports both immediately and after reopening.
     for reopen in (False, True):
         if reopen:
             page.reload()
             expect(generate).to_be_enabled()
         click('[data-tab=queueTab]')
+        expect(waiting).to_contain_text('Filter off requested')
         expect(jobs.nth(initial).locator('.queueThumb')).to_have_count(0)
         for index in (initial + 1, initial + 2):
             tile=jobs.nth(index).locator('.queueThumb')

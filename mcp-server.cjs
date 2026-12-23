@@ -5,7 +5,7 @@ exports.hostedRead=async function(req,res,key,rpc){
    !['2025-03-26','2025-06-18','2025-11-25'].includes(version))throw Error('Invalid MCP read.')
  try{
   const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream',
-   Authorization:'Bearer '+key,'User-Agent':'Takechain/0.31','MCP-Protocol-Version':version}
+   Authorization:'Bearer '+key,'User-Agent':'Takechain/0.32','MCP-Protocol-Version':version}
   if(session)headers['MCP-Session-Id']=session
   const response=await fetch('https://mcp.sogni.ai/mcp',{method:'POST',headers,body:JSON.stringify(rpc),
    cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)})

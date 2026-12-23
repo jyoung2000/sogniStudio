@@ -62,7 +62,8 @@ with sync_playwright() as p:
     click('#openWriter');click('#ai')
     page.wait_for_selector('#undo:enabled')
     assert 'ridge 12' in page.input_value('#s11')
-    assert page.evaluate("JSON.parse(requests[1].messages[1].content).personas[0].name")=='Nova'
+    assert page.evaluate("JSON.parse(requests[1].messages[1].content[0].text).personas[0].name")=='Nova'
+    assert page.evaluate("requests[1].messages[1].content.filter(x=>x.type==='image_url').length") == 1
     click('#add')
     page.wait_for_selector('.job')
     def saved():

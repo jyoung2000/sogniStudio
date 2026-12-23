@@ -54,6 +54,7 @@ test('legacy hosted video steps get unique IDs, typed references and the correct
   assert.equal(init.headers.Authorization,'Bearer '+key)
   const body=JSON.parse(init.body)
   assert.equal(body.billing_mode,'subscription')
+  assert.equal(body.safe_content_filter,true)
   assert.equal(body.input.status,undefined)
   assert.equal(body.media_references[0].kind,'image')
   assert.deepEqual(body.input.steps.map(s=>s.id),['step2','step1'])
@@ -62,7 +63,7 @@ test('legacy hosted video steps get unique IDs, typed references and the correct
 })
 
 test('template 202 sibling estimate survives checkpoint, reauthorization, stale preview and reconnect without a second start',async t=>{
- const j=job(template),snapshots=[],calls=[]
+ const j={...job(template),disableNSFWFilter:true},snapshots=[],calls=[]
  let approved=false
  const fresh={...preview,totalEstimatedCapacityUnits:15}
  t.mock.method(globalThis,'fetch',async(url,init)=>{
@@ -79,6 +80,7 @@ test('template 202 sibling estimate survives checkpoint, reauthorization, stale 
  await assert.rejects(workflow(j,save),/approval/)
  assert.equal(calls.length,1)
  const body=JSON.parse(calls[0].init.body)
+ assert.equal(body.safe_content_filter,false)
  assert.equal(body.workflow_id,template.workflowId)
  assert.deepEqual(body.inputs,template.inputs)
  assert.equal(body.input,undefined)
@@ -169,7 +171,7 @@ test('Docker relays protected workflow actions and upload links, then collects o
   if(url===api+'/'+run)return success({status:'completed',artifacts:[{id:'result',url:'https://storage.example/output.png'}]})
   actions++
   if(url.endsWith('/resume')){
-   assert.deepEqual(JSON.parse(init.body),{billing_mode:'subscription',token_type:'spark'})
+   assert.deepEqual(JSON.parse(init.body),{billing_mode:'subscription',token_type:'spark',safe_content_filter:false})
    return success({status:'running'},{resumed:true},202)
   }
   assert.equal(url,api+'/'+run+'/confirm-cost')
@@ -206,7 +208,7 @@ test('Docker relays protected workflow actions and upload links, then collects o
  }
  const route='/sogni/v1/creative-agent/workflows/'+run
  const approval={decision:'confirm',acceptedCostPreview:preview}
- const options={billing_mode:'subscription',token_type:'spark'}
+ const options={billing_mode:'subscription',token_type:'spark',safe_content_filter:false}
  for(const kind of ['image','media'])await request('/sogni/v1/'+kind+'/uploadUrl?jobId=mock')
  for(const id of [crypto.randomUUID(),uid]){
   const form=new FormData()
@@ -223,6 +225,8 @@ test('Docker relays protected workflow actions and upload links, then collects o
  assert.equal(actions,0)
  await request('/unlimited-only',{enabled:false})
  await request(route+'/resume',{...options,billing_mode:'tokens'},400)
+ await request(route+'/resume',{...options,safe_content_filter:'false'},400)
+ await request(route+'/resume',{...options,other:false},400)
  await request(route+'/resume',options,202)
  await request(route+'/confirm-cost',approval,200,{'Idempotency-Key':'confirm-abc'})
  await request('/run-selected',{uids:[uid]})

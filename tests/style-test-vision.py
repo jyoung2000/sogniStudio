@@ -14,7 +14,7 @@ with sync_playwright() as runner:
         if u.hostname == 'test.studio':
             if u.path == '/':
                 return route.fulfill(body='<!doctype html>', content_type='text/html')
-            if u.path in {'/style-vision.js', '/screenwriter.js', '/style-test.mjs', '/styles.js', '/engine.mjs', '/h3.mjs', '/storyboard.mjs'}:
+            if u.path in {'/style-vision.js', '/screenwriter.js', '/style-test.mjs', '/styles.js', '/content-filter.mjs', '/engine.mjs', '/h3.mjs', '/storyboard.mjs'}:
                 return route.fulfill(path=ROOT / u.path[1:], content_type='application/javascript')
         route.abort()
 

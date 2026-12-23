@@ -25,7 +25,7 @@ for(let i=0;i<count;i++){
  for(const model of models){
   try{
    const [script]=await writeShots({apiKey:process.env.SOGNI_API_KEY,model,director:{mode:'Precision',temperature:.16,notes},
-    shots:[scene],durations:[seconds],targetModel:'minimax-h3-ref2va-fp8_r2v',assets:['A','B'].map((id,n)=>({tag:'@image'+(n+1),role:'Character '+id,kind:'image'}))})
+    includePhotos:false,shots:[scene],durations:[seconds],targetModel:'minimax-h3-ref2va-fp8_r2v',assets:['A','B'].map((id,n)=>({tag:'@image'+(n+1),role:'Character '+id,kind:'image'}))})
    console.log(JSON.stringify({model,scene,seconds,script,validated:true}))
   }catch(e){
    console.log(JSON.stringify({model,scene,seconds,validated:false,reason:String(e.message).replaceAll(process.env.SOGNI_API_KEY,'[hidden]').slice(0,180)}))

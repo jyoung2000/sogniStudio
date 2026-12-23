@@ -121,10 +121,19 @@
 </div>
 <details id=assistant><summary>Screenwriter settings</summary>
 <div id=writer2>
-<label for=writerMode>Screenwriter 2.0</label>
-<select id=writerMode><option>Quick</option><option>Cinematic</option><option>Precision</option><option>Studio</option></select>
+<div class=spread id=writerHeading><h2 data-icon=pen>Screenwriter</h2><button class=link id=closeWriter>Close</button></div>
+<select id=writerMode hidden aria-label="Writing mode"><option>Quick</option><option>Cinematic</option><option>Precision</option><option>Studio</option></select>
+<div id=writingModes role=group aria-label="Writing mode">
+<button data-mode=Quick data-icon=spark>Quick</button><button data-mode=Cinematic data-icon=film>Cinematic</button>
+<button data-mode=Precision data-icon=focus>Precision</button><button data-mode=Studio data-icon=layers>Studio</button>
+</div>
 <small id=modeHint></small>
-<details id=directionSettings><summary>Direction and continuity</summary>
+<div id=writerTask>
+<label for=style>Task</label><select id=style><option>Polish all shots and complete empty shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
+</div>
+<label for=genre>Style</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
+<textarea rows=2 id=writerNotes aria-label="Additional direction" placeholder="Optional notes on camera, pacing or dialogue…"></textarea>
+<div class=writerTools><details id=directionSettings><summary>Camera &amp; continuity</summary>
 <div class=swGrid>
 <label>Creativity<select id=creativity><option>Faithful</option><option>Balanced</option><option>Expressive</option></select></label>
 <label>Camera<select id=camera><option>Follow brief</option><option>Locked off</option><option>Slow dolly</option><option>Track subject</option><option>Handheld</option></select></label>
@@ -134,36 +143,31 @@
 <label>Reference priority<select id=priority><option>By assigned role</option><option>Identity first</option><option>Motion first</option><option>Setting first</option></select></label>
 </div>
 <label>Dialogue<select id=speechLock><option>Verbatim only</option><option>Keep words and speaker timing</option></select></label>
-<small>These settings guide the writer. They do not change model weights.</small>
+<small>Screenwriter checks poses, hands, gaze and prop positions across shots.</small>
+</details>
+<details id=writerMore><summary>Vision &amp; content <span id=writerBadge></span></summary>
+<label for=llm>Writing model</label><select id=llm><option value="deepseek-v4-flash-vision-exp-dspark-1m">DeepSeek V4 Flash Vision</option><option value="qwen4-35b-a3b-gguf-iq4xs">Qwen 4</option></select>
+<label><input type=checkbox id=vision checked> Analyze reference images and selected persona photos</label>
+<label><input type=checkbox id=videoVision checked> Analyze video frames without audio</label>
+<label for=nsfwMode id=nsfwLabel>NSFW mode<input type=checkbox role=switch id=nsfwMode aria-describedby=nsfwHelp></label>
+<small id=nsfwHelp>Requests that Sogni turn off its sensitive content filter. This also changes Settings. Account and model rules apply.</small>
 </details>
 <details id=storyboard>
 <summary>Storyboard <span id=boardCount></span></summary>
 <small id=boardIncompatible hidden>Switch back to H3 Reference before rendering or clear these cards.</small>
-<p>Plan a clip, then add or generate each still. Times are measured from the start of that clip.</p>
+<div id=frameStrip role=group aria-label="Storyboard frames"></div>
 <div class=swGrid><label>Clip<select id=boardClip></select></label><label>AI panels<select id=boardSize><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label></div>
-<div class=swGrid><button id=planBoard>Plan with AI</button><button id=addPanel>Add frame</button></div>
-<small>AI planning uses one text request. Still generation sends up to three reference images to Qwen Edit. Each request may use Sparks. Extra keyframes beyond two per render can cost more.</small>
+<div class=swGrid><button id=planBoard data-icon=spark>Plan with AI</button><button id=addPanel data-icon=plus>Add frame</button></div>
+<small>Plan with your references or add a frame by hand. AI requests and extra keyframes may cost Sparks.</small>
 <label><input type=checkbox id=boardVision> Share storyboard stills when improving the script</label>
 <div id=boardStatus role=status></div><div id=panels></div>
 <button id=clearBoard class=link>Clear storyboard</button>
 </details>
-</div>
-<dialog id=swStill><img alt="Storyboard still"><button id=swClose>Done</button></dialog>
-<div id=writerTask>
-<label for=style>Task</label><select id=style><option>Polish all shots and complete empty shots</option><option>Extend into empty shots only</option><option>Polish written shots only</option><option>Improve current shot only</option></select>
-</div>
-<label for=genre>Direction</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
-<label for=writerNotes>Additional direction</label><textarea rows=2 id=writerNotes placeholder="Camera moves, pacing, dialogue, things to avoid…"></textarea>
-<div id=h3Help hidden><small id=h3Tip></small><button class=link id=previewH3 aria-haspopup=dialog>Preview H3 prompts</button></div>
+</div><small id=visionStatus role=status></small>
+</div><dialog id=swStill><img alt="Storyboard still"><button id=swClose>Done</button></dialog>
+<div id=h3Help hidden><button class=link id=previewH3 aria-haspopup=dialog>Preview H3 prompts</button></div>
 <dialog id=h3Preview aria-labelledby=h3PreviewName><div class=spread><h2 id=h3PreviewName>H3 prompts</h2><button class=link id=closeH3>Done</button></div>
-<p>Local preview only. Check the subjects, speech and final pose in each clip. Audio labels can change when source video is trimmed.</p><div id=h3Requests></div></dialog>
-<button class=link id=tryDeepSeek hidden>Use DeepSeek V4 Flash Vision · Unlimited</button>
-<details id=writerMore><summary>Writing model and references</summary>
-<label for=llm>Writing model</label><select id=llm><option value="qwen4-35b-a3b-gguf-iq4xs">Qwen 4 · Default</option><option value="deepseek-v4-flash-vision-exp-dspark-1m">DeepSeek V4 Flash Vision · Experimental</option></select>
-<label><input type=checkbox id=vision> Include reference photos in the AI request</label>
-<label><input type=checkbox id=videoVision> Include sampled video frames (no audio)</label>
-</details>
-<small>Screenwriter sends your brief and selected references to Sogni. AI requests may use Sparks.</small>
+<small id=h3Tip></small><p>Local preview only. Check the subjects, speech and final pose in each clip. Audio labels can change when source video is trimmed.</p><div id=h3Requests></div></dialog>
 <div class=writerActions><button id=ai>Improve prompt</button><button id=expandShots>Write shot prompts</button></div>
 <div id=writerReply><p id=writerStatus role=status></p><button id=undo class=link disabled>Undo</button></div>
 </details>
@@ -249,13 +253,14 @@
 <article id=mcpPanel>
 <h2>Screenwriter live test</h2>
 <p>Check your saved key with Sogni hosted MCP. The connection check only reads your account and quotes a sample clip.</p>
-<small>Turn on Unlimited only. The live test uses Qwen 4 to write and review a marble rolling into a bell, then renders one 8-second FastH3 video at 768p. No personal references are sent.</small>
+<small>Turn on Unlimited only. The live test uses DeepSeek V4 Flash Vision to write and review a marble rolling into a bell, then renders one 8-second FastH3 video at 768p. No personal references are sent.</small>
 <div class=keyActions><button id=checkMcp>Check MCP</button><button id=runH3Test class=primary>Run H3 test</button></div>
 <p id=mcpStatus role=status></p><p id=mcpScript class=swReport></p>
 </article>
 <article id=contentPreferences>
-<label for=contentFilter><span>Sensitive content filter</span><input id=contentFilter type=checkbox role=switch checked aria-describedby=contentHint></label>
-<small id=contentHint>Applies to new direct image and video jobs on this device. Sogni can enforce its own limits. Cloud workflows and previously withheld results stay unchanged.</small>
+<label for=contentFilter><span>Request filter off</span><input id=contentFilter type=checkbox role=switch aria-describedby="filterState contentHint"></label>
+<strong id=filterState role=status></strong>
+<small id=contentHint>Applies to new generations, previews, Screenwriter and Cloud workflows here. Update older waiting jobs in Queue. Sogni checks eligibility and model rules on every request. Withheld results stay unavailable.</small>
 </article>
 <article id=workflowDefaults>
 <div class=spread><h2>Default workflows</h2><button id=resetWorkflows class=link>Reset</button></div>

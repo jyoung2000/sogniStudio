@@ -1,3 +1,4 @@
+import {filterOff} from './content-filter.mjs'
 import {openHosted,writer,h3} from './hosted-mcp.mjs'
 import {hostedRead} from './transport.js'
 import {writeShots} from './screenwriter.js'
@@ -18,7 +19,7 @@ export function setupLiveTest({account,protection,lock,blocked,submit}){
   }
   try{
    guard()
-   if(render&&!confirm('Send a fixed marble-and-bell scene to Qwen 4 for two writing passes, then run one 8-second FastH3 clip if Unlimited coverage is confirmed? This uses plan capacity. Your draft and other queued jobs stay untouched.'))return
+   if(render&&!confirm('Send a fixed marble-and-bell scene to DeepSeek V4 Flash Vision for two writing passes, then run one 8-second FastH3 clip if Unlimited coverage is confirmed? This uses plan capacity. Your draft and other queued jobs stay untouched.'))return
    $('mcpScript').textContent=''
    show('Verifying your Unlimited plan…')
    await protection.verify(key)
@@ -33,7 +34,7 @@ export function setupLiveTest({account,protection,lock,blocked,submit}){
    let shots=[brief]
    if(render){
     guard()
-    show('MCP connected. Writing the test scene with Qwen 4…')
+    show('MCP connected. Writing the test scene with DeepSeek Vision…')
     shots=await writeShots({apiKey:key,model:writer,targetModel:h3,shots,durations:[8],segments:[8],media:'video',
      treatment:'whole',workflow:'Text to video',aspectRatio:'16:9',style:'Cinematic',
      director:{mode:'Studio',notes:directorNotes(direction),temperature:.16},
@@ -42,11 +43,11 @@ export function setupLiveTest({account,protection,lock,blocked,submit}){
     $('mcpScript').textContent=shots[0]
    }
    const job={mode:'sequence',media:'video',model:h3,videoResolution:'768',promptMode:'whole',
-    shots,duration:8,refs:[],identity:'',params:{},files:[],pin:false,disableNSFWFilter:false,paid:false,
+    shots,duration:8,refs:[],identity:'',params:{},files:[],pin:false,disableNSFWFilter:filterOff(),paid:false,
     direction,assistantModel:writer,created:Date.now(),uid:crypto.randomUUID(),batchId:crypto.randomUUID(),
     completed:0,state:'Waiting',screenwriterTest:true}
    show('Checking the exact eight-second H3 quote…')
-   await quote(await sequenceRequest(job,0))
+   await quote({...await sequenceRequest(job,0),disableNSFWFilter:job.disableNSFWFilter})
    guard()
    if(!render)return show('Connected. The sample H3 quote is covered by Unlimited. No writing or video requested.')
    await protection.verify(key)

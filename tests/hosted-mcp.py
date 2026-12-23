@@ -9,7 +9,7 @@ BRIDGE="""(mobile=>{
  const reply=(path,body)=>{
   if(path.endsWith('/completions')){
    const r=JSON.parse(body)
-   if(r.billing_mode!=='subscription'||r.sogni_tools!==false||r.model!=='qwen4-35b-a3b-gguf-iq4xs')throw Error('billing')
+   if(r.safe_content_filter!==false||r.billing_mode!=='subscription'||r.sogni_tools!==false||r.model!=='deepseek-v4-flash-vision-exp-dspark-1m')throw Error('billing')
    writes++
    return {choices:[{message:{content:JSON.stringify({shots:['A red marble rolls and rings the bell.']})}}]}
   }
@@ -24,7 +24,7 @@ BRIDGE="""(mobile=>{
    if(!['get_balance','quote'].includes(name))throw Error('unexpected MCP tool')
    if(name==='quote'){
     const p=a.arguments
-    if(a.tool!=='generate_video'||p.billing_mode!=='subscription'||p.duration!==8||
+    if(p.safe_content_filter!==false||a.tool!=='generate_video'||p.billing_mode!=='subscription'||p.duration!==8||
        p.model!=='minimax-h3-fastvideo-int8_t2v_turbo'||!p.prompt.includes('integrated_multimodal_description'))throw Error('quote mismatch')
     quotes++
    }
@@ -67,6 +67,7 @@ with sync_playwright() as runner:
         expect(loc('#add')).to_be_enabled()
         initial=loc('.job').count()
         click('#account')
+        page.check('#contentFilter')
         if not mobile:
             click('#checkMcp')
             expect(loc('#mcpStatus')).to_contain_text('Save your developer key')

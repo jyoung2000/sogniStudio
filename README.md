@@ -1,4 +1,4 @@
-# Takechain Studio 0.31
+# Takechain Studio 0.32
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
@@ -51,7 +51,9 @@ The pairing code contains a certificate fingerprint and a secret. Android verifi
 
 ## Sensitive content preference
 
-**Settings → Sensitive content filter** starts on. Turning it off requests the [Sogni project filter preference](https://sdk-docs.sogni.ai/interfaces/_internal_.BaseProjectParams.html#disablensfwfilter) for direct image and video jobs. Sogni enforces its own policies. The preference is saved on this device or browser and captured when you add the job. Changing it leaves existing jobs, Cloud workflows and earlier withheld results unchanged.
+**Screenwriter → Vision & content → NSFW mode** and **Settings → Request filter off** control the same preference. Switch either one on to request the filter off. The update preserves the previous filter state on this device or browser. An old switch set to “on” meant filtering was enabled.
+
+New direct renders, text and Screenwriter requests, Cloud workflows, preview generations and the H3 quote use the preference. Waiting jobs keep their saved setting. Choose **Apply filter off to this job** in Queue to update an untouched job. A manually resumed Cloud workflow uses the current switch. Previously withheld media stays unavailable. [Sogni checks eligibility and provider rules per request](https://docs.sogni.ai/sogni-create/studio/advanced/safe-content-filter/). Changing the filter leaves Unlimited only and billing controls intact.
 
 ## Back up Sogni media
 
@@ -101,20 +103,20 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 On Takechain 2 version 0.28 or newer, open **Settings** on the device or browser profile where you saved your developer key. If you see the saved-key indicator, leave it in place. Enable **Unlimited only**. The in-app test does not read the desktop agent configuration or require a second copy of your key.
 
 - **Check MCP** opens a short-lived session with [Sogni hosted MCP](https://docs.sogni.ai/agents/mcp/). It checks the account and quotes an eight-second FastH3 sample. It does not start writing or rendering.
-- **Run H3 test** asks for confirmation. Qwen 4 writes and reviews a fixed scene. The app checks an Unlimited quote for the resulting prompt, rechecks the subscription and starts only this job in Queue. It uses the normal Sogni SDK render path for one 1344 × 768 FastH3 text-to-video clip at 24 fps. Check Gallery for the result and **Review against script** for an optional separate visual review. Look for a red marble rolling from left to right, a single bell strike and a final stationary pose. Check the chime manually.
+- **Run H3 test** asks for confirmation. DeepSeek V4 Flash Vision writes and reviews a fixed scene. The app checks an Unlimited quote for the resulting prompt, rechecks the subscription and starts only this job in Queue. It uses the normal Sogni SDK render path for one 1344 × 768 FastH3 text-to-video clip at 24 fps. Check Gallery for the result and **Review against script** for an optional separate visual review. Look for a red marble rolling from left to right, a single bell strike and a final stationary pose. Check the chime manually.
 - The test does not upload the current draft, references, or personas. It uses plan capacity and can count toward developer-key spending limits. No automatic token fallback, other queued work, paid approvals or external vendor models are allowed. A failed check stops the test. If submission is interrupted, inspect Queue and History before trying again.
 - On Android the native app reads the key from its own installation. Docker uses the key saved in the local browser and relays the request through its local worker. Both send the Bearer header only to the fixed Sogni MCP endpoint for this check. Neither writes the credential to MCP configuration. The app bridge permits discovery, balance and quote calls only. A developer key restricted by IP must allow the hosted gateway as described in Sogni's documentation.
 
 ### Screenwriter 2.0
 
-Choose **Create → Video → Reference to video**, attach a photo or persona, describe the action and open **Screenwriter**. Quick makes one concise rewrite. Cinematic emphasizes blocking, lighting and framing. Precision prioritizes timing, choreography and continuity. Studio makes a second request to review and correct the draft. **Undo** restores the original. Choose the model under **Writing model and references**.
+Choose **Create → Video → Reference to video**, attach a photo or persona, describe the action and open **Screenwriter**. Quick makes one concise rewrite. Cinematic emphasizes blocking, lighting and framing. Precision prioritizes timing, choreography and continuity. Studio makes a second request to review and correct the draft. **Undo** restores the original. Choose the model under **Vision & content**.
 
-**Direction and continuity** controls creative latitude, camera movement, action detail, character consistency, continuity, reference priority and speech. These guide the writing model. Explicit quotes and speaker bindings such as `@Nova (S1) whispers [English] "Wait."` are also checked locally. Use **Elements** to assign each file a specific role. Use **Settings → Prompt learning** to opt in to sharing prior rated examples with the writer.
+**Camera & continuity** controls creative latitude, camera movement, action detail, character consistency, continuity, reference priority and speech. These guide the writing model. Explicit quotes and speaker bindings such as `@Nova (S1) whispers [English] "Wait."` are also checked locally. Use **Elements** to assign each file a specific role. Use **Settings → Prompt learning** to opt in to sharing prior rated examples with the writer.
 
 #### Build a storyboard
 
-1. In **Storyboard**, select a clip and a panel count. **Plan with AI** uses the script and reference descriptions to suggest evenly spaced moments in that clip. It sends one text request. **Add frame** inserts a blank card locally.
-2. Edit the time, description and clip. Select **Hard cut** for an intentional angle or location change. Keep a consistent layout for a continuous shot. Times round to the nearest frame at 24 fps.
+1. In **Storyboard**, select a clip and a panel count. **Plan with AI** uses your script, neighboring frame descriptions and enabled visual references. **Add frame** inserts a blank card locally.
+2. Tap a thumbnail to see the larger frame and edit its description. Drag the slider or enter a clip-local time in seconds. The strip sorts frames on a 24 fps grid. Select **Cut to this frame** for an intentional change of angle or location.
 3. Upload a JPEG, PNG or WebP, or choose **Generate still**. Each generation uses one Qwen Image Edit request with up to three reference photos, prioritizing tags named in the card. With video alone it uses one sampled frame. Inspect the result and choose **Use this still** or **Discard**. Regenerating keeps your previous image until you accept the new one.
 4. **Improve prompt** receives card times and captions. Sharing the actual stills for writing is opt-in. The writing request supports up to 20 images including reference photos and sampled video frames. **Preview H3 prompts** checks the final text locally. All attached keyframe images are sent when rendering.
 5. Queue the draft. The app saves the board with the local job for **History → Reuse settings**. An unqueued board is temporary. Saved text prompts and library sync do not include board images.
@@ -143,7 +145,7 @@ Screenwriter uses the selected workflow, model, framing and shot lengths. When e
 #### H3 direction
 
 - In **References → Elements**, each new image starts separately. Pick the same character letter only for multiple views of one person. Assign a setting, prop, wardrobe or visual style explicitly. A motion video supplies the subject movement. A camera guide supplies camera travel. Name the intended wearer or speaker in your prompt.
-- Under **Screenwriter**, select Cinematic for help with lighting and blocking. Choose **Writing model and references** to enable reduced photo or frame analysis. The writer cannot see unshared files or hear sample frames. Qwen 4 stays selected by default. Verified Unlimited accounts get a shortcut to DeepSeek V4 Flash Vision. Check [plan coverage](https://docs.sogni.ai/pricing/unlimited-plan-details/) before requesting a rewrite.
+- Choose **Screenwriter → Vision & content** to select DeepSeek V4 Flash Vision (default) or Qwen 4 and control image and video analysis. The writer adapts to the selected workflow. MiniMax H3 and FastH3 receive separate instructions for text, reference, frame, audio and control modes. The app adds the corresponding technical fields and numbered references. [Model guidance](https://docs.sogni.ai/models/minimax-h3/) explains the formats.
 - **Improve prompt** on a multi-clip H3 Text or Reference story requests one numbered beat per clip in a single editable box. Each render gets just its beat. Keep the numbers in order. After changing duration, improve the draft again. An ordinary single paragraph still uses the existing full-story timing instructions.
 - **Preview H3 prompts** shows the sequence locally before rendering. For exact dialogue, write `@image1 (S1) whispers [English] "Wait."` Keep signs in quotes without a speaker ID. Put `Sound: Rain against the glass.` and `Score: N/A` on separate lines for ambient effects and no score. The renderer adds the [H3 prompt fields](https://docs.sogni.ai/models/minimax-h3/#prompting). A description of a movement guides the model without guaranteeing the exact frame where it occurs.
 
@@ -290,7 +292,8 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 - **Enhance description** can polish written notes or analyze the photos you choose to include. Review, edit, apply, discard or undo the draft. **Save and use** attaches the profile. Reopen the library to search, edit, duplicate or delete profiles.
 - Type a handle such as `@Nova` or tap a suggestion. Tap the portrait in Create to check the selected images. Toggle **Include in draft** for each image, then tap **Apply**. Closing the preview cancels those changes. The saved persona stays intact. Tap the view count to select files or omit the voice for this draft. H3 receives selected references across shots and maps them to character and voice labels. H3 guidance cannot guarantee an exact likeness. **Image → Edit image** with a Qwen Image Edit 2511 model uses up to three images including persona references. Other models can have different input requirements.
 - **Screenwriter** uses [Sogni Intelligence](https://docs.sogni.ai/sogni-intelligence/chat-completions/) with the selected model, style direction, shot timings, camera, cast and continuity notes. Choose to improve just the current shot, fill gaps, polish written shots or draft the full sequence. It checks the response for missing shots, changed references, truncated replies and changes to quoted text. Review the result and choose **Undo** to restore your previous text.
-- Both writing tools send text when you request a rewrite. Photos and video analysis are separate opt-ins. **Include sampled video frames** sends reduced stills from your video to the writing model, including a midpoint for each shot on a source timeline. These are visual hints. The writer receives no original video or audio, and cannot infer exact dialogue or all intervening motion. Video generation itself uses the selected reference media.
+- Screenwriter analyzes attached images, selected persona views and video samples by default when you request a rewrite, new shots or storyboard planning. Disable either in **Vision & content**. The choices persist locally. The writer receives reduced stills, without the original video or audio. Short clips use early, middle and late samples. Long timelines use labeled midpoint frames. Persona description enhancement keeps its separate photo opt-in.
+- Shot prompts show reference handles in blue. Copy, edit and reuse them as plain text. The writer checks balance, limb placement, weight transfer, gaze, grip and prop continuity. Studio makes a second review pass. Visual review can flag likely anatomy errors in sampled output. These checks cannot guarantee perfect motion.
 - **Storage** is local by default. Profiles stay visible across API key changes. Optional Library sync copies them to your own Docker installation and paired clients. Existing drafts and jobs keep their own input copies. Both installations keep original references for new queued jobs, including the selected persona views. Check the photos, source range and settings before running.
 
 ## History and gallery
@@ -315,7 +318,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.31 APK updates Takechain 2 versions 0.27 through 0.30 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.32 APK updates Takechain 2 versions 0.27 through 0.31 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -338,8 +341,8 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.31-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.31
+    docker load -i Takechain-0.32-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.32
 
 Open http://127.0.0.1:8080 on the host. Keep the port private. The Studio interface accepts localhost only and has no separate user login. The optional sync listener provides library access only. Submitted jobs, their prompts, original reference files and outputs are stored in the Docker volume. Personal libraries stay in the browser unless you enable Library sync. The server handles the API key in memory. Enter the key, queue your jobs and press Run batch. Once the running status appears, close the browser. The machine and container must remain awake and connected.
 

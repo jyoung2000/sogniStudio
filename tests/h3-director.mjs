@@ -8,7 +8,7 @@ const model='minimax-h3-fastvideo-omni-int8_r2v_turbo'
 const image=(n,role)=>({tag:'@image'+n,role,kind:'image',file:'photo-'+n})
 const layer=(scene,summary='',sound='Wind in the reeds.',score='N/A')=>({scene,summary,sound,score})
 const job={model,refs:[image(1,'Character A'),image(2,'Character B')],duration:8,shots:['@image1 faces @image2']}
-const writer={apiKey:'mock',assets:job.refs,targetModel:model,shots:job.shots,durations:[8]}
+const writer={includePhotos:false,includeVideoFrames:false,apiKey:'mock',assets:job.refs,targetModel:model,shots:job.shots,durations:[8]}
 function respond(t,shots) {
   return t.mock.method(globalThis,'fetch',async(url,p)=>Response.json({
     choices:[{message:{content:JSON.stringify({shots})}}]
@@ -94,4 +94,22 @@ test('text and image anchors use base fields, existing full prompts and other mo
   assert.match(h3Direction('minimax-h3-ref2va-fp8_v2v_controlnet'),/preserve source/)
   const {positivePrompt:text}=await sequenceRequest({...job,model:'minimax-h3-fl2va-fp8_t2v',refs:[],shots:['Lock off.\nSound: N/A\nScore: N/A']},0)
   assert.match(text,/overall_soundscape: N\/A\n\nnon_diegetic_music: N\/A/)
+})
+
+test('every bundled H3 variant selects its own writing instructions',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const models=JSON.parse(readFileSync('web/models.json')).map(m=>m.id).filter(id=>id.startsWith('minimax-h3-'))
+ assert.ok(models.length>=25)
+ for(const id of models){
+  const guide=h3Direction(id)
+  assert.ok(guide,id)
+  if(id.includes('fastvideo'))assert.match(guide,/FastH3/)
+  if(id.includes('_r2v'))assert.match(guide,/six Ref2VA/)
+  if(id.includes('_t2v'))assert.match(guide,/three H3 fields/)
+  if(id.includes('_flf'))assert.match(guide,/second composition/)
+  if(/_ia?2v/.test(id))assert.match(guide,/supplied composition/)
+  if(/_(a2v|ia2v|flfa2v)/.test(id))assert.match(guide,/uploaded audio/)
+  if(id.endsWith('_2stage'))assert.match(guide,/same duration/)
+ }
+ assert.equal(h3Direction('other'),'')
 })

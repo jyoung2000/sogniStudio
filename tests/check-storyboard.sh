@@ -10,6 +10,9 @@ node_modules/.bin/esbuild server.cjs --bundle --platform=node --outfile="$TEST_D
 node "$TEST_DIR/test.cjs" & pid=$!
 trap 'kill "$pid" || true; rm -rf "$TEST_DIR"' EXIT
 python -u tests/storyboard.py
+python -u tests/screenwriter-vision.py
+python -u tests/prompt-references.py
+python -u tests/cloud-ui.py
 python -u tests/history-video.py
 python -u tests/feed-playback.py
 python -u tests/history-regression.py

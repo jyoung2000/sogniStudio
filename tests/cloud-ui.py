@@ -100,6 +100,7 @@ def exercise(page, bundle):
     jobs = loc('#queue .job')
     expect(loc('#generateNow')).to_be_enabled()
     click('#account')
+    page.check('#contentFilter')
     page.fill('#key', 'fixture')
     click('#closeKey')
 
@@ -118,6 +119,7 @@ def exercise(page, bundle):
     start, snapshot = page.evaluate('calls')
     assert start['path'] == '' and start['method'] == 'POST'
     assert start['params']['input']['steps'][0]['arguments'] == args
+    assert start['params']['safe_content_filter'] is False
     assert start['params']['billing_mode'] == 'subscription'
     assert snapshot['path'] == '/wf_direct' and snapshot['method'] == 'GET'
     expect(loc('#output [data-uid="' + start['token'] + '"] img')).to_have_count(1)
