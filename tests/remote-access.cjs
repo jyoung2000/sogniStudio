@@ -39,18 +39,20 @@ function setup({live=true,covered=true,verify=async()=>{}}={}){
   return {status,...body}
  }
  async function wait(){while(m.working())await new Promise(ok=>setTimeout(ok,5))}
- return {m,call,submissions,writes,quotes,wait,expire:()=>time+=900001}
+ return {m,call,submissions,writes,quotes,wait,advance:ms=>time+=ms}
 }
 const run='takechain_test_h3'
 test('diagnostics work without a key and cannot generate, change prompts or read files',async()=>{
- const {call,m,expire}=setup({live:false})
+ const {call,m,advance}=setup({live:false})
  assert.equal((await call(run,{},'bad')).status,401)
  assert.ok((await call(run)).error)
  assert.ok((await call('takechain_status',{id:1})).error)
  assert.ok((await call('read_file')).error)
  const result=await call('takechain_continuity')
  assert.equal(result.result?.structuredContent?.clips,4,JSON.stringify(result))
- expire()
+ advance(3599999)
+ assert.equal(m.info().active,true)
+ advance(1)
  assert.equal((await call('takechain_status')).status,401)
  m.revoke()
 })

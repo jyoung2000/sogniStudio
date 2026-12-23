@@ -14,6 +14,9 @@ bash bundle.sh
 python -u tests/desktop-studio.py
 python -u tests/model-opening.py
 python -u tests/workflow-icons.py
+python -u tests/learning.py
+python -u tests/feedback-studio.py
+python -u tests/reverse-studio.py
 python -u tests/pair-gateway.py
 python -u tests/pair-ui.py
 python -u tests/workspace-sync.py

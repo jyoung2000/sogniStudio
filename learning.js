@@ -1,7 +1,7 @@
 // A local preference library, separate from saved prompts, media and sync.
 // Only an explicit context() request with sharing enabled can read out excerpts.
 const historyLimit=300, ratingLimit=600
-const blank=()=>({share:false,paused:false,items:[]})
+const blank=()=>({share:true,paused:false,items:[]})
 
 function excerpt(value,limit){
  if(typeof value!=='string')return ''
@@ -138,7 +138,7 @@ export function setupLearning({scope,flash=()=>{}}){
  let profile,active,hinted=false,revision=0,reset=0
  if(settings)settings.innerHTML=`
   <div class="spread"><h2>Prompt learning</h2><small id="learningCount" role="status"></small></div>
-  <p>Rate individual results to tell Director and Screenwriter what works for each model. Prompt excerpts, ratings and notes stay on this device until you enable sharing.</p>
+  <p>Rate individual results to tell Director and Screenwriter what works for each model. New profiles use selected examples in AI requests by default. Turn this off to keep examples on this device.</p>
   <details id="learningReview">
    <summary>Review stored examples</summary>
    <small>Keep up to ${ratingLimit} rated or annotated examples and ${historyLimit} other recent examples. Forgetting an example also removes its rating and note.</small>

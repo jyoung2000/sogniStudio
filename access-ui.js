@@ -61,7 +61,7 @@ export async function accessControls(account){
   const live=$('permitH3').checked
   const key=live?account.savedKey():null
   if(live&&(!key||key!==account.value())){notice.textContent='Save and verify a Sogni key on this browser first.';return}
-  if(live&&!confirm('Allow one remote test in the next 15 minutes? Two DeepSeek Vision writing passes and one 8-second FastH3 clip use Unlimited capacity. Your key will be held in worker memory.'))return
+  if(live&&!confirm('Allow one remote test in the next hour? Two DeepSeek Vision writing passes and one 8-second FastH3 clip use Unlimited capacity. Your key will be held in worker memory.'))return
   $('permitH3').checked=false
   action('grant',{live},key)
  }

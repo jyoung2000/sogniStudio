@@ -1,8 +1,8 @@
-# Takechain Studio 0.38
+# Takechain Studio 0.39
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
-On Unraid, use the [0.38 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
+On Unraid, use the [0.39 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
 Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. Link the two installations with [Device sync](#link-android-with-one-code) to share your work and render new batches on Docker. Use the APK for automatic saving to your phone.
 
 **Settings → Updates → Download latest update** opens the [latest GitHub release](https://github.com/jyoung2000/sogniStudio/releases/latest) download for your platform. Android downloads the signed Takechain 2 APK. Open it and approve installation. Docker downloads an image archive to the browser, with a separate Android link. Downloads do not restart a container. On Unraid, use the [installer](#unraid) to update the running service after pending jobs finish.
@@ -313,7 +313,7 @@ Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's r
 
 In **Settings → Prompt learning**, review examples by model, forget individual examples, pause recording or clear learning history. Feedback is personal to this installation or browser profile and separated by API key. With no key, the app uses a separate offline profile. Feedback does not sync with the shared prompt library. Excerpts and notes are stored locally in IndexedDB, separate from encrypted credentials. Clearing learning history leaves saved prompts, queue items and media intact.
 
-To personalize future AI requests, enable **Use my examples in AI requests** for the key you use. Takechain keeps up to 600 rated or annotated examples and 300 other recent examples. These include completed generations, saved prompts, AI drafts and reverse analyses. The app ranks short examples by the target model, media type, relevance and votes. It sends up to two examples per category and at most 3,000 characters in total to Sogni when enhancing a prompt or analyzing a reference. Unrated examples provide context. Opposing votes on the same prompt cancel out, while specific notes can still guide the writer. Personalization changes the context of future requests. It does not train model weights or automatically spend credits on experiments.
+New profiles enable **Use my examples in AI requests** by default. Existing profiles keep their saved preferences. Turn this off to keep examples local. Takechain keeps up to 600 rated or annotated examples and 300 other recent examples. These include completed generations, saved prompts, AI drafts and reverse analyses. The app ranks short examples by the target model, media type, relevance and votes. It sends up to two examples per category and at most 3,000 characters in total to Sogni when enhancing a prompt or analyzing a reference. Unrated examples provide context. Opposing votes on the same prompt cancel out, while specific notes can still guide the writer. Personalization changes the context of future requests. It does not train model weights or automatically spend credits on experiments.
 
 ## Personas and Screenwriter
 
@@ -351,7 +351,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.38 APK updates Takechain 2 versions 0.27 through 0.37 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.39 APK updates Takechain 2 versions 0.27 through 0.38 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -376,10 +376,10 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.34 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-Run this in the Unraid terminal. Use the full 0.38 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
+Run this in the Unraid terminal. Use the full 0.39 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=631278fc9996e252ba83e0a86ac7e602e91e893c
+rev=FULL_COMMIT_ID
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
@@ -390,7 +390,7 @@ Open [the HTTPS WebGUI](https://192.168.8.119:18443/) or use [the HTTP redirect]
 
 ### Link Android with one code
 
-Update Docker and install Takechain 2 version 0.38. On an already linked phone, choose **Settings → Device sync → Sync full workspace** to include generations. For a new connection, start on your home network.
+Update Docker and install Takechain 2 version 0.39. On an already linked phone, choose **Settings → Device sync → Sync full workspace** to include generations. For a new connection, start on your home network.
 
 1. Sign in to the [desktop WebGUI](https://192.168.8.119:18443/) and choose **Settings → Device sync → Quick copy code**. Confirm sharing when prompted. The desktop creates the code. If copying is blocked, copy the selected text. **Show code** displays a fresh code for two minutes.
 2. On Android, open **Settings → Device sync**, paste it into **Pairing code** and tap **Pair with Docker**. Confirm the server address and sharing. The invitation works once within five minutes. A new code replaces any unused one. Android stores the resulting credential using Android Keystore. Docker keeps up to 32 phone links per connection type.
@@ -420,7 +420,7 @@ Wait for **Docker accepted the batch. You can close Takechain.** Keep Docker onl
 
 ### Uploaded assets
 
-On a linked phone, **More → Library → Import** sends photos, MP4 and audio to Docker. New supported references added on the phone also upload. After the first successful sync with 0.38, the phone can queue files offline and resume when reopened online. Edits to files require a connection. If another device changed the library, refresh and retry the edit. Renames, order and deletions sync both ways. ZIP files and retention settings are managed from Docker. Syncing large videos uses phone storage and network data.
+On a linked phone, **More → Library → Import** sends photos, MP4 and audio to Docker. New supported references added on the phone also upload. After the first successful sync with 0.39, the phone can queue files offline and resume when reopened online. Edits to files require a connection. If another device changed the library, refresh and retry the edit. Renames, order and deletions sync both ways. ZIP files and retention settings are managed from Docker. Syncing large videos uses phone storage and network data.
 
 **Create → Asset library** or **Gallery → Asset library** opens your saved references. New supported photo, MP4 and audio uploads to Docker are saved under `/data/assets` across browser sessions, accounts and container updates. Wait for uploads to finish. **Import job references** copies available inputs from earlier jobs on demand, including previously deleted references. A missing original cannot be recovered.
 
@@ -430,7 +430,7 @@ Default retention is 30 days from import. Expired assets disappear on access and
 
 ### Scoped MCP testing
 
-On the LAN WebGUI choose **Settings → Remote testing → Create 15-minute MCP token**. Connect a Streamable HTTP MCP client to `https://YOUR_HOSTNAME/mcp` using these private headers in its secret store.
+On the LAN WebGUI choose **Settings → Remote testing → Create 1-hour MCP token**. Connect a Streamable HTTP MCP client to `https://YOUR_HOSTNAME/mcp` using these private headers in its secret store.
 
 | Header | Value |
 | --- | --- |
@@ -446,8 +446,8 @@ Optional live testing requires a saved key on the LAN browser and explicit appro
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.38-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.38
+    docker load -i Takechain-0.39-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.39
 
 Set the username and password before opening the standalone WebGUI. Run the same command to reset it. For Compose, replace the container name with your running service container name.
 

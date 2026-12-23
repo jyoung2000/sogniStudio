@@ -63,6 +63,9 @@ def exercise(browser, url):
     boot(page, url)
     up, down = '[aria-label="Thumbs up"]', '[aria-label="Thumbs down"]'
     share, pause = page.locator('#learningShare'), page.locator('#learningPause')
+    assert share.is_checked() and not pause.is_checked()
+    share.uncheck()
+    page.wait_for_selector('#learningShare:enabled')
     page.click('#first '+up)
     page.wait_for_selector('#copy '+up+'[aria-pressed=true]')
     page.click('#copy .learningNote')
@@ -125,7 +128,7 @@ def exercise(browser, url):
     for owner in ['', 'bob']:
         page.evaluate("async value=>{owner=value;await memory.refresh()}", owner)
         assert page.evaluate('ask()') is None
-        assert not share.is_checked()
+        assert share.is_checked() == bool(owner)
         assert page.is_disabled('#copy '+down)
         assert page.input_value('#copy textarea') == ''
         assert page.get_attribute('#copy '+down, 'aria-pressed') == 'false'

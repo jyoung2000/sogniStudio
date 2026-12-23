@@ -97,6 +97,10 @@ with sync_playwright() as pw:
         assert len(calls) == before + 1
         return calls[-1]
 
+    assert improve()['memory']['prefer'][0]['feedback'] == 'Keep the rim light'
+    click('#account')
+    page.uncheck('#learningShare')
+    click('#closeKey')
     assert 'memory' not in improve()
     click('#account')
     page.check('#learningShare')

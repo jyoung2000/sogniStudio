@@ -1,5 +1,6 @@
 // Streamable HTTP MCP, stateless JSON responses. A grant permits diagnostics
 // or one pre-approved, fixed test. No client-supplied prompts, IDs or URLs.
+const TOKEN_TTL_MS=60*60*1000
 const {randomBytes,timingSafeEqual}=require('node:crypto')
 const {assertIncluded}=require('./plan-guard.mjs')
 const {writer,h3,openHosted}=require('./hosted-mcp.mjs')
@@ -46,8 +47,8 @@ function remoteTests({models,enabled,status,verify,submit,busy,now=Date.now,send
   if(!enabled()||working||live&&(!key||key.length>4096||busy()))throw Error('Unavailable')
   revoke()
   const token=randomBytes(32).toString('base64url')
-  grant={owner,token,live,key:live?key:undefined,until:now()+900000,controller:new AbortController(),phase:'ready'}
-  expiry=setTimeout(()=>revoke(),900000)
+  grant={owner,token,live,key:live?key:undefined,until:now()+TOKEN_TTL_MS,controller:new AbortController(),phase:'ready'}
+  expiry=setTimeout(()=>revoke(),TOKEN_TTL_MS)
   expiry.unref()
   return token
  }
@@ -118,7 +119,7 @@ function remoteTests({models,enabled,status,verify,submit,busy,now=Date.now,send
   id=msg.id
   const p=msg.params
   if(msg.method==='initialize')return ok({protocolVersion:versions.includes(p?.protocolVersion)?p.protocolVersion:versions[0],
-    capabilities:{tools:{}},serverInfo:{name:'takechain-tests',version:'0.38'}})
+    capabilities:{tools:{}},serverInfo:{name:'takechain-tests',version:'0.39'}})
   if(msg.method==='ping')return ok({})
   if(msg.method==='tools/list')return ok({tools:tools(g.live)})
   if(msg.method!=='tools/call')return fail(-32601,'Method unavailable')

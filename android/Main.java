@@ -632,7 +632,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.38 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.39 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -672,7 +672,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.38 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.39 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

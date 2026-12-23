@@ -56,7 +56,8 @@ def exercise(page, root, tmp):
     click('#account')
     fill('#key', 'mock-key')
     expect(loc('#learningShare')).to_be_enabled()
-    expect(loc('#learningShare')).not_to_be_checked()
+    expect(loc('#learningShare')).to_be_checked()
+    loc('#learningShare').uncheck()
     click('#closeKey')
 
     # Confirm the true source count and edit both fields before applying.
