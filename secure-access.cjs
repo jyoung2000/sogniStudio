@@ -7,6 +7,7 @@ const net=require('node:net')
 const {randomBytes,timingSafeEqual}=require('node:crypto')
 const {jwtVerify,createRemoteJWKSet}=require('jose')
 const derive=require('node:util').promisify(require('node:crypto').scrypt)
+const passwordHash=(password,salt)=>derive(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
 const secret=()=>randomBytes(32).toString('base64url')
 const sessionLife=8*3600000
 function settings(input){
@@ -31,14 +32,20 @@ function verifier(config,keys){
  }
 }
 const page=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Sign in · Takechain</title>
-<style>body{font:16px system-ui;color:#142b4b;background:#f2f6fb;padding:6vw}form{max-width:360px;margin:12vh auto;background:white;padding:28px;border-radius:22px}input,button{display:block;width:100%;box-sizing:border-box;margin-top:12px;padding:14px;border-radius:12px;border:1px solid #b4c6d8;font:inherit}button{background:#164cc9;color:white}h1{font-size:24px}</style>
-<form method="post" action="/access/login"><h1>Takechain Studio</h1><label>Username<input name="username" required autocomplete="username" autocapitalize="none" maxlength="48"></label><label>Password<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><button>Sign in</button></form>`
-function createAccess({dir,lan,readJSON,app,mcp,keys,sync,local=false}){
+<style>body{margin:0;background:radial-gradient(ellipse at top left,#dddffb,transparent 54%),#f0f2f7;color:#222739;min-height:100dvh;display:grid;place-items:center;font:15px 'Segoe UI',system-ui,sans-serif}form{width:min(86vw,412px);box-sizing:border-box;background:white;padding:clamp(22px,5vw,38px);border-radius:18px;box-shadow:0 20px 70px #171e4419}label{font-size:14px;font-weight:600}input,button{display:block;width:100%;box-sizing:border-box;margin:8px 0 20px;padding:13px;border-radius:9px;border:1px solid #cbd0de;font:16px system-ui}button{background:#4c42dc;color:white;font-weight:600;margin:26px 0 0;cursor:pointer}h1{font-size:22px;margin:0 0 28px;letter-spacing:-.65px;display:flex;align-items:center;gap:12px}svg{width:36px}#changed{display:none}#changed:target{display:block;color:#06724c}[role=alert]{color:#ae263b}</style>
+<form method="post" action="/access/login"><h1><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#4c42dc"/><path d="M8 11h21l-5 6h-6l-5 10H7l5-10H5zM21 21l7 4-7 4z" fill="white"/></svg>Takechain Studio</h1><p id="changed">Password updated. Sign in again.</p><label>Username<input name="username" required autocomplete="username" autocapitalize="none" maxlength="48"></label><label>Password<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><button>Sign in</button></form>`
+function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
  if(!local&&(net.isIP(lan)!==4||!(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(lan))))throw Error('Expected a private IPv4 address')
  const cookie=local?'takechain-local':'__Host-takechain'
  const attributes=(local?'':'; Secure')+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='
  const login=dir+'/login.json'
  const attempts=[]
+ function limited(){
+  while(attempts.length&&attempts[0]<Date.now()-60000)attempts.shift()
+  if(attempts.length>=8)return true
+  attempts.push(Date.now())
+  return false
+ }
  if(!fs.existsSync(login))console.warn('Studio locked. Set credentials using /credentials.cjs before signing in.')
  const file=dir+'/cloudflare.json'
  let conf=fs.existsSync(file)?settings(JSON.parse(fs.readFileSync(file))):null
@@ -80,16 +87,15 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,local=false}){
    }
    if(!local&&route==='/mcp')return await mcp.handle(req,res,readJSON)
    if(req.method!=='GET'&&req.headers.origin!==origin)return deny()
+   const change=route==='/access/password'
    if(route==='/access/login'&&req.method==='POST'){
     if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type']||''))return deny()
-    while(attempts.length&&attempts[0]<Date.now()-60000)attempts.shift()
-    if(attempts.length>=8){res.setHeader('Retry-After','60');return send(429,{error:'Too many sign-in attempts. Try again in a minute.'})}
-    attempts.push(Date.now())
+    if(limited()){res.setHeader('Retry-After','60');return send(429,{error:'Too many attempts. Try again in a minute.'})}
     let text=''
     for await(const chunk of req){text+=chunk;if(text.length>2048)return deny()}
     const form=new URLSearchParams(text),raw=fs.readFileSync(login,'utf8')
     const {username,salt,hash}=JSON.parse(raw)
-    const value=await derive(form.get('password')||'',salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
+    const value=await passwordHash(form.get('password')||'',salt)
     if(!timingSafeEqual(value,Buffer.from(hash,'hex'))||form.get('username')!==username||fs.readFileSync(login,'utf8')!==raw){
      res.writeHead(401,{'Content-Type':'text/html; charset=utf-8'})
      return res.end(page.replace('<label>Username','<p role="alert">Incorrect username or password.</p><label>Username'))
@@ -119,14 +125,45 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,local=false}){
      res.setHeader('Set-Cookie',cookie+'='+attributes+'0')
      return send(200,{})
     }
+    if(change){
+     if(limited())return send(429,{error:'Too many attempts. Try again in a minute.'})
+     const {current,next}=await readJSON(req,2048)
+     if(typeof current!=='string'||!current||current.length>128||typeof next!=='string'||
+        next.length<14||next.length>128||next===current||/[\x00-\x1f\x7f]/.test(next))
+      return send(400,{error:'Choose a different password of 14 to 128 characters.'})
+     const old=JSON.parse(s.raw)
+     if(!timingSafeEqual(await passwordHash(current,old.salt),Buffer.from(old.hash,'hex')))
+      return send(400,{error:'The current password is incorrect.'})
+     const salt=randomBytes(24).toString('hex')
+     const hash=(await passwordHash(next,salt)).toString('hex')
+     // A logout, reset or competing update during either derivation wins.
+     if(sessions.get(id)!==s||s.until<=Date.now()||s.raw!==fs.readFileSync(login,'utf8'))return deny()
+     const temp=login+'.'+secret()+'.tmp'
+     try{
+      fs.writeFileSync(temp,JSON.stringify({username:old.username,salt,hash}),{flag:'wx',mode:0o600})
+      fs.renameSync(temp,login)
+     }catch{
+      fs.rmSync(temp,{force:true})
+      return send(500,{error:'Cannot save the password. Check the Studio access volume.'})
+     }
+     invites?.cancelInvite()
+     sessions.clear()
+     mcp?.revoke()
+     res.setHeader('Set-Cookie',cookie+'='+attributes+'0')
+     return send(200,{changed:true})
+    }
     if(local)return deny()
     if(route==='/access/revoke'){mcp.revoke();return send(200,info())}
     if(cloud)return deny()
     const input=await readJSON(req,1024)
+    if(route==='/access/invite'&&conf&&invites&&sessions.get(id)===s){
+     return send(200,{host:conf.hostname,ticket:invites.invite()})
+    }
     if(route==='/access/cloudflare'){
      const next=settings(input)
      fs.writeFileSync(file+'.tmp',JSON.stringify(next||{}),{mode:0o600})
      fs.renameSync(file+'.tmp',file)
+     invites?.cancelInvite()
      conf=next;verify=next&&verifier(next,keys)
      for(const [k,v] of sessions)if(v.host!==host)logout(k)
      mcp.revoke()

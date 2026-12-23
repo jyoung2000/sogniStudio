@@ -102,7 +102,7 @@ def use(page, name, text, look):
 def exercise(desktop, phone, url):
     errors=[]
     code=''
-    phone.expose_function('checkPair', lambda host,token: host=='192.168.1.25' and bool(code) and token==code)
+    phone.expose_function('checkPair', lambda host,token: (host=='192.168.1.25' and bool(code) and token==code) or (host=='' and token=='TC1:studio.example.com:bW9jaw=='))
     phone.add_init_script(MOBILE)
     for page in [desktop,phone]:
         page.add_init_script(POLL)
@@ -131,6 +131,7 @@ def exercise(desktop, phone, url):
     desktop.click('#newPair')
     expect(desktop.locator('#pairReveal')).to_be_visible()
     assert desktop.input_value('#pairSecret')==code
+    phone.click('#manualLink summary')
     phone.fill('#pairHost','192.168.1.25')
     phone.fill('#pairCode','invalid')
     phone.click('#libraryToggle')
@@ -201,6 +202,14 @@ def exercise(desktop, phone, url):
     phone.reload()
     expect(phone.locator('#add')).to_be_enabled()
     expect(phone.locator('#libraryToggle')).to_be_enabled()
+    expect(phone.locator('#libraryBadge')).to_have_text('Off')
+    phone.click('[data-tab=settings]')
+    phone.fill('#pairCode','TC1:studio.example.com:bW9jaw==')
+    expect(phone.locator('#manualLink')).to_be_hidden()
+    phone.click('#libraryToggle')
+    expect(phone.locator('#libraryBadge')).to_have_text('On')
+    assert 'TC1:' not in phone.evaluate('JSON.stringify(localStorage)')
+    phone.click('#libraryToggle')
     expect(phone.locator('#libraryBadge')).to_have_text('Off')
     save(desktop,'Another','A new scene','mono')
     deadline=monotonic()+12

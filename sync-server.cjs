@@ -1,5 +1,5 @@
-// The existing localhost server remains the only administrative surface. The
-// optional LAN socket accepts just four library operations over pinned TLS.
+// Sync administration requires a Studio session. One-use phone invitations
+// are redeemable only behind the verified Cloudflare Access listener.
 const fs=require('node:fs')
 const path=require('node:path')
 const https=require('node:https')
@@ -163,10 +163,27 @@ function library(root){
  }
 }
 
-function createSyncHub({dir,port=8787,assetStore}){
+function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
  const tunnel=Symbol('Access-verified sync')
  const root=path.join(dir,'library'),file=path.join(root,'hub.json')
- let state,access,listener,closed=false
+ let state,access,listener,closed=false,invitation
+ const digest=value=>crypto.createHash('sha256').update(value).digest('hex')
+ function invite(){
+  if(!listener||closed||!state?.enabled)throw Error('Enable library sync first.')
+  const ticket=secret()
+  invitation={hash:digest(ticket),until:now()+300000}
+  const pin=crypto.createHash('sha256').update(new crypto.X509Certificate(state.cert).raw).digest('base64url')
+  return pin+'.'+ticket
+ }
+ function redeem(req){
+  const token=/^Bearer ([\w-]{43})$/.exec(req.headers.authorization||'')?.[1]
+  if(!listener||closed||!state?.enabled||!invitation||invitation.until<=now()||!token||
+     invitation.hash!==digest(token))throw new Failure(401,'Invalid or expired invitation.')
+  invitation=null
+  const device=secret()
+  persist({...state,phones:[...(state.phones||[]),digest(device)].slice(-32)})
+  return {hub:state.hub,device}
+ }
  function persist(next){
   atomic(file,JSON.stringify(next))
   state=next
@@ -219,11 +236,13 @@ function createSyncHub({dir,port=8787,assetStore}){
     try{persist({...state,enabled:true})}catch(e){await stop();throw e}
    }
   }else if(action==='disable'){
+   invitation=null
    persist({...state,enabled:false})
    await stop()
   }else if(action==='rotate'){
    if(!listener)throw new Failure(401,'Library sync is off.')
-   persist({...state,token:secret()})
+   invitation=null
+   persist({...state,phones:[],token:secret()})
   }
   const enabled=!!listener&&state.enabled
   const result={enabled,hub:state.hub,port:listener?.address()?.port??port}
@@ -236,6 +255,8 @@ function createSyncHub({dir,port=8787,assetStore}){
  function authorize(req,remote){
   if(!listener||closed||!state?.enabled)throw new Failure(401,'Library sync is off.')
   if(!remote)return
+  const phone=remote===tunnel&&/^Bearer ([\w-]{43})$/.exec(req.headers.authorization||'')?.[1]
+  if(phone&&state.phones?.includes(digest(phone)))return
   const received=Buffer.from(req.headers.authorization||'')
   const wanted=Buffer.from('Bearer '+state.token)
   if((remote!==tunnel&&(remote!==listener||!privateNet.check(req.socket.remoteAddress)))||
@@ -248,13 +269,15 @@ function createSyncHub({dir,port=8787,assetStore}){
   res.setHeader('X-Content-Type-Options','nosniff')
   try{
    const route=req.url,admin=!remote&&route==='/library/config'
-   if(!admin&&!methods.has(route))throw new Failure(404,'Unknown library route.')
+   const pair=remote===tunnel&&route==='/library/pair'
+   if(!pair&&!admin&&!methods.has(route))throw new Failure(404,'Unknown library route.')
    if(req.method!=='POST'||(remote&&req.headers.origin))throw new Failure(403,'Invalid library client.')
-   if(!admin)authorize(req,remote)
+   if(!admin&&!pair)authorize(req,remote)
    requireValue(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
    const body=await payload(req)
    let result
-   if(admin){
+   if(pair)result=redeem(req)
+   else if(admin){
     const task=control.then(()=>configure(body.action))
     control=task.catch(()=>{})
     result=await task
@@ -278,6 +301,7 @@ function createSyncHub({dir,port=8787,assetStore}){
  return {
   handle:(req,res)=>serve(req,res,null),
   tunnel:(req,res)=>serve(req,res,tunnel),
+  invite,cancelInvite:()=>{invitation=null},
   async close(){closed=true;await control;await stop()}
  }
 }

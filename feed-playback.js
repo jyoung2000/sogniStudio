@@ -20,7 +20,8 @@ export function setupFeedPlayback(gallery,history,nav){
   frame=0
   if(document.hidden)return select(null)
   if(current?.isConnected&&document.fullscreenElement===current)return
-  const bottom=Math.min(innerHeight,nav.getBoundingClientRect().top||innerHeight)
+  const bar=nav.getBoundingClientRect()
+  const bottom=bar.width>bar.height?Math.min(innerHeight,bar.top||innerHeight):innerHeight
   let best=null,distance=Infinity
   for(const v of nearby){
    if(!v.isConnected||!v.hasAttribute('src')||v.error)continue

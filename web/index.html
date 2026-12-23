@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}html{color-scheme:light;--accent:#ffb28c;--muted:#abaeba;--line:#33343f;background:#f3f6fa;color:#f7f6f4;font:15px system-ui,sans-serif}body{margin:auto;max-width:860px;padding:0 17px 122px}button,input,textarea,select{color:inherit;font:inherit;background:#121319;border:1px solid #393a45;border-radius:13px;width:100%;min-width:0;padding:13px}textarea,input,select{font-size:16px}select{padding-right:20px;text-overflow:ellipsis}button{font-weight:620;cursor:pointer;background:#2c2d37;border:0}button:active{transform:scale(.985)}button:disabled{opacity:.5}button:focus-visible,textarea:focus,input:focus,select:focus{outline:2px solid var(--accent)}[hidden]{display:none!important}h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-1.15px;line-height:1.15}h2{font-size:18px;letter-spacing:-.45px}p,small,summary{font-size:13px;line-height:1.48;color:var(--muted);overflow-wrap:anywhere}p:not(:empty){margin:9px 0}label{display:block;color:#d8d8e2;font-size:13px;margin:14px 0 7px}article,details.panel{background:#1b1c24;border:1px solid #30313b;border-radius:20px;margin:14px 0;padding:17px}summary{cursor:pointer;padding:9px 0;color:#d1cafa}textarea{resize:vertical;line-height:1.48;min-height:88px}small{display:block}svg{width:21px;height:21px;vertical-align:middle;flex-shrink:0}header,.row,nav,.spread,.mark{display:flex;align-items:center;gap:9px}header,.spread{justify-content:space-between}header{height:68px;font-size:19px;font-weight:720;letter-spacing:-.65px}.mark svg{width:33px;height:33px}#account{width:auto;font-size:12px;padding:10px 12px;border:1px solid var(--line);border-radius:25px;background:#1d1e25}#account:before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;background:#ffb28c;border-radius:50%}#account.ready:before{background:#9debc9}.hero{min-height:145px;position:relative;border-radius:20px;overflow:hidden;background:#27243b;isolation:isolate;padding:21px;display:flex;justify-content:center;flex-direction:column}.hero svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:2px;font-weight:750;color:#f1b49d;margin-bottom:10px}.hero small{margin-top:8px;color:#eee4ff}.hero h1{text-shadow:0 2px 16px #1b152a}.cardtitle{display:flex;align-items:center;gap:9px;margin-bottom:12px}.cardtitle svg{color:var(--accent)}#choices{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}#choices button{background:#14151b;border:1px solid var(--line);font-size:12px;display:grid;gap:9px;justify-items:center;padding:14px 3px;color:#b7b9c5}#choices .selected{border-color:#f3ac89;background:#352924;color:#ffc19f}#model,#pick,#tool,#cloudModel{background:#252630;font-weight:570}#model,#cloudModel{margin-top:4px}.upload{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.upload label{display:grid;justify-items:center;gap:6px;padding:13px 0;border:1px dashed #676375;background:#23232d;border-radius:12px;margin:0;color:#dddaea;cursor:pointer}.upload svg{color:#c7b6ff}.upload input{position:absolute;width:1px;height:1px;opacity:0;padding:0;pointer-events:none}.asset{display:grid;grid-template-columns:66px minmax(0,1fr) 35px;gap:9px;align-items:center;margin-top:10px}.asset img,.asset video,.asset audio{width:66px;height:78px;object-fit:cover;border-radius:10px}.asset small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.asset select,.asset button,.mini,.tag{font-size:13px;padding:9px}.tag{width:auto;color:#d9ccff;background:#393149;margin:3px}#shots label{color:var(--accent);font-weight:600}#shots textarea{background:#15161d}#ai,#sync{color:#d9c9ff;background:#373045}#copies{max-width:78px}#run,#add,.primary{background:var(--accent);color:#301a11}#note,#msg,#assetmsg,#catalogStatus,#feedback{color:#ffc49e}#pause{margin-top:8px}#llm,#style,#tool,#templates{margin-top:9px}#preview:empty{display:none}.job{padding:13px 0;border-top:1px solid var(--line)}.job strong{font-size:14px}#queue{margin:12px 0}progress{width:100%;accent-color:var(--accent)}nav{position:fixed;bottom:0;left:0;right:0;z-index:10;padding:8px 9px calc(10px + env(safe-area-inset-bottom));margin:auto;background:#191a22f7;max-width:860px;border-top:1px solid var(--line);backdrop-filter:blur(15px)}nav button{display:grid;justify-items:center;gap:4px;background:transparent;color:var(--muted);font-size:12px;padding:8px 0}nav .selected{background:#352926;color:var(--accent)}#feedback:not(:empty){position:fixed;bottom:94px;left:5%;right:5%;margin:auto;max-width:610px;padding:13px;background:#362c28;z-index:11;border-radius:12px;box-shadow:0 6px 25px #0006}#output video,#output img,#preview video,.record video,.record img,audio{width:100%;max-height:350px;border-radius:12px;object-fit:contain;background:#f3f6fa}#output>div,.record{margin-top:14px}.record h3{font-size:16px;overflow-wrap:anywhere}.record .row{margin-top:10px}.record .thumb{width:74px;height:74px;object-fit:cover;flex:none;border-radius:12px}.record .meta{flex:1;min-width:0}.meta p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.record .stamp{font-size:11px;margin-top:5px}.pill{padding:5px 9px;border-radius:18px;font-size:11px;color:#c6b3f9;background:#312b42;white-space:nowrap}.record pre,pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto}#historyFilters{margin-top:14px}#historyFilters select{width:42%}#historyFilters input{width:58%}#keyPanel{margin-top:0}#clear,#refresh{width:auto}#historyState{color:#d5caef}#historyList:empty:before{content:"No matching generations yet.";display:block;text-align:center;padding:40px;color:var(--muted)}input[type=checkbox]{width:auto;accent-color:var(--accent)}a{color:var(--accent)}.dual{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dual>*{min-width:0}#plan,#options{font:13px monospace}#statusLine{font-size:12px;color:#a6e7c1;padding:4px}#cloudModel{margin-bottom:10px}.link{padding:0;width:auto;background:transparent;color:var(--accent);font-size:13px}#histMore{margin-top:12px}.pageTitle{margin:15px 0 20px}#historyList .row button{font-size:13px;padding:11px 6px}.chip{color:#a7e5ca;font-size:12px}#shots{margin-bottom:9px}#output .row{margin:10px 0}#output small{margin-bottom:8px}#notice{color:#ffbf96}#sync{margin:12px 0}#director{scroll-margin-top:10px}#preview{margin-bottom:10px}#local{margin-bottom:8px}input::file-selector-button{color:#fff;background:#353442;border:none;padding:7px;border-radius:6px}#gallery h2{margin-top:18px}#plan{min-height:200px}
 </style><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="personas.css"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="saved.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="learning.css"><link rel="stylesheet" href="reverse.css"><link rel="stylesheet" href="light.css"><link rel="stylesheet" href="create.css"><link rel="stylesheet" href="style-capture.css"><link rel="stylesheet" href="preferences.css"><link rel="stylesheet" href="workflow-icons.css"><link rel="stylesheet" href="image-size.css"><link rel="stylesheet" href="video-controls.css"><link rel="stylesheet" href="create-reset.css">
-<link rel="stylesheet" href="screenwriter.css">
+<link rel="stylesheet" href="screenwriter.css"><link rel="stylesheet" href="desktop.css">
 <dialog id=research aria-labelledby=researchTitle>
 <div class=spread><h2 id=researchTitle>Web search</h2><button class=link id=closeSearch>Done</button></div>
 <div class=row><select id=webKind aria-label="Search type"><option value=web>Articles</option><option value=images>Images</option></select>
@@ -11,13 +11,13 @@
 <button id=webExternal class=link>Search DuckDuckGo ↗</button>
 <div id=searchInfo role=status></div><div id=webResults></div>
 </dialog>
-<header><div class=mark><svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="11" fill="#ffb28c"/><path d="M8 11h21l-5 6h-6l-5 10H7l5-10H5z" fill="#241a20"/><path d="M21 21l7 4-7 4z" fill="#241a20"/></svg><span>Takechain <em>Studio</em></span></div><button id=account>API key</button></header>
+<header><div class=mark><svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="11" fill="#ffb28c"/><path d="M8 11h21l-5 6h-6l-5 10H7l5-10H5z" fill="#241a20"/><path d="M21 21l7 4-7 4z" fill="#241a20"/></svg><span>Takechain <em>Studio</em></span></div><span id=pageName></span><button id=account>API key</button></header>
 <div id=statusLine></div><main>
 <section id=create>
 <div id=pullReset role=status hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.9 7M3.5 4.5V10H9"/></svg><span></span></div>
-<button id=resetCreate type=button aria-label="Reset Create form" title="Reset form or pull down from the top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.9 7M3.5 4.5V10H9"/></svg></button>
+<div id=inspector><div id=mediaSwitch><button id=resetCreate type=button aria-label="Reset Create form" title="Reset form or pull down from the top"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.9 7M3.5 4.5V10H9"/></svg></button>
 <div id=choices><button data-medium=video class=selected data-icon=film>Video</button><button data-medium=image data-icon=image>Image</button></div>
-<button id=protectedMode class=link hidden data-icon=shield>Unlimited only</button>
+</div><button id=protectedMode class=link hidden data-icon=shield>Unlimited only</button>
 <p id=notice role=status></p>
 <div id=modelCard><div id=workflowRow>
 <label for=workflow>Workflow</label><select id=workflow></select>
@@ -57,6 +57,42 @@
 </div>
 <select id=shape hidden aria-label="Format"><option>Landscape · 16:9</option><option>Portrait · 9:16</option><option>Square · 1:1</option></select>
 </div>
+</div>
+</div>
+<div id=workArea>
+<div id=stage>
+<div id=stageMedia></div>
+<div id=stageEmpty>
+<svg class=landscape aria-hidden=true viewBox="0 0 1000 330" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id=sky x2="0" y2="1"><stop stop-color="#5141b0"/><stop offset=".35" stop-color="#ad82dc"/><stop offset=".64" stop-color="#ffb19f"/><stop offset="1" stop-color="#8357ad"/></linearGradient>
+<linearGradient id=haze><stop stop-color="#231f54" stop-opacity=".94"/><stop offset=".43" stop-color="#292050" stop-opacity=".58"/><stop offset=".8" stop-color="#292050" stop-opacity="0"/></linearGradient>
+<radialGradient id=halo><stop stop-color="#ffe6c3"/><stop offset="1" stop-color="#ffb28d" stop-opacity="0"/></radialGradient>
+<linearGradient id=water x2="0" y2="1"><stop stop-color="#ffc399"/><stop offset="1" stop-color="#5a51bd"/></linearGradient>
+<path id=pine d="M0 0L-4 16 -2 15 -9 29 -6 28 -15 44 -10 42 -19 56 -2 53 -2 65 2 65 2 53 19 56 10 42 15 44 6 28 9 29 2 15 4 16Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0H1000V330H0Z"/>
+<circle cx="728" cy="141" r="190" fill="url(#halo)"/><circle cx="728" cy="141" r="60" fill="#fff1c7"/>
+<path d="M423 72l140-3 44-4 16 2 58 3-99 5zM800 115l43-5 24-1 23-4 78 3 32 6zM545 103l77-5 32 3 52 1-69 3z" fill="#ffd7bc" opacity=".48"/>
+<path fill="#a06ab6" d="M0 135L100 95 285 159 391 130 463 181 507 158 553 170 620 151 682 184 713 177 747 196 809 162 828 166 905 116 1000 95V243H0Z"/>
+<path fill="#7653ac" d="M0 114L133 90 240 170 312 152 406 110 435 119 467 139 478 134 550 182 626 199 699 208 763 205 820 185 903 139 1000 140V240H0Z"/>
+<path fill="#5447a0" d="M0 79L99 127 224 107 370 151 457 194 575 210 621 222 699 224 729 215 801 207 876 168 953 144 1000 110V243H0Z"/>
+<path fill="url(#water)" d="M0 225H1000V330H0Z"/>
+<path fill="#ffdfbc" opacity=".83" d="M662 225h128l-96 6 80 3-41 3 32 4h-64l28-5-56-1 35-5zM694 250h65l-35 3 52 3h-95l47-4zM676 269h83l-65 4zM729 290h59l-46 4z"/>
+<path fill="#393582" d="M0 150L156 139 335 162 552 215 659 239 453 248 419 260 645 280 0 330Z M789 230L1000 157V259L903 258 830 250 940 237Z"/>
+<g fill="#242454">
+<path d="M0 108L178 164 444 245 533 268 562 293 705 330H0ZM735 330L806 292 909 263 1000 218V330Z"/>
+<use href="#pine" transform="translate(901 199) scale(1.35)"/><use href="#pine" transform="translate(854 242) scale(.9)"/><use href="#pine" transform="translate(948 135) scale(2)"/><use href="#pine" transform="translate(998 95) scale(2.6)"/><use href="#pine" transform="translate(815 259) scale(.62)"/>
+<use href="#pine" transform="translate(479 199) scale(1.15)"/><use href="#pine" transform="translate(515 228) scale(.82)"/><use href="#pine" transform="translate(397 157) scale(1.3)"/>
+</g>
+<g fill="none" stroke="#513361" stroke-width="2.6" stroke-linecap="round"><path d="M778 91q9 0 13 6 4-10 15-12M814 74q5 1 9 5 3-6 9-8M839 90q5 1 8 4 1-4 7-5"/></g>
+<path fill="url(#haze)" d="M0 0H1000V330H0Z"/>
+</svg>
+<div class=stageCopy><h2>Reference canvas</h2><p>Drop images, video or audio here</p>
+<div><button id=stageBrowse data-icon=upload>Upload</button><button id=stageLibrary data-icon=folder>Library</button></div></div>
+</div>
+<div id=stageBar hidden><button id=stagePrev aria-label="Previous reference">‹</button><span id=stageLabel></span><button id=stageNext aria-label="Next reference">›</button><button id=stageAdd data-icon=plus>Add</button></div>
+<input type=file id=stagePicker multiple accept="image/jpeg,image/png,image/webp,video/mp4,audio/*" hidden>
 </div>
 <div id=references>
 <div class="spread sectionTitle"><h2>References <span id=refCount></span><button class=hintButton aria-label="Reference limits" aria-expanded=false aria-controls=refHint>i</button></h2><button id=editRoles class=link aria-haspopup=dialog hidden>Elements</button><button id=showPersonas class=link data-icon=person>Personas ›</button></div>
@@ -211,7 +247,7 @@
 <small id=draftSummary></small>
 <div id=directProgress hidden><progress id=directMeter aria-label="Current generation"></progress><span id=directMessage role=status></span><button id=directLink class=link>View queue</button></div>
 <div id=draftActions><button id=add disabled data-icon=plus>Add to queue</button><button id=generateNow disabled data-icon=play>Generate now</button></div>
-</div>
+</div></div>
 </section>
 <section id=models hidden><div class="spread pageTitle"><h1>Models</h1><button class=link id=backCreate>Back to Create</button></div>
 <div class=types><button data-medium=video data-icon=film>Video</button><button data-medium=image data-icon=image>Image</button></div>
@@ -241,8 +277,9 @@
 <details><summary>Recover settings from a saved file</summary><p>Choose the original Sogni image or video. Takechain reads its embedded settings locally. A re-exported file may have lost this information.</p><input id=importResult type=file accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime"></details></details>
 <div class=historyKinds aria-label="Filter by media"><button data-media="all" class=selected aria-pressed=true>All</button><button data-media="image" aria-pressed=false>Images</button><button data-media="video" aria-pressed=false>Videos</button></div>
 <div id=historyList></div></section>
+<section id=library hidden><div class="pageTitle spread"><h1>Library</h1><button class=link id=libraryCreate>Back to Create</button></div></section>
 <section id=gallery hidden><h1 class=pageTitle>Gallery</h1>
-<article><details id=assetLibrary><summary>Asset library <span id=assetCount></span></summary>
+<article id=assetCard><details id=assetLibrary><summary>Asset library <span id=assetCount></span></summary>
 <div id=assetControls hidden><div class=vaultTools><button id=importAssets>Import</button><button id=recoverAssets>Import job references</button><input hidden id=assetFiles type=file multiple accept="image/png,image/jpeg,image/webp,video/mp4,audio/*,.zip">
 <a id=exportAssets href="/assets/export" download>Export ZIP</a></div>
 <label><input type=checkbox id=assetForever> Keep assets forever</label>
@@ -257,7 +294,7 @@
 </article>
 <article><div class=cardtitle data-icon=film><h2>Join local clips</h2></div><p>Pick up to forty 15-second MP4s with audio. Files are joined in filename order.</p><input id=local type=file accept=video/mp4 multiple><button id=join>Join clips</button></article></section><section id=settings hidden>
 <div class="spread pageTitle"><h1>Settings</h1><button id=closeKey class=link>Done</button></div>
-<article id=keyPanel>
+<div class=preferenceGroup><article id=keyPanel>
 <div class=spread><h2>Sogni API key</h2><button class=link id=clearKey>Clear key</button></div>
 <input id=key type=password autocomplete=off autocorrect=off autocapitalize=none spellcheck=false placeholder="Enter your developer key" aria-label="Sogni developer API key" aria-describedby=keyPrivacy>
 <small id=keyPrivacy></small>
@@ -265,8 +302,22 @@
 <small id=saveStatus role=status></small>
 <p id=keyStatus role=status aria-live=polite></p>
 </article>
+<article id=adminPanel hidden>
+<div class=spread><h2>Studio account</h2><button class=link id=logOutStudio>Sign out</button></div>
+<details id=adminChange><summary>Change admin password</summary>
+<form id=adminForm method=post>
+<label for=currentPassword>Current password</label>
+<input id=currentPassword type=password autocomplete=current-password required maxlength=128>
+<label for=nextPassword>New password</label>
+<input id=nextPassword type=password autocomplete=new-password minlength=14 maxlength=128 aria-describedby=passwordRules required>
+<small id=passwordRules>Use 14 to 128 characters. Changing your password signs out all browsers and revokes remote test access.</small>
+<label for=confirmPassword>Confirm new password</label>
+<input id=confirmPassword type=password autocomplete=new-password minlength=14 maxlength=128 required>
+<p id=passwordError role=alert></p>
+<div class=row><button type=button id=cancelPassword>Cancel</button><button type=submit id=changePassword class=primary>Update password</button></div>
+</form></details></article>
 <article id=accessPanel hidden>
-<div class=spread><h2>Remote testing</h2><button class=link id=logOutStudio>Sign out</button></div>
+<h2>Remote testing</h2>
 <p id=remoteState role=status></p>
 <small id=remoteAddress></small>
 <div id=accessLocal>
@@ -320,7 +371,7 @@
 <strong id=filterState role=status></strong>
 <small id=contentHint>Applies to new generations, previews, Screenwriter and Cloud workflows here. Update older waiting jobs in Queue. Sogni checks eligibility and model rules on every request. Withheld results stay unavailable.</small>
 </article>
-<article id=workflowDefaults>
+</div><div class=preferenceGroup><article id=workflowDefaults>
 <div class=spread><h2>Default workflows</h2><button id=resetWorkflows class=link>Reset</button></div>
 <label for=defaultVideoWorkflow>Video</label><select id=defaultVideoWorkflow></select>
 <label for=defaultImageWorkflow>Image</label><select id=defaultImageWorkflow></select>
@@ -330,13 +381,22 @@
 <div class=spread><h2>Library sync</h2><span id=libraryBadge>Off</span></div>
 <p id=pairInfo></p>
 <div id=pairForm hidden>
+<label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off spellcheck=false maxlength=1200>
+<details id=manualLink><summary>Pair manually</summary>
 <label for=pairHost>Docker LAN IP or tunnel hostname</label><input id=pairHost placeholder="studio.example.com or 192.168.1.25" inputmode=url autocomplete=off autocapitalize=none maxlength=253>
 <div id=pairCloud hidden><label for=pairClient>Access service token client ID</label><input id=pairClient autocomplete=off autocapitalize=none maxlength=160>
 <label for=pairPassword>Access service token secret</label><input type=password id=pairPassword autocomplete=off maxlength=256></div>
-<label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off spellcheck=false maxlength=90>
+</details>
 </div>
 <div class=keyActions><button id=libraryToggle>Enable library sync</button><button id=libraryNow hidden>Sync now</button></div>
-<div class=keyActions id=pairTools hidden><button id=newPair>Show code</button><button id=rotatePair>Replace code</button></div>
+<div class=keyActions id=pairTools hidden><button id=newPair>Manual code</button><button id=rotatePair>Replace code</button></div>
+<details id=phoneLink hidden>
+<summary>Link Android with one code</summary>
+<p>Use a dedicated Cloudflare Access service token for this phone. The code includes its credentials. Share it only with your phone. The Studio invitation expires after five minutes, but the service token remains valid until revoked or expired in Cloudflare.</p>
+<label for=phoneId>Service token client ID</label><input id=phoneId autocomplete=off autocapitalize=none maxlength=160>
+<label for=phoneSecret>Service token secret</label><input type=password id=phoneSecret autocomplete=off maxlength=256>
+<button class=primary id=issuePhone>Create Android code</button>
+</details>
 <div id=pairReveal hidden>
 <label for=pairSecret>Private pairing code · hides in 2 minutes</label><textarea rows=3 readonly spellcheck=false id=pairSecret></textarea>
 <div class=keyActions><button id=copyPair class=primary>Copy code</button><button id=hidePair>Hide</button></div>
@@ -363,7 +423,7 @@
 <p>Testing a key does not spend Spark. Unsaved keys last for this session. Forgetting a key stops backup and removes the key here. Other open sessions and the local project index are unchanged. Local jobs and personas remain on this device. A running batch keeps the key it started with.</p>
 <p>Reuse settings also has a temporary cache of up to 256 MiB. Clearing it keeps your private background backups, queue, personas and gallery intact.</p>
 <button id=clearCopies>Clear temporary references</button>
-<button id=clear>Reset draft and key</button></details>
+<button id=clear>Reset draft and key</button></details></div>
 </section>
 </main>
 <dialog id=savedDialog aria-labelledby=savedTitle>
@@ -392,4 +452,9 @@
 <button type=submit id=saveEntry form=savedForm class=primary>Save</button>
 </div>
 </dialog>
-<div id=feedback role=status></div><nav><button data-tab=create data-icon=plus>Create</button><button data-tab=models data-icon=layers>Models</button><button data-tab=queueTab data-icon=queue>Queue</button><button data-tab=gallery data-icon=image>Gallery</button><button data-tab=history data-icon=clock>History</button><button data-tab=settings data-icon=settings>Settings</button></nav><script src=app.js></script></html>
+<div id=feedback role=status></div><div id=shortcutMenu hidden role=group aria-label="Studio shortcuts">
+<button data-open=library data-icon=folder>Library</button>
+<button data-open=showPersonas data-icon=person>Personas</button>
+<button data-open=myPrompts data-icon=bookmark>My prompts</button>
+<button data-open=myStyles data-icon=spark>My styles</button>
+</div><nav aria-label="Studio"><button data-tab=create data-icon=plus>Create</button><button data-tab=models data-icon=layers>Models</button><button data-tab=queueTab data-icon=queue>Queue</button><button data-tab=library data-icon=folder>Library</button><button data-tab=gallery data-icon=image>Gallery</button><button data-tab=history data-icon=clock>History</button><button data-tab=settings data-icon=settings>Settings</button><button id=navMenu data-icon=more aria-controls=shortcutMenu aria-expanded=false>More</button></nav><script src=app.js></script></html>

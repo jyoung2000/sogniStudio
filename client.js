@@ -1,3 +1,4 @@
+import {studioLayout} from './studio-layout.js'
 import {setupAssets} from './asset-library.js'
 import {accessControls} from './access-ui.js'
 import {highlightReferences} from './prompt-references.js'
@@ -284,6 +285,7 @@ async function join(files,durations=files.map(()=>15),signal,smooth=true,offsets
  return blob
  }finally{signal?.removeEventListener('abort',stop);w.terminate()}
 }
+let layout
 const assets=[],jobs=[],fields=[$('identity'),...document.querySelectorAll('#shots textarea')]
 for(const field of [...fields,$('brief'),$('writerNotes')])highlightReferences(field)
 let active=fields[1],busy=false,previous=null,paused=false,seq=0
@@ -467,6 +469,7 @@ $('editRoles').onclick=()=>{
  $('referencePurpose').showModal()
 }
 function renderAssets(){
+ layout?.preview()
  showMissingInputs()
  sourceDisplay()
  $('refCount').textContent=assets.length?String(assets.length):''
@@ -908,7 +911,7 @@ $('undo').onclick=()=>{
  previous=null;$('undo').disabled=true;$('writerStatus').textContent='Original draft restored.'
 }
 const mobile=!!window.Takechain,api='https://api.sogni.ai/v1/'
-const vault=setupAssets({flash,open:()=>tab('gallery'),use:(file,kind)=>lock(async()=>{
+const vault=setupAssets({flash,open:()=>tab('library'),use:(file,kind)=>lock(async()=>{
  const id=kind==='image'?'refs':kind==='video'?'videos':'audio'
  await addReferences(id,kind,kind==='image'?9:3,[file],null,null,true)
  tab('create')
@@ -1643,6 +1646,9 @@ async function init(){
  void recoverQueue()
 }
 const icons={
+ upload:'M12 15V3m-5 5 5-5 5 5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+ folder:'M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18',
+ more:'M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2M12 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2M19 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
  focus:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
  shield:'M12 2 3.5 5v6c0 5.3 3.8 9 8.5 11 4.7-2 8.5-5.7 8.5-11V5L12 2zM8 12l3 3 5-6',
  play:'M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20z',
@@ -1679,6 +1685,11 @@ function flash(msg){clearTimeout(timer);$('feedback').textContent=msg;timer=setT
 let previousTab='create'
 function tab(name){
  resetPlayback()
+ layout?.show(name)
+ if(name!=='settings'){
+  $('adminChange').open=false
+  $('adminForm').reset()
+ }
  if(name!=='history'){restoring?.abort();closeAllPreviews();resetHistoryPreviews()}
  if(name==='settings'){
   const from=document.querySelector('main>section:not([hidden])')?.id
@@ -2115,6 +2126,7 @@ function resetCreate(){
  flash('Create form reset.')
 }
 function installUI(){
+ layout=studioLayout({$,mobile,assets,tab,flash,lock,addReferences,vault})
  setupDiagnostics()
  observeRequests(logEvent)
  $('create').addEventListener('click',e=>{

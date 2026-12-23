@@ -454,7 +454,7 @@ async function app(req,res,authorized=false){
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.35'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.36'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }
@@ -505,14 +505,14 @@ if(accessDir){
    await startQueue(key,[job],guard)
   }
  })
- require('./secure-access.cjs').start({app,sync:syncHub.tunnel,dir:accessDir,lan:process.env.TAKECHAIN_LAN_IP,mcp,readJSON})
+ require('./secure-access.cjs').start({app,sync:syncHub.tunnel,invites:syncHub,dir:accessDir,lan:process.env.TAKECHAIN_LAN_IP,mcp,readJSON})
  // Only a liveness and idle check inside the container. No admin API here.
  http.createServer((req,res)=>{
   if(req.method!=='GET'||req.url!=='/health'){res.writeHead(404);return res.end()}
   res.setHeader('Content-Type','application/json')
-  res.end(JSON.stringify({version:'0.35',busy:busy()||mcp.working()||assetStore.busy(),unlimitedOnly}))
+  res.end(JSON.stringify({version:'0.36',busy:busy()||mcp.working()||assetStore.busy(),unlimitedOnly}))
  }).listen(8080,'127.0.0.1')
 }else if(loginRequired){
- const gate=require('./secure-access.cjs').createAccess({app,local:true,dir:dir+'/.access'})
+ const gate=require('./secure-access.cjs').createAccess({app,readJSON,local:true,dir:dir+'/.access'})
  http.createServer(gate.lan).listen(8080,'0.0.0.0')
 }else http.createServer((req,res)=>app(req,res)).listen(8080,'0.0.0.0')

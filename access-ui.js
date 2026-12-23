@@ -14,8 +14,10 @@ export async function accessControls(account){
   $('grantBox').hidden=true
  }
  function paint(s){
-  $('accessPanel').hidden=false
+  $('adminPanel').hidden=false
+  $('accessPanel').hidden=!!s.standalone
   $('accessLocal').hidden=!s.local
+  $('phoneLink').hidden=!(s.local&&s.host)
   $('remoteAddress').hidden=!!s.standalone
   $('remoteAddress').textContent=(s.host?'https://'+s.host:location.origin)+'/mcp'
   $('remoteState').textContent=s.standalone?'Signed in on localhost':s.active?('Access until '+new Date(s.until).toLocaleTimeString()+' · '+(s.live?s.phase:'Diagnostics only')):'Remote testing off'
@@ -60,6 +62,32 @@ export async function accessControls(account){
   action('grant',{live},key)
  }
  $('stopRemote').onclick=()=>action('revoke',{})
+ const form=$('adminForm'),change=$('adminChange'),err=$('passwordError')
+ const clear=()=>{form.reset();err.textContent=''}
+ change.ontoggle=()=>{if(!change.open)clear()}
+ $('cancelPassword').onclick=()=>{change.open=false;clear()}
+ form.onsubmit=async event=>{
+  event.preventDefault()
+  if(inflight)return
+  const current=$('currentPassword').value,next=$('nextPassword').value
+  if(next!==$('confirmPassword').value){err.textContent='The two new passwords do not match.';return}
+  if(next===current){err.textContent='Choose a different password.';return}
+  inflight=true
+  $('changePassword').disabled=true
+  err.textContent=''
+  try{
+   const res=await fetch('/access/password',{method:'POST',headers:{'Content-Type':'application/json','X-Takechain':'1'},
+    redirect:'error',body:JSON.stringify({current,next})})
+   const data=await res.json()
+   if(res.ok&&data.changed){
+    clear();hideToken()
+    location.replace('/#changed')
+    // A fragment-only location change does not request a new document.
+    location.reload()
+   }else err.textContent=res.status===403?'Session expired. Reload and sign in again.':data.error||'Could not update the password.'
+  }catch{err.textContent='Connection lost. Check your sign-in before retrying.'}
+  finally{inflight=false;$('changePassword').disabled=false}
+ }
  $('logOutStudio').onclick=()=>action('logout',{})
  $('copyGrant').onclick=async()=>{
   try{await navigator.clipboard.writeText($('grantCode').value);notice.textContent='Copied. Store this token privately.'}

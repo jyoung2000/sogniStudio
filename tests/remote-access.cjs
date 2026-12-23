@@ -83,7 +83,8 @@ test('Docker sign-in gates HTML, media and APIs, verifies origin and revokes the
  const fs=require('node:fs'),http=require('node:http')
  const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/studio-login-')
  const {createAccess}=require('../secure-access.cjs')
- const gate=createAccess({local:true,dir,app:(req,res)=>res.end('private')})
+ const readJSON=async req=>{let text='';for await(const chunk of req)text+=chunk;return JSON.parse(text)}
+ const gate=createAccess({local:true,dir,readJSON,app:(req,res)=>res.end('private')})
  const server=http.createServer(gate.lan)
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
  t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})})
@@ -105,7 +106,23 @@ test('Docker sign-in gates HTML, media and APIs, verifies origin and revokes the
  assert.match(response.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/)
  const cookie=response.headers.get('set-cookie').split(';')[0]
  assert.equal(await (await read('/status',cookie)).text(),'private')
- const logout=await fetch(origin+'/access/logout',{method:'POST',headers:{origin,cookie,'X-Takechain':'1'}})
+ const second=(await login(password)).headers.get('set-cookie').split(';')[0]
+ const next=crypto.randomUUID()
+ const update=(current,other=next,from=origin,session=cookie)=>fetch(origin+'/access/password',{
+  method:'POST',headers:{origin:from,cookie:session,'X-Takechain':'1','Content-Type':'application/json'},
+  body:JSON.stringify({current,next:other})})
+ assert.equal((await update(password,next,'https://other.example')).status,403)
+ assert.equal((await update(password,next,origin,'')).status,403)
+ assert.equal((await update('wrong')).status,400)
+ assert.equal((await update(password,'short')).status,400)
+ assert.equal((await update(password)).status,200)
+ for(const session of [cookie,second])assert.equal((await read('/status',session)).status,403)
+ assert.ok(!fs.readFileSync(dir+'/login.json','utf8').includes(next))
+ assert.equal((await login(password)).status,401)
+ const fresh=await login(next)
+ assert.equal(fresh.status,303)
+ const renewed=fresh.headers.get('set-cookie').split(';')[0]
+ const logout=await fetch(origin+'/access/logout',{method:'POST',headers:{origin,cookie:renewed,'X-Takechain':'1'}})
  assert.equal(logout.status,200)
- assert.equal((await read('/status',cookie)).status,403)
+ assert.equal((await read('/status',renewed)).status,403)
 })

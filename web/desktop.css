@@ -1,0 +1,168 @@
+/* Shortcuts share one destination on small screens and in the studio rail. */
+#pageName,#stage,nav [data-tab=library]{display:none}
+#inspector,#mediaSwitch,#workArea{display:contents}
+nav button{min-width:0}
+#shortcutMenu{position:fixed;bottom:calc(78px + env(safe-area-inset-bottom));right:max(10px,50% - 360px);z-index:25;width:210px;background:white;border:1px solid var(--line);padding:6px;box-shadow:0 8px 32px #16193d26;border-radius:14px}
+#shortcutMenu button{display:flex;align-items:center;gap:12px;text-align:left;padding:12px;background:none;color:var(--ink);font-size:14px;font-weight:550;border-radius:8px}
+#shortcutMenu svg{width:20px;height:20px;color:var(--action)}
+#shortcutMenu button:is(:focus-visible,:hover),#navMenu[aria-expanded=true]{background:var(--tint);color:var(--action)}
+#passwordError{color:var(--danger)}
+#adminChange summary,#phoneLink summary{cursor:pointer}
+#assetCard{scroll-margin-top:74px}
+#library #assetLibrary>summary{pointer-events:none;list-style:none;padding-top:0;font-size:16px;color:var(--ink)}
+#library #assetGrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr))}
+#assetGrid .vaultCard{background:var(--surface);border-color:var(--line);box-shadow:var(--shadow);border-radius:12px;padding:12px}
+#assetGrid .vaultCard strong{font-size:14px}
+#assetGrid .vaultCard .vaultTools{margin:auto 0 0}
+#assetGrid .vaultTools :is(button,a){font-size:13px;padding:8px}
+#assetGrid .vaultTools button:last-child{color:var(--danger);background:#fff3f3}
+#assetGrid .vaultTools button:disabled{opacity:.35}
+#assetControls .vaultTools{gap:10px}
+#assetControls label{display:flex;align-items:center;gap:9px}
+#assetControls a{font-weight:600;color:var(--action)}
+@media(max-width:365px){
+ nav button{font-size:9px;letter-spacing:-.2px}
+ nav button svg{width:20px}
+}
+@media(min-width:760px){
+ html.docker{--rail:0px;--head:60px;--dock:calc(70px + env(safe-area-inset-bottom));--padX:clamp(16px,2.1vw,38px);--side:clamp(322px,29vw,394px);
+  --page:#f2f3f8;--ink:#212434;--line:#e0e2eb;--muted:#62687e;--accent:#5044dc;--action:#4436c9;--tint:#efedff;--subtle:#f5f6fb;
+  --shadow:0 1px 3px #17193107;--field:#cdd0de;scroll-padding-top:72px;scroll-padding-bottom:calc(var(--dock) + 105px);font-family:"Segoe UI",Inter,system-ui,sans-serif}
+ .docker body{max-width:none;padding:var(--head) 0 var(--dock) var(--rail);font-size:14px}
+ .docker header{position:fixed;inset:0 0 auto;z-index:15;min-height:0;height:var(--head);margin:0;padding:0 22px;background:white;border-bottom:1px solid var(--line);gap:20px;backdrop-filter:none}
+ .docker .mark{font-size:18px;font-weight:720;letter-spacing:-.6px}
+ .docker .mark svg{width:31px;height:31px}
+ .docker .mark em{font-weight:550}
+ .docker #pageName{display:block;flex:1;border-left:1px solid var(--line);padding-left:20px;color:#575c72;font-size:14px;font-weight:600;letter-spacing:0}
+ .docker #account{margin:0;border-radius:9px;max-width:36vw}
+ .docker #statusLine:not(:empty){position:fixed;z-index:16;right:calc(min(36vw,220px) + 28px);max-width:30vw;top:20px;padding:0;font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .docker nav{max-width:none;gap:6px;background:white}
+ .docker nav [data-tab=library]{display:grid}
+ .docker #shortcutMenu{right:12px}
+ .docker #feedback{bottom:calc(var(--dock) + 20px);z-index:26}
+ .docker main>section:not(#create){max-width:1640px;margin:0 auto;padding:20px var(--padX) 40px}
+ .docker main>section:is(#personas,#queueTab,#settings){max-width:1050px}
+ .docker #create{display:grid;grid-template-columns:minmax(0,1fr) var(--side);align-items:start;padding:0;margin:auto;--pad:18px}
+ .docker #workArea{display:flex;grid-area:1/1;flex-direction:column;gap:14px;min-width:0;width:100%;max-width:1160px;padding:var(--padX) var(--padX) 0;margin:auto}
+ .docker #inspector{display:block;grid-area:1/2;min-width:0;position:sticky;top:var(--head);height:calc(100dvh - var(--head) - var(--dock));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:white;padding:20px 18px;border-left:1px solid var(--line)}
+ .docker #mediaSwitch{display:flex;align-items:center;gap:8px}
+ .docker #create #resetCreate{order:1;margin:0;float:none;width:42px;height:44px;border-radius:9px;color:#63687d}
+ .docker #create #choices{flex:1;min-width:0;margin:0;background:var(--subtle);border-radius:10px}
+ .docker #create #choices button{font-size:14px;min-height:38px;border-radius:8px;padding:7px;gap:6px}
+ .docker #create #protectedMode{font-size:12px;min-height:32px;margin:8px 0 0;color:var(--ok);text-align:left}
+ .docker #create :is(#modelCard,#h3){margin:14px 0 0;padding:0;border:none;box-shadow:none}
+ .docker #create #workflowRow{display:block;min-height:0;padding:0}
+ .docker #workflowRow>label,.docker #activeModel>label{position:static;clip-path:none;width:auto;height:auto;margin:0 0 7px;color:var(--ink);font-size:14px;font-weight:640}
+ .docker #create #workflow{border:1px solid var(--field);padding:10px;min-height:42px;border-radius:8px;justify-content:space-between;text-align:left;text-align-last:left;font-size:14px;color:var(--ink)}
+ .docker #activeModel{border-top:0;display:block}
+ .docker #create #activeModel #browseModel{background:var(--subtle);border-radius:9px;font-size:13px;padding:10px 8px;gap:8px}
+ .docker #currentModel{white-space:normal;overflow-wrap:anywhere}
+ .docker #activeModel #setDefaultModel{position:absolute;top:-7px;right:0;background:none;padding:4px 0;font-size:12px;min-height:30px;color:var(--action)}
+ .docker #create #h3>.sectionTitle{margin:0 0 5px;border-top:1px solid var(--line);padding-top:9px}
+ .docker #create h2,.docker #videoSizePanel h2{font-size:15px;letter-spacing:-.22px;font-weight:640}
+ .docker #h3 .lengths{gap:4px}
+ .docker #h3 .lengths button{font-size:12px;min-height:40px;padding:6px 0;border-radius:8px}
+ .docker #h3 #takeOption{margin:13px 0 9px}
+ .docker #h3 #ruler{margin:10px 0 6px}
+ .docker #h3 #ruler i{background:#867dff}
+ .docker #h3 #ruler i:nth-child(even){background:#b2adff}
+ .docker #videoSizePanel #formatTitle{border-top:1px solid var(--line);margin:16px 0 10px;padding-top:16px}
+ .docker #videoSizePanel #formatIcons:not(.extraRatios){grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .docker #videoSizePanel #formatIcons button{flex-direction:column;gap:2px;padding:7px 2px;min-height:62px;font-size:11px;line-height:1.2}
+ .docker #formatIcons small{font-size:11px}
+ .docker #videoSizePanel #formatIcons svg{height:24px;width:26px;margin:0}
+ .docker #videoSizePanel button{border-radius:9px}
+ .docker #videoSizePanel button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--action);box-shadow:none}
+ .docker #videoSizePanel #videoResolutions{gap:5px}
+ .docker #videoResolutions button{font-size:12px;gap:3px;flex-direction:column;min-height:50px}
+ .docker #videoPixels{font-size:12px}
+ .docker #create :is(#director,#visualStyle,#references,#createAdvanced,#controlGuide,#sourceRange){margin:0;border-radius:13px;min-width:0;border:1px solid var(--line);box-shadow:var(--shadow)}
+ .docker #create #director{order:-2;padding:0 var(--pad) 16px}
+ .docker #promptHeader{min-height:49px}
+ .docker #promptMode{margin:0 0 10px}
+ .docker #create #composer{border-radius:10px}
+ .docker #create #shots textarea{min-height:90px;padding:12px 14px}
+ .docker #create #references{display:grid;grid-template-columns:auto 1fr;column-gap:16px;padding:13px var(--pad)}
+ .docker #references>*{grid-column:1/-1;min-width:0}
+ .docker #references #findImages{justify-self:start}
+ .docker #create #references>.sectionTitle{margin:0}
+ .docker #references .upload{margin:8px 0 0}
+ .docker #create .upload label{border:1px dashed #b7b7de;border-radius:9px;background:#f8f8ff;padding:10px 3px;min-height:42px}
+ .docker #references #personaPick{margin:4px 0;font-size:14px}
+ .docker #create #styleRow #styleTab{min-height:44px}
+ .docker #workArea>p:empty{display:none}
+ .docker #workArea .addBar{order:3;position:sticky;bottom:var(--dock);z-index:6;background:#f2f3f8f7;backdrop-filter:blur(14px);padding:12px 0 16px;margin:0;border-top:1px solid var(--line)}
+ .docker #create #draftActions button{min-height:45px;border-radius:9px;font-size:14px}
+ .docker #create #add{background:white;border-color:#cfceea}
+ .docker #draftSummary{font-size:12px;margin:0 0 7px}
+ .docker #create #stage{order:-3;display:block;position:relative;background:#202234;width:100%;height:clamp(185px,27vh,370px);border-radius:14px;overflow:hidden;box-shadow:0 2px 5px #14172c12}
+ .docker #create #workArea:has(#references[hidden]) #stage{display:none}
+ .docker #stage.dropping{outline:3px solid var(--accent);outline-offset:3px}
+ #stageEmpty,.landscape,#stageMedia{position:absolute;inset:0;height:100%;width:100%}
+ #stageEmpty{display:flex;align-items:center}
+ #stage .stageCopy{position:relative;margin-left:5%;color:white}
+ .docker #create .stageCopy h2{font-size:clamp(21px,2.15vw,34px);letter-spacing:-.8px;line-height:1.15;color:white}
+ #stage .stageCopy p{font-size:14px;color:#f7f5ff;margin:6px 0 20px}
+ #stage .stageCopy>div,#stageBar{display:flex;align-items:center;gap:9px}
+ #stage button{width:auto;display:flex;justify-content:center;align-items:center;gap:8px;padding:0 16px;min-height:40px;border-radius:9px;font-size:14px;color:#fff;background:#1c193c61;border:1px solid #ffffff80}
+ #stage .stageCopy #stageBrowse{background:white;color:#312261;border-color:white}
+ #stage button svg{width:17px;height:17px}
+ #stageMedia{display:grid;place-items:center;height:calc(100% - 43px)}
+ #stageMedia :is(img,video){position:absolute;width:100%;height:100%;object-fit:contain;max-height:none}
+ #stageMedia audio{max-width:90%}
+ #stageBar{position:absolute;bottom:0;left:0;right:0;background:#171829;padding:2px 8px;color:white}
+ #stageBar button{min-height:38px;padding:0 12px;background:none;border:0;font-size:22px}
+ #stageBar #stageAdd{font-size:13px}
+ #stageLabel{flex:1;font-size:13px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .docker :is(button,summary,select,a){cursor:pointer}
+ .docker button:disabled{cursor:not-allowed}
+ .docker :is(button,input,textarea,select){border-radius:9px}
+ .docker article{border:1px solid var(--line);border-radius:13px}
+ .docker #assetCard{padding:20px}
+ .docker #assetControls{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+ .docker #assetControls label{margin:0 0 0 auto}
+ .docker #assetControls small{flex-basis:100%;margin:0}
+ .docker #assetGrid:empty{display:block}
+ .docker #assetCard:has(#assetGrid:empty) #assetStatus{padding:64px 12px;text-align:center;background:var(--subtle);border:1px dashed var(--field);border-radius:10px}
+ .docker #output,.docker #backupFiles,.docker #historyList{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px;align-items:start}
+ .docker #output>div,.docker #historyList .record{margin:0;min-width:0}
+ .docker #modelList{grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+ .docker #settings:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+ .docker #settings .pageTitle{grid-column:1/-1}
+ .docker .preferenceGroup{min-width:0}
+ .docker .preferenceGroup>article{margin:0 0 16px}
+ .docker #create #references #openAssets{grid-column:1}
+ .docker #references #findImages{grid-column:2}
+ .docker #create #references>.sectionTitle{flex-wrap:wrap}
+ .docker #create #references #assets{max-width:100%}
+ .docker #create #references #assetmsg:empty{display:none}
+ .docker .vaultTools a{display:inline-flex;align-items:center}
+ .docker #create #stage:has(#stageBar:not([hidden])){height:clamp(245px,37vh,470px)}
+}
+@media(min-width:1000px){
+ html.docker{--rail:84px;--dock:0px}
+ .docker nav{display:flex;flex-direction:column;position:fixed;inset:var(--head) auto 0 0;height:auto;overflow:auto;width:var(--rail);padding:14px 9px;gap:6px;margin:0;box-shadow:none;background:#202136;border:none;backdrop-filter:none}
+ .docker nav button,.docker nav [data-tab=library]{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:11px;font-size:11px;min-height:59px;color:#c9cadd;line-height:1.1;gap:6px}
+ .docker nav button:is(:hover,:focus-visible){background:#35374e;color:white}
+ .docker nav button.selected{background:var(--accent);color:white}
+ .docker nav button[data-tab=settings]{margin-top:auto}
+ .docker #shortcutMenu{bottom:14px;left:calc(var(--rail) + 6px);right:auto}
+ .docker #workArea .addBar{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(296px,50%);gap:12px}
+ .docker #draftSummary{margin:0;text-align:left}
+ .docker #directProgress{grid-column:1/-1;grid-row:1}
+ .docker #draftActions{grid-column:2}
+}
+@media(min-width:760px) and (max-width:999px){
+ .docker nav{height:var(--dock)}
+ .docker #create{--pad:13px}
+ .docker #inspector{padding:17px 13px}
+ .docker #create .upload label{font-size:12px;gap:4px}
+ .docker #create #promptActions button{font-size:12px}
+ .docker #create #references{column-gap:12px}
+ .docker #create #references .link{font-size:12px}
+ .docker #stage button{min-height:44px}
+}
+@media(hover:hover){
+ .docker button:enabled:hover{filter:brightness(.96)}
+ .docker .link:hover{text-decoration:underline}
+}

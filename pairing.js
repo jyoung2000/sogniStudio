@@ -35,9 +35,14 @@ async function request(method,data){
 export function setupPairing(refresh,vault){
  const state=$('libraryStatus'),toggle=$('libraryToggle'),code=$('pairCode'),host=$('pairHost')
  const panel=$('libraryPanel')
+ const invite=()=>code.value.trim().startsWith('TC1:')
+ code.oninput=()=>{
+  $('manualLink').hidden=invite()
+  if(!invite()&&code.value.length>=80)$('manualLink').open=true
+ }
  const hostname=()=>host.value.trim().replace(/^https:\/\//i,'').replace(/\/$/,'')
  const tunnel=()=>/[a-z]/i.test(hostname())
- const clearPair=()=>{code.value='';$('pairClient').value='';$('pairPassword').value=''}
+ const clearPair=()=>{code.value='';code.oninput();$('phoneSecret').value='';$('phoneId').value='';$('pairClient').value='';$('pairPassword').value=''}
  host.oninput=()=>{$('pairCloud').hidden=!tunnel()}
  let config={},active=false,timer,hideTimer,again=false,retries=0
  function clearSecret(){
@@ -47,13 +52,15 @@ export function setupPairing(refresh,vault){
  }
  function controls(){
   const on=config.enabled
+  $('manualLink').open=!!($('manualLink').open&&!on)
   toggle.textContent=on?(mobile?'Unlink phone':'Turn off sync'):(mobile?'Pair with Docker':'Enable library sync')
   $('pairForm').hidden=!mobile||!!on
   $('libraryNow').hidden=!on
   $('pairTools').hidden=mobile||!on
   $('libraryBadge').textContent=on?'On':'Off'
   $('libraryBadge').classList.toggle('online',!!on)
-  for(const b of panel.querySelectorAll('button,input'))b.disabled=active
+  $('issuePhone').disabled=active||!on
+  for(const b of panel.querySelectorAll('button:not(#issuePhone),input'))b.disabled=active
  }
  function schedule(delay=1200){
   if(!config.enabled)return
@@ -67,6 +74,7 @@ export function setupPairing(refresh,vault){
   try{await fn();retries=0}
   catch(e){
    if(e.status===409&&retries++<3){again=true;message('Library changed. Checking again…')}
+   else if(e.status===401&&mobile&&invite())message('This invitation is invalid, expired or already used. Create another Android code on Docker.')
    else if(e.status===401)message('Check that Docker sync is on. If the pairing code changed, unlink and pair again.')
    else message((e.message||'Unable to sync.')+(config.enabled?' Will retry automatically.':''))
   }finally{
@@ -99,9 +107,9 @@ export function setupPairing(refresh,vault){
  }
  async function configure(action){
   clearSecret()
-  const input=mobile&&action==='pair'&&tunnel()?JSON.stringify({code:code.value.trim(),
+  const input=mobile&&action==='pair'&&!invite()&&tunnel()?JSON.stringify({code:code.value.trim(),
    clientId:$('pairClient').value.trim(),secret:$('pairPassword').value.trim()}):code.value.trim()
-  const result=mobile?await native(action,hostname(),input):await request('config',{action})
+  const result=mobile?await native(action,action==='pair'&&!invite()?hostname():'',action==='pair'?input:''):await request('config',{action})
   if(!mobile&&action==='status'&&localStorage.getItem(pref)!==result.hub)return
   const {enabled,hub,host:address}=result
   config={enabled,hub,host:address}
@@ -114,20 +122,38 @@ export function setupPairing(refresh,vault){
    if(enabled)await vault.restore(hub)
    else await vault.unlink()
   }
-  if(result.code)reveal(result.code)
+  if(result.code&&($('phoneLink').hidden||action==='reveal'))reveal(result.code)
   if(enabled){message('Connected. Checking for changes…');again=true}
   else message('Sync is off. Existing copies stay on each device.')
  }
- $('pairInfo').textContent=mobile?'Enter the Docker pairing code. For a tunnel, also enter a dedicated Cloudflare Access service token. Assets download automatically while the app is open.':'Pair Android using your Access-protected hostname or private LAN sync port 8787. Only share the code with your own devices.'
+ $('pairInfo').textContent=mobile?'Paste a TC1 code from Docker to pair in one step. For a manual code, enter the LAN IP or tunnel credentials below.':'Pair Android using your Access-protected hostname or private LAN sync port 8787. Only share the code with your own devices.'
  toggle.onclick=()=>perform(async()=>{
   if(config.enabled){
    if(!confirm(mobile?'Unlink and remove cached Docker assets? Saved profiles, drafts and jobs remain.':'Stop sync for every paired device? The library will remain in the Docker volume.'))return
    await configure(mobile?'unlink':'disable')
   }else{
-   if(!confirm('Merge all saved prompts, styles and personas across accounts, including pictures and voices? Edits and deletions sync. Paired phones also download all library assets, including videos.'))return
+   if(mobile&&invite()&&!/^TC1:[A-Za-z0-9.-]{1,253}:[A-Za-z0-9+/]+=*$/.test(code.value.trim())){
+    message('Paste the complete Android code from Docker.')
+    return
+   }
+   const target=mobile&&invite()?'Link to '+code.value.trim().split(':')[1]+'? ':''
+   if(!confirm(target+'Merge all saved prompts, styles and personas across accounts, including pictures and voices? Edits and deletions sync. Paired phones also download all library assets, including videos.'))return
    message('Connecting…')
    await configure(mobile?'pair':'enable')
   }
+ })
+ $('issuePhone').onclick=()=>perform(async()=>{
+  clearSecret()
+  const client=$('phoneId').value.trim(),password=$('phoneSecret').value.trim()
+  if(!/^[A-Za-z0-9_.-]{8,160}$/.test(client)||!/^[A-Za-z0-9_+=/-]{16,256}$/.test(password))
+   throw Error('Check the Cloudflare service token fields.')
+  const res=await fetch('/access/invite',{method:'POST',headers:{'X-Takechain':'1','Content-Type':'application/json'},body:'{}',redirect:'error'})
+  if(!res.ok)throw Error('Enable library sync and configure the tunnel from your LAN session first.')
+  const {host,ticket}=await res.json()
+  // Pack locally. The service token is never part of the Studio request.
+  clearPair()
+  reveal('TC1:'+host+':'+btoa([ticket,client,password].join(':')))
+  message('Paste this private code into the Android pairing field within five minutes.')
  })
  $('libraryNow').onclick=()=>run()
  $('newPair').onclick=()=>perform(()=>configure('reveal'))
@@ -151,5 +177,5 @@ export function setupPairing(refresh,vault){
   }
  })
  setInterval(()=>{if(!document.hidden&&config.enabled)void run()},30000)
- return {hide(){clearSecret();clearPair()}}
+ return {hide(){clearSecret();clearPair();$('manualLink').open=false}}
 }
