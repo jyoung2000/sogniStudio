@@ -4,7 +4,7 @@ const fs=require('node:fs')
 const http=require('node:http')
 const https=require('node:https')
 const net=require('node:net')
-const {randomBytes,timingSafeEqual}=require('node:crypto')
+const {randomBytes,timingSafeEqual,createHash,X509Certificate}=require('node:crypto')
 const {jwtVerify,createRemoteJWKSet}=require('jose')
 const derive=require('node:util').promisify(require('node:crypto').scrypt)
 const passwordHash=(password,salt)=>derive(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
@@ -34,7 +34,7 @@ function verifier(config,keys){
 const page=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><title>Sign in · Takechain</title>
 <style>body{margin:0;background:radial-gradient(ellipse at top left,#dddffb,transparent 54%),#f0f2f7;color:#222739;min-height:100dvh;display:grid;place-items:center;font:15px 'Segoe UI',system-ui,sans-serif}form{width:min(86vw,412px);box-sizing:border-box;background:white;padding:clamp(22px,5vw,38px);border-radius:18px;box-shadow:0 20px 70px #171e4419}label{font-size:14px;font-weight:600}input,button{display:block;width:100%;box-sizing:border-box;margin:8px 0 20px;padding:13px;border-radius:9px;border:1px solid #cbd0de;font:16px system-ui}button{background:#4c42dc;color:white;font-weight:600;margin:26px 0 0;cursor:pointer}h1{font-size:22px;margin:0 0 28px;letter-spacing:-.65px;display:flex;align-items:center;gap:12px}svg{width:36px}#changed{display:none}#changed:target{display:block;color:#06724c}[role=alert]{color:#ae263b}</style>
 <form method="post" action="/access/login"><h1><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#4c42dc"/><path d="M8 11h21l-5 6h-6l-5 10H7l5-10H5zM21 21l7 4-7 4z" fill="white"/></svg>Takechain Studio</h1><p id="changed">Password updated. Sign in again.</p><label>Username<input name="username" required autocomplete="username" autocapitalize="none" maxlength="48"></label><label>Password<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label><button>Sign in</button></form>`
-function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
+function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,lanPin,local=false}){
  if(!local&&(net.isIP(lan)!==4||!(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(lan))))throw Error('Expected a private IPv4 address')
  const cookie=local?'takechain-local':'__Host-takechain'
  const attributes=(local?'':'; Secure')+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='
@@ -85,6 +85,10 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
     if(route!=='/mcp'&&(!identity.email||!identity.sub))return deny()
     subject=identity.sub||''
    }
+   // Native LAN clients have no browser session. Only the scoped library handler
+   // may accept their device token, on the pinned TLS listener.
+   if(!cloud&&!local&&lanPin&&invites?.localPhone&&route.startsWith('/library/')&&
+      req.headers.origin===undefined&&req.headers.authorization)return await invites.localPhone(req,res)
    if(!local&&route==='/mcp')return await mcp.handle(req,res,readJSON)
    if(req.method!=='GET'&&req.headers.origin!==origin)return deny()
    const change=route==='/access/password'
@@ -117,7 +121,7 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
    }
    if(route.startsWith('/access/')){
     if(req.headers['x-takechain']!=='1')return deny()
-    const info=()=>({local:!cloud&&!local,standalone:local,host:conf?.hostname,...(!cloud?{config:conf}:{}),...mcp?.info()})
+    const info=()=>({local:!cloud&&!local,standalone:local,lan:!local&&!cloud&&lanPin?lan:undefined,host:conf?.hostname,...(!cloud?{config:conf}:{}),...mcp?.info()})
     if(req.method==='GET'&&route==='/access/status')return send(200,info())
     if(req.method!=='POST')return deny()
     if(route==='/access/logout'){
@@ -156,8 +160,14 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
     if(route==='/access/revoke'){mcp.revoke();return send(200,info())}
     if(cloud)return deny()
     const input=await readJSON(req,1024)
-    if(route==='/access/invite'&&conf&&invites&&sessions.get(id)===s){
-     return send(200,{host:conf.hostname,ticket:invites.invite()})
+    if(route==='/access/invite'&&invites&&sessions.get(id)===s&&s.until>Date.now()){
+     if(input.kind==='lan'&&lanPin){
+      const [,ticket]=invites.invite('lan').split('.')
+      return send(200,{host:lan,ticket:lanPin+'.'+ticket})
+     }
+     if(conf&&(input.kind===undefined||input.kind==='tunnel')&&(!input.host||input.host===conf.hostname))
+      return send(200,{host:conf.hostname,ticket:invites.invite()})
+     return deny()
     }
     if(route==='/access/cloudflare'){
      const next=settings(input)
@@ -181,8 +191,9 @@ function createAccess({dir,lan,readJSON,app,mcp,keys,sync,invites,local=false}){
  return {redirect,lan:listener(false),cloud:listener(true)}
 }
 function start(opts){
- const handlers=createAccess(opts)
  const key=fs.readFileSync(opts.dir+'/lan.key'),cert=fs.readFileSync(opts.dir+'/lan.crt')
+ const lanPin=createHash('sha256').update(new X509Certificate(cert).raw).digest('base64url')
+ const handlers=createAccess({...opts,lanPin})
  https.createServer({key,cert,minVersion:'TLSv1.2'},handlers.lan).listen(8443,'0.0.0.0')
  http.createServer(handlers.redirect).listen(8082,'0.0.0.0')
  http.createServer(handlers.cloud).listen(8081,'0.0.0.0')

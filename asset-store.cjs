@@ -8,7 +8,9 @@ const formats={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/m
  'audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','audio/ogg':'ogg','audio/flac':'flac',
  'audio/webm':'webm','audio/aac':'aac','audio/opus':'opus','audio/amr':'amr'}
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)
-const check=value=>{if(!value)throw Error('Invalid asset or stale upload. Refresh and try again.')}
+const check=(value,assetStatus=400)=>{
+ if(!value)throw Object.assign(Error('Invalid asset or stale upload. Refresh and try again.'),{assetStatus})
+}
 function clean(s){
  check(typeof s==='string')
  const name=s.replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'_').replace(/^[. ]+|[. ]+$/g,'')
@@ -21,11 +23,12 @@ function filename(a){
 }
 function createAssetStore({dir,now=Date.now,jobs=()=>[]}){
  const root=dir+'/assets/',index=root+'index.json',locks=new Set()
- fs.mkdirSync(root,{recursive:true,mode:0o700})
+ const incoming=root+'incoming/'
+ fs.mkdirSync(incoming,{recursive:true,mode:0o700})
  let state=fs.existsSync(index)?JSON.parse(fs.readFileSync(index)):{forever:false,items:[]}
  check(typeof state.forever==='boolean'&&state.items.every(a=>valid(a.id)&&Object.hasOwn(formats,a.type)))
  function commit(items,forever=state.forever){
-  const next={forever,items}
+  const next={forever,items,revision:crypto.randomUUID()}
   fs.writeFileSync(index+'.tmp',JSON.stringify(next))
   fs.renameSync(index+'.tmp',index)
   const old=state.items
@@ -33,6 +36,7 @@ function createAssetStore({dir,now=Date.now,jobs=()=>[]}){
   const kept=new Set(items.map(a=>a.id))
   for(const a of old)if(!kept.has(a.id))fs.rmSync(root+a.id,{force:true})
  }
+ if(!state.revision)commit(state.items)
  function expire(){
   if(!state.forever&&state.items.some(a=>a.expires<=now()))commit(state.items.filter(a=>a.expires>now()))
  }
@@ -44,30 +48,40 @@ function createAssetStore({dir,now=Date.now,jobs=()=>[]}){
       id.endsWith('.part')&&!locks.has(id.slice(0,-5))&&fs.statSync(root+id).mtimeMs<now()-day)
     fs.rmSync(root+id,{force:true})
   }
+  for(const file of fs.readdirSync(incoming)){
+   const id=file.slice(0,36)
+   if(!valid(id)||locks.has(id)||!['.json','.json.tmp','.part'].includes(file.slice(36)))continue
+   // Keep completed receipts long enough to recover a lost final response.
+   const age=file.endsWith('.json')?30*day:day
+   if(fs.statSync(incoming+file).mtimeMs<now()-age)fs.rmSync(incoming+file,{force:true})
+  }
  }
  sweep()
  const timer=setInterval(()=>{try{sweep()}catch{console.error('Check asset volume permissions.')}},3600000)
  timer.unref()
  const metadata=({hash,...rest})=>rest
- function list(){expire();return {forever:state.forever,items:state.items.map(metadata)}}
+ function list(){expire();return {forever:state.forever,revision:state.revision,items:state.items.map(metadata)}}
  function find(id){
   expire()
   const a=state.items.find(a=>a.id===id)
-  if(!a)throw Error('Asset missing or expired.')
+  check(a,410)
   return a
  }
- function edit({action,id,name,step,forever}){
+ function edit({action,id,name,step,forever,revision}){
   expire()
+  if(revision!==undefined)check(revision===state.revision,409)
   if(action==='retention'){
    check(typeof forever==='boolean')
    if(state.forever!==forever)commit(state.items.map(a=>({...a,expires:forever?null:now()+30*day})),forever)
   }else{
-   const items=state.items.slice(),i=items.indexOf(find(id))
+   const items=state.items.slice(),i=items.findIndex(a=>a.id===id)
+   check(i!==-1,410)
    if(action==='rename')items[i]={...items[i],name:clean(name)}
    else if(action==='delete')items.splice(i,1)
-   else if(action==='move'&&[1,-1].includes(step)&&items[i+step])
-    [items[i],items[i+step]]=[items[i+step],items[i]]
-   else throw Error('Invalid change.')
+   else{
+    check(action==='move'&&[1,-1].includes(step)&&items[i+step])
+    ;[items[i],items[i+step]]=[items[i+step],items[i]]
+   }
    commit(items)
   }
   return list()
@@ -134,21 +148,86 @@ function createAssetStore({dir,now=Date.now,jobs=()=>[]}){
    return list()
   }finally{locks.delete(id)}
  }
- function sync(route,{id,offset=0}){
+ function read(path,offset,length){
+  const fd=fs.openSync(path,'r')
+  try{
+   const b=Buffer.alloc(length)
+   check(fs.readSync(fd,b,0,length,offset)===length)
+   return b
+  }finally{fs.closeSync(fd)}
+ }
+ // An upload UUID names a private transfer, never a published asset. A retry
+ // can start at zero even when the server already received the last chunk.
+ async function phoneUpload(input,authorize){
+  const {id,type,size,offset,data}=input,name=clean(input.name)
+  check(Object.keys(input).every(k=>['id','name','type','size','offset','data'].includes(k)))
+  check(typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))
+  check(typeof type==='string'&&Object.hasOwn(formats,type)&&Number.isSafeInteger(size)&&size>0&&size<=limit)
+  check(Number.isSafeInteger(offset)&&offset>=0&&typeof data==='string'&&data.length>0&&data.length<=chunk*4/3)
+  const bytes=Buffer.from(data,'base64')
+  check(bytes.toString('base64')===data&&offset+bytes.length<=size)
+  const part=incoming+id+'.part',receipt=incoming+id+'.json'
+  const key=crypto.createHash('sha256').update(JSON.stringify([name,type,size])).digest('hex')
+  function save(asset){
+   fs.writeFileSync(receipt+'.tmp',JSON.stringify({key,asset}),{mode:0o600})
+   fs.renameSync(receipt+'.tmp',receipt)
+  }
+  check(!locks.has(id),409)
+  locks.add(id)
+  try{
+   if(fs.existsSync(receipt)){
+    const saved=JSON.parse(fs.readFileSync(receipt))
+    check(saved.key===key,409)
+    if(saved.asset){
+     const a=find(saved.asset)
+     check(read(root+a.id,offset,bytes.length).equals(bytes),409)
+     return {offset:size,item:metadata(a)}
+    }
+   }else{
+    if(offset)return {offset:0}
+    save()
+   }
+   const info=fs.lstatSync(part,{throwIfNoEntry:false})
+   check(!info||info.isFile()&&info.size<=size)
+   let next=info?.size??0
+   if(offset>next)return {offset:next}
+   const overlap=Math.min(next-offset,bytes.length)
+   if(overlap)check(read(part,offset,overlap).equals(bytes.subarray(0,overlap)),409)
+   if(overlap<bytes.length){
+    fs.writeFileSync(part,bytes.subarray(overlap),{flag:info?'a':'wx',mode:0o600})
+    next=offset+bytes.length
+   }
+   if(next<size)return {offset:next}
+   const entry=await stage(part,name,type)
+   authorize() // A client can be revoked during the streaming hash.
+   insert([entry])
+   const a=state.items.find(item=>item.hash===entry.hash)
+   save(a.id)
+   fs.rmSync(part,{force:true}) // A duplicate has no new file to publish.
+   return {offset:size,item:metadata(a)}
+  }finally{locks.delete(id)}
+ }
+ function sync(route,input,authorize=()=>{}){
+  const {id,offset=0,revision}=input
+  if(route==='/library/asset-upload')return phoneUpload(input,authorize)
   check(Number.isSafeInteger(offset)&&offset>=0)
   expire()
   if(route==='/library/assets'){
+   if(revision!==undefined)check(revision===state.revision,409)
    const items=state.items.slice(offset,offset+100).map(metadata)
-   return {items,more:offset+items.length<state.items.length}
+   return {items,more:offset+items.length<state.items.length,revision:state.revision,writable:true,forever:state.forever}
   }
+  if(route==='/library/asset-edit'){
+   const {action,name,step}=input
+   check(valid(id)&&typeof revision==='string'&&['rename','move','delete'].includes(action))
+   check(Object.keys(input).every(k=>['id','name','step','action','revision'].includes(k)))
+   edit({action,id,name,step,revision})
+   return {ok:true,revision:state.revision}
+  }
+  check(route==='/library/asset'&&valid(id))
   const a=find(id)
   check(offset<a.size)
-  const fd=fs.openSync(root+a.id,'r')
-  try{
-   const b=Buffer.alloc(Math.min(chunk,a.size-offset))
-   check(fs.readSync(fd,b,0,b.length,offset)===b.length)
-   return {data:b.toString('base64')}
-  }finally{fs.closeSync(fd)}
+  return {data:read(root+a.id,offset,Math.min(chunk,a.size-offset)).toString('base64')}
  }
  // A user-initiated import can recover older queue references. Do not
  // automatically recreate expired or explicitly deleted assets on startup.

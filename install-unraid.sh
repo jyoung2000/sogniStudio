@@ -4,7 +4,7 @@ install_takechain_unraid() (
   set -euo pipefail
   umask 077
   local revision=${1:-} lan=${TAKECHAIN_LAN_IP:-} name=takechain-studio
-  local label=studio.takechain.unraid.revision image=takechain:0.36-unraid network=takechain-private
+  local label=studio.takechain.unraid.revision image=takechain:0.37-unraid network=takechain-private
   local data=/mnt/user/appdata/takechain-studio access=/mnt/user/appdata/takechain-access
   local tmp old='' backup='' mounted running=false pending=false moved=false replace=false
   local user password again attempt
@@ -46,7 +46,7 @@ install_takechain_unraid() (
   }
   trap cleanup EXIT
   trap 'exit 130' INT TERM
-  echo "Building Takechain 0.36 from $revision"
+  echo "Building Takechain 0.37 from $revision"
   curl -fsSL --proto '=https' --retry 3 "https://codeload.github.com/jyoung2000/sogniStudio/tar.gz/$revision" -o "$tmp/source.tar.gz"
   mkdir "$tmp/source"
   tar -xzf "$tmp/source.tar.gz" --no-same-owner --strip-components=1 -C "$tmp/source"
@@ -104,9 +104,9 @@ install_takechain_unraid() (
   docker start "$name" >/dev/null
   for attempt in {1..35}; do
     if curl --noproxy '*' -fs --max-time 3 --cacert "$access/lan.crt" "https://$lan:18443/" | grep -F 'name="username"' >/dev/null &&
-       docker exec "$name" node -e 'fetch("http://127.0.0.1:8080/health").then(r=>r.json()).then(h=>{if(h.version!=="0.36"||h.unlimitedOnly!==true)process.exit(1)})'; then
+       docker exec "$name" node -e 'fetch("http://127.0.0.1:8080/health").then(r=>r.json()).then(h=>{if(h.version!=="0.37"||h.unlimitedOnly!==true)process.exit(1)})'; then
       pending=false
-      echo "Takechain 0.36 ready at https://$lan:18443/ (http://$lan:18080 redirects there)"
+      echo "Takechain 0.37 ready at https://$lan:18443/ (http://$lan:18080 redirects there)"
       echo 'Check this SHA-256 fingerprint in the browser before signing in.'
       openssl x509 -in "$access/lan.crt" -noout -fingerprint -sha256
       echo "Data remains in $data"

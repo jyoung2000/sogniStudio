@@ -3,6 +3,7 @@
 Only the native bridge is simulated. The separate server tests cover TLS and
 authorization. Browser buttons and automatic sync use the production bundle.
 """
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -33,8 +34,13 @@ window.Takechain={
   loadApiKey: ()=>'',
   archive: ()=>'{"enabled":false,"running":false,"items":[]}',
   async library(id,action,path,body) {
-    const reply=(status,value)=>window.tcLibraryResponse(id,status,
-      btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))))
+    const reply=(status,value)=>{
+      // A full 384 KiB chunk exceeds the argument limit of fromCharCode.
+      const bytes=new TextEncoder().encode(JSON.stringify(value))
+      let data=''
+      for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384))
+      window.tcLibraryResponse(id,status,btoa(data))
+    }
     const saved=()=>JSON.parse(localStorage.getItem('testPair')||'{"enabled":false}')
     if(action==='unlink')localStorage.removeItem('testPair')
     if(action==='unlink'||action==='status')return reply(200,saved())
@@ -44,6 +50,11 @@ window.Takechain={
     const res=await fetch(pair?'/library/index':path,{method:'POST',
       headers:{'X-Takechain':'1','Content-Type':'application/json'},body:pair?'{}':body})
     const value=await res.json()
+    // Docker has stored the first chunk, but Android loses its acknowledgement.
+    if(path==='/library/asset-upload'&&res.ok&&!value.item&&!this.lostAck){
+      this.lostAck=true
+      return reply(0,{error:'Connection interrupted'})
+    }
     if(!pair||!res.ok)return reply(res.status,value)
     localStorage.setItem('testPair',JSON.stringify({enabled:true,host:path,hub:value.hub}))
     reply(200,saved())
@@ -99,15 +110,68 @@ def use(page, name, text, look):
     page.click('#applyStyle')
 
 
+def sync_assets(desktop, phone):
+    # Start with a fresh TC1-only link. Keep both views open throughout. No
+    # reload or manual sync should be needed to see a change on the other end.
+    phone.click('[data-tab=gallery]')
+    phone.click('#assetLibrary summary')
+    for page in (desktop,phone):
+        expect(page.locator('#importAssets')).to_be_visible(timeout=15000)
+        expect(page.locator('.vaultCard')).to_have_count(0)
+
+    def imported(source,target,fixture,names):
+        path=ROOT/'web'/fixture
+        source.set_input_files('#assetFiles',str(path))
+        for page in (source,target):
+            expect(page.locator('.vaultCard strong')).to_have_text(names,timeout=20000)
+        card=target.locator('.vaultCard').filter(has_text=fixture)
+        expect(card.get_by_role('button',name='Use',exact=True)).to_be_enabled(timeout=15000)
+        image=card.locator('img')
+        assert image.evaluate('el=>el.src.startsWith("blob:")') == (target is phone)
+        digest=image.evaluate("""async el=>{
+          const data=await (await fetch(el.src)).arrayBuffer()
+          const hash=await crypto.subtle.digest('SHA-256',data)
+          return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+        }""")
+        assert digest==sha256(path.read_bytes()).hexdigest()
+
+    # The first file spans more than one bridge request.
+    imported(phone,desktop,'style-bikes.webp',['style-bikes.webp'])
+    assert phone.evaluate('Takechain.lostAck')
+    expect(phone.locator('#assetPending')).to_be_hidden()
+    imported(desktop,phone,'style-stock.webp',['style-bikes.webp','style-stock.webp'])
+    for source,target,action,names in [
+        (phone,desktop,'Rename',['Road scene.webp','style-stock.webp']),
+        (desktop,phone,'Move earlier',['style-stock.webp','Road scene.webp']),
+        (desktop,phone,'Rename',['Studio scene.webp','Road scene.webp']),
+        (phone,desktop,'Move earlier',['Road scene.webp','Studio scene.webp']),
+        (phone,desktop,'Delete',['Studio scene.webp']),
+        (desktop,phone,'Delete',[]),
+    ]:
+        cards=source.locator('.vaultCard')
+        card=cards.last if action=='Move earlier' else cards.first
+        card.get_by_role('button',name=action,exact=True).click()
+        for page in (source,target):
+            expect(page.locator('.vaultCard strong')).to_have_text(names,timeout=15000)
+    phone.click('[data-tab=settings]')
+
+
 def exercise(desktop, phone, url):
     errors=[]
     code=''
     phone.expose_function('checkPair', lambda host,token: (host=='192.168.1.25' and bool(code) and token==code) or (host=='' and token=='TC1:studio.example.com:bW9jaw=='))
     phone.add_init_script(MOBILE)
+    def respond(dialog):
+        if dialog.type=='prompt':
+            names={'style-bikes.webp':'Road scene.webp','style-stock.webp':'Studio scene.webp'}
+            dialog.accept(names[dialog.default_value])
+        else:
+            dialog.accept()
+
     for page in [desktop,phone]:
         page.add_init_script(POLL)
         page.on('pageerror',lambda error: errors.append(str(error)))
-        page.on('dialog',lambda dialog: dialog.accept())
+        page.on('dialog',respond)
         page.set_default_timeout(10000)
         def route(request):
             req=request.request
@@ -189,7 +253,7 @@ def exercise(desktop, phone, url):
     phone.click('[data-tab=gallery]')
     phone.click('#assetLibrary summary')
     expect(phone.locator('.vaultCard strong')).to_have_text('cover.png')
-    expect(phone.locator('.vaultCard button')).to_have_text('Use')
+    expect(phone.locator('.vaultCard').get_by_role('button',name='Use',exact=True)).to_be_enabled()
     assert phone.locator('.vaultCard img').evaluate('el=>el.src.startsWith("blob:")')
     desktop.click('[data-tab=gallery]')
     desktop.click('#assetLibrary summary')
@@ -209,6 +273,7 @@ def exercise(desktop, phone, url):
     phone.click('#libraryToggle')
     expect(phone.locator('#libraryBadge')).to_have_text('On')
     assert 'TC1:' not in phone.evaluate('JSON.stringify(localStorage)')
+    sync_assets(desktop,phone)
     phone.click('#libraryToggle')
     expect(phone.locator('#libraryBadge')).to_have_text('Off')
     save(desktop,'Another','A new scene','mono')
@@ -252,4 +317,4 @@ if __name__=='__main__':
         finally:
             process.terminate()
             process.wait(timeout=10)
-    print('PASS · Settings pairing, automatic prompt, style and persona sync, refresh and unlink')
+    print('PASS · Settings pairing, automatic prompt, style and persona sync, TC1 two-way assets, refresh and unlink')

@@ -17,7 +17,10 @@ export async function accessControls(account){
   $('adminPanel').hidden=false
   $('accessPanel').hidden=!!s.standalone
   $('accessLocal').hidden=!s.local
-  $('phoneLink').hidden=!(s.local&&s.host)
+  const panel=$('libraryPanel')
+  panel.dataset.lan=s.local?s.lan||'':''
+  panel.dataset.tunnel=s.local?s.host||'':''
+  panel.dispatchEvent(new Event('pairroutes'))
   $('remoteAddress').hidden=!!s.standalone
   $('remoteAddress').textContent=(s.host?'https://'+s.host:location.origin)+'/mcp'
   $('remoteState').textContent=s.standalone?'Signed in on localhost':s.active?('Access until '+new Date(s.until).toLocaleTimeString()+' · '+(s.live?s.phase:'Diagnostics only')):'Remote testing off'

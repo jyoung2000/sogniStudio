@@ -17,11 +17,11 @@ async function transaction(dbName,storeName,write,operation){
  }finally{db.close()}
 }
 const credentials=(write,operation)=>transaction('TakechainPrivate','keys',write,operation)
-export function keyStore(){
+export function keyStore(slot='sogni'){
  // Never fall back to web storage in an Android installation.
  const native=window.Takechain
  if(native){
-  if(!native.saveApiKey||!native.loadApiKey||!native.forgetApiKey)return null
+  if(slot!=='sogni'||!native.saveApiKey||!native.loadApiKey||!native.forgetApiKey)return null
   return {
    load:()=>native.loadApiKey(),
    save:value=>native.saveApiKey(value),
@@ -31,7 +31,7 @@ export function keyStore(){
  if(!window.isSecureContext||!crypto.subtle||!window.indexedDB)return null
  return {
   async load(){
-   const saved=await credentials(false,s=>s.get('sogni'))
+   const saved=await credentials(false,s=>s.get(slot))
    if(!saved)return ''
    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:saved.iv},saved.key,saved.ciphertext)
    try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
@@ -44,12 +44,12 @@ export function keyStore(){
    const bytes=new TextEncoder().encode(value)
    try{
     const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes)
-    await credentials(true,s=>s.put({key,iv,ciphertext},'sogni'))
+    await credentials(true,s=>s.put({key,iv,ciphertext},slot))
     return true
    }finally{bytes.fill(0)}
   },
   async forget(){
-   await credentials(true,s=>s.delete('sogni'))
+   await credentials(true,s=>s.delete(slot))
    return true
   }
  }

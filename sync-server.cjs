@@ -1,5 +1,5 @@
 // Sync administration requires a Studio session. One-use phone invitations
-// are redeemable only behind the verified Cloudflare Access listener.
+// are bound to the verified Cloudflare Access or private LAN listener.
 const fs=require('node:fs')
 const path=require('node:path')
 const https=require('node:https')
@@ -12,7 +12,8 @@ const limit=600*1024
 const chunkSize=384*1024
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
 const kinds=new Set(['prompt','style','persona'])
-const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk','/library/assets','/library/asset'])
+const assetMethods=new Set(['/library/assets','/library/asset','/library/asset-upload','/library/asset-edit'])
+const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk',...assetMethods])
 const secret=()=>crypto.randomBytes(32).toString('base64url')
 const privateNet=new (require('node:net').BlockList)()
 for(const [host,bits] of [['127.0.0.0',8],['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10]])privateNet.addSubnet(host,bits)
@@ -164,24 +165,26 @@ function library(root){
 }
 
 function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
- const tunnel=Symbol('Access-verified sync')
+ const tunnel=Symbol('Access-verified sync'),lan=Symbol('LAN phone sync')
+ const privateClient=req=>privateNet.check((req.socket.remoteAddress||'').replace(/^::ffff:/i,''))
  const root=path.join(dir,'library'),file=path.join(root,'hub.json')
  let state,access,listener,closed=false,invitation
  const digest=value=>crypto.createHash('sha256').update(value).digest('hex')
- function invite(){
+ function invite(scope='tunnel'){
+  requireValue(scope==='tunnel'||scope==='lan')
   if(!listener||closed||!state?.enabled)throw Error('Enable library sync first.')
   const ticket=secret()
-  invitation={hash:digest(ticket),until:now()+300000}
+  invitation={hash:digest(ticket),until:now()+300000,lane:scope==='lan'?lan:tunnel}
   const pin=crypto.createHash('sha256').update(new crypto.X509Certificate(state.cert).raw).digest('base64url')
   return pin+'.'+ticket
  }
- function redeem(req){
+ function redeem(req,remote){
   const token=/^Bearer ([\w-]{43})$/.exec(req.headers.authorization||'')?.[1]
-  if(!listener||closed||!state?.enabled||!invitation||invitation.until<=now()||!token||
+  if(!listener||closed||!state?.enabled||!invitation||invitation.lane!==remote||invitation.until<=now()||!token||
      invitation.hash!==digest(token))throw new Failure(401,'Invalid or expired invitation.')
   invitation=null
-  const device=secret()
-  persist({...state,phones:[...(state.phones||[]),digest(device)].slice(-32)})
+  const device=secret(),list=remote===lan?'lanPhones':'phones'
+  persist({...state,[list]:[...(state[list]||[]),digest(device)].slice(-32)})
   return {hub:state.hub,device}
  }
  function persist(next){
@@ -242,7 +245,7 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
   }else if(action==='rotate'){
    if(!listener)throw new Failure(401,'Library sync is off.')
    invitation=null
-   persist({...state,phones:[],token:secret()})
+   persist({...state,phones:[],lanPhones:[],token:secret()})
   }
   const enabled=!!listener&&state.enabled
   const result={enabled,hub:state.hub,port:listener?.address()?.port??port}
@@ -255,11 +258,15 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
  function authorize(req,remote){
   if(!listener||closed||!state?.enabled)throw new Failure(401,'Library sync is off.')
   if(!remote)return
-  const phone=remote===tunnel&&/^Bearer ([\w-]{43})$/.exec(req.headers.authorization||'')?.[1]
-  if(phone&&state.phones?.includes(digest(phone)))return
+  const phone=/^Bearer ([\w-]{43})$/.exec(req.headers.authorization||'')?.[1]
+  if(remote===lan){
+   if(privateClient(req)&&phone&&state.lanPhones?.includes(digest(phone)))return
+   throw new Failure(401,'Check the LAN pairing code.')
+  }
+  if(remote===tunnel&&phone&&state.phones?.includes(digest(phone)))return
   const received=Buffer.from(req.headers.authorization||'')
   const wanted=Buffer.from('Bearer '+state.token)
-  if((remote!==tunnel&&(remote!==listener||!privateNet.check(req.socket.remoteAddress)))||
+  if((remote!==tunnel&&(remote!==listener||!privateClient(req)))||
      received.length!==wanted.length||!crypto.timingSafeEqual(received,wanted))
    throw new Failure(401,'Check the pairing code.')
  }
@@ -269,14 +276,15 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
   res.setHeader('X-Content-Type-Options','nosniff')
   try{
    const route=req.url,admin=!remote&&route==='/library/config'
-   const pair=remote===tunnel&&route==='/library/pair'
+   if(remote===lan&&!privateClient(req))throw new Failure(403,'LAN pairing requires a private address.')
+   const pair=(remote===tunnel||remote===lan)&&route==='/library/pair'
    if(!pair&&!admin&&!methods.has(route))throw new Failure(404,'Unknown library route.')
-   if(req.method!=='POST'||(remote&&req.headers.origin))throw new Failure(403,'Invalid library client.')
+   if(req.method!=='POST'||(remote&&req.headers.origin!==undefined))throw new Failure(403,'Invalid library client.')
    if(!admin&&!pair)authorize(req,remote)
    requireValue(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
    const body=await payload(req)
    let result
-   if(pair)result=redeem(req)
+   if(pair)result=redeem(req,remote)
    else if(admin){
     const task=control.then(()=>configure(body.action))
     control=task.catch(()=>{})
@@ -284,9 +292,18 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
    }else{
     // Rotation or disabling during an upload also invalidates that request.
     authorize(req,remote)
-    if(route==='/library/assets'||route==='/library/asset'){
+    if(assetMethods.has(route)){
      if(!assetStore)throw new Failure(404,'Assets unavailable.')
-     result=assetStore.sync(route,body)
+     try{
+      result=await assetStore.sync(route,body,()=>authorize(req,remote))
+      if(route==='/library/assets')result.hub=state.hub
+     }
+     catch(e){
+      if(e.assetStatus===409)conflict()
+      if(e.assetStatus===400)throw new Failure(400,'Invalid asset request.')
+      if(e.assetStatus===410)throw new Failure(410,'Asset removed or expired.')
+      throw e
+     }
     }else result=access(state.hub,route,body)
    }
    res.end(JSON.stringify(result))
@@ -301,6 +318,7 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
  return {
   handle:(req,res)=>serve(req,res,null),
   tunnel:(req,res)=>serve(req,res,tunnel),
+  localPhone:(req,res)=>serve(req,res,lan),
   invite,cancelInvite:()=>{invitation=null},
   async close(){closed=true;await control;await stop()}
  }

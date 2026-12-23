@@ -107,16 +107,16 @@ final class LibraryLink {
         return host.length()<=253&&host.matches("([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?[.])+[A-Za-z]{2,63}")
             &&client.matches("[A-Za-z0-9_.-]{8,160}")&&secret.matches("[A-Za-z0-9_+=/-]{16,256}");
     }
-    private static Reply post(String host,String code,String path,String body,String client,String secret)throws Exception {
+    private static Reply post(String host,String code,String path,String body,String client,String secret,boolean studioLAN)throws Exception {
         boolean local=isPrivate(host);
-        if((!local&&!tunnel(host,client,secret))||!isCode(code)||!path.matches("/library/(index|read|chunk|commit|asset|assets|pair)"))
+        if((!local&&!tunnel(host,client,secret))||!isCode(code)||!path.matches("/library/(index|read|chunk|commit|asset|assets|asset-upload|asset-edit|pair)"))
             return error(400,"Invalid sync endpoint.");
         byte[] input=body.getBytes(StandardCharsets.UTF_8);
         if(input.length>LIMIT)return error(413,"Sync request is too large.");
         Peer peer=new Peer(host,code.substring(0,43));
         SSLContext context=SSLContext.getInstance("TLS");
         context.init(null,new TrustManager[]{peer},null);
-        URL url=new URL("https",host,local?8787:443,path);
+        URL url=new URL("https",host,local?(studioLAN?18443:8787):443,path);
         HttpsURLConnection connection=(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
         try{
             if(local){
@@ -164,13 +164,20 @@ final class LibraryLink {
             if("pair".equals(action)){
                 String host=path.trim(),code=body.trim();
                 String client="",secret="";
-                boolean invite=code.startsWith("TC1:");
+                boolean studioLAN=code.startsWith("TC2:");
+                boolean invite=studioLAN||code.startsWith("TC1:");
                 if(invite){
                     String[] parts=code.split(":",-1);
                     if(parts.length!=3||code.length()>1200)return error(400,"Paste the complete Android code.");
                     String[] fields=new String(Base64.getDecoder().decode(parts[2]),StandardCharsets.UTF_8).split(":",-1);
-                    if(fields.length!=3||!tunnel(parts[1],fields[1],fields[2]))return error(400,"Invalid Android code.");
-                    host=parts[1];code=fields[0];client=fields[1];secret=fields[2];
+                    host=parts[1];
+                    if(studioLAN){
+                        if(fields.length!=1||!isPrivate(host))return error(400,"Invalid LAN code.");
+                    }else{
+                        if(fields.length!=3||!tunnel(host,fields[1],fields[2]))return error(400,"Invalid tunnel code.");
+                        client=fields[1];secret=fields[2];
+                    }
+                    code=fields[0];
                 }else if(!isPrivate(host)){
                     if(!body.startsWith("{"))return error(400,"Enter a private IPv4 address or the HTTPS tunnel hostname.");
                     JSONObject auth=new JSONObject(body);
@@ -180,7 +187,7 @@ final class LibraryLink {
                     if(!tunnel(host,client,secret))return error(400,"Check the hostname and Cloudflare Access service credentials.");
                 }
                 if(!isCode(code))return error(400,"Paste the complete pairing code from Docker.");
-                Reply check=post(host,code,invite?"/library/pair":INDEX,"{}",client,secret);
+                Reply check=post(host,code,invite?"/library/pair":INDEX,"{}",client,secret,studioLAN);
                 if(check.code!=200)return check;
                 JSONObject result=new JSONObject(new String(check.body,StandardCharsets.UTF_8));
                 String hub=result.getString("hub");
@@ -189,16 +196,18 @@ final class LibraryLink {
                     if(!isCode(code))return error(502,"Invalid device credential.");
                 }
                 if(!hub.matches(HUB))return error(502,"Invalid library ID.");
-                if(!store.save(host+":"+code+":"+hub+(client.isEmpty()?"":":"+client+":"+secret)))return error(500,"Could not save the pairing on this phone.");
+                if(!store.save(host+":"+code+":"+hub+(studioLAN?":lan":client.isEmpty()?"":":"+client+":"+secret)))return error(500,"Could not save the pairing on this phone.");
                 return status(host,hub);
             }
             String saved=store.load();
             if("".equals(saved))return "status".equals(action)?status("",""):error(401,"Pair with Docker first.");
             String[] fields=saved==null?new String[0]:saved.split(":",-1);
-            if(!((fields.length==3&&isPrivate(fields[0]))||(fields.length==5&&tunnel(fields[0],fields[3],fields[4])))||!isCode(fields[1])||!fields[2].matches(HUB))
+            // Legacy three-field links still use the separate 8787 listener.
+            boolean studioLAN=fields.length==4&&"lan".equals(fields[3]);
+            if(!(((fields.length==3||studioLAN)&&isPrivate(fields[0]))||(fields.length==5&&tunnel(fields[0],fields[3],fields[4])))||!isCode(fields[1])||!fields[2].matches(HUB))
                 return error(500,"Cannot read the saved pairing. Unlink and pair again.");
             if("status".equals(action))return status(fields[0],fields[2]);
-            if("post".equals(action)&&!"/library/pair".equals(path))return post(fields[0],fields[1],path,body,fields.length==5?fields[3]:"",fields.length==5?fields[4]:"");
+            if("post".equals(action)&&!"/library/pair".equals(path))return post(fields[0],fields[1],path,body,fields.length==5?fields[3]:"",fields.length==5?fields[4]:"",studioLAN);
             return error(400,"Unknown library action.");
         }catch(SSLException e){
             return error(502,"Could not verify this Docker server. Check its address and pairing code.");

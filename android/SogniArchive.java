@@ -48,7 +48,7 @@ final class SogniArchive {
         h.setUseCaches(false);h.setInstanceFollowRedirects(false);
         h.setConnectTimeout(15000);h.setReadTimeout(30000);
         h.setRequestProperty("Accept-Encoding","identity");
-        h.setRequestProperty("User-Agent","Takechain/0.36 Android");
+        h.setRequestProperty("User-Agent","Takechain/0.37 Android");
         return h.getResponseCode();
     }
     private void close(HttpsURLConnection h){

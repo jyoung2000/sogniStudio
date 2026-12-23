@@ -566,7 +566,7 @@ async function addReferences(id,kind,limit,list,pending,role,reuse=false){
   insert({tag:added.map(a=>a.tag).join(' ')},false)
   setTimeout(()=>pending.field.focus())
  }
- if(!reuse)await vault.remember(list)
+ if(!reuse)await vault.remember(added.map(a=>a.file),true)
  return added
 }
 function mentions(s){return s.match(/@[\w-]+/g)||[]}

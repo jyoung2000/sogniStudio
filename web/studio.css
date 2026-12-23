@@ -154,6 +154,10 @@ nav .selected{background:transparent}
 #libraryBadge.online{color:#abf3db;background:#193530}
 #libraryPanel .keyActions[hidden]{display:none}
 #libraryStatus,#libraryConflict{color:#dcc9ff;font-size:13px;overflow-wrap:anywhere}
+#rememberPhoneLabel:not([hidden]){display:flex;align-items:center;gap:9px}
+#copyState:empty{display:none}
+#copyState,#routeInfo{font-size:13px;overflow-wrap:anywhere}
+#phoneLink{margin-top:16px}
 #pairSecret{font:13px monospace;overflow-wrap:anywhere}
 #sourceRange,#controlGuide{margin:14px 0;padding:14px 15px;border-radius:16px;background:#1e1d29;border:1px solid #373345}
 #sourceRange h3,#controlGuide h3{font-size:15px;margin:0}

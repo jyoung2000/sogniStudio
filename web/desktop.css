@@ -7,7 +7,7 @@ nav button{min-width:0}
 #shortcutMenu svg{width:20px;height:20px;color:var(--action)}
 #shortcutMenu button:is(:focus-visible,:hover),#navMenu[aria-expanded=true]{background:var(--tint);color:var(--action)}
 #passwordError{color:var(--danger)}
-#adminChange summary,#phoneLink summary{cursor:pointer}
+#adminChange summary{cursor:pointer}
 #assetCard{scroll-margin-top:74px}
 #library #assetLibrary>summary{pointer-events:none;list-style:none;padding-top:0;font-size:16px;color:var(--ink)}
 #library #assetGrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr))}

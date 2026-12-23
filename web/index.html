@@ -381,7 +381,7 @@
 <div class=spread><h2>Library sync</h2><span id=libraryBadge>Off</span></div>
 <p id=pairInfo></p>
 <div id=pairForm hidden>
-<label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off spellcheck=false maxlength=1200>
+<label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off autocapitalize=none spellcheck=false maxlength=1200>
 <details id=manualLink><summary>Pair manually</summary>
 <label for=pairHost>Docker LAN IP or tunnel hostname</label><input id=pairHost placeholder="studio.example.com or 192.168.1.25" inputmode=url autocomplete=off autocapitalize=none maxlength=253>
 <div id=pairCloud hidden><label for=pairClient>Access service token client ID</label><input id=pairClient autocomplete=off autocapitalize=none maxlength=160>
@@ -389,21 +389,29 @@
 </details>
 </div>
 <div class=keyActions><button id=libraryToggle>Enable library sync</button><button id=libraryNow hidden>Sync now</button></div>
-<div class=keyActions id=pairTools hidden><button id=newPair>Manual code</button><button id=rotatePair>Replace code</button></div>
-<details id=phoneLink hidden>
-<summary>Link Android with one code</summary>
-<p>Use a dedicated Cloudflare Access service token for this phone. The code includes its credentials. Share it only with your phone. The Studio invitation expires after five minutes, but the service token remains valid until revoked or expired in Cloudflare.</p>
-<label for=phoneId>Service token client ID</label><input id=phoneId autocomplete=off autocapitalize=none maxlength=160>
+<div id=phoneLink hidden>
+<div id=routeChoice hidden><label for=phoneRoute>Connect through</label><select id=phoneRoute><option value=lan>Home Wi-Fi</option><option value=tunnel>Cloudflare Tunnel</option></select></div>
+<p id=routeInfo></p>
+<div id=serviceSetup hidden>
+<p>Use a dedicated Cloudflare Access service token for this phone. The code contains these credentials, which stay valid until they expire or you revoke them in Cloudflare.</p>
+<div id=serviceFields>
+<label for=phoneId>Service token client ID</label><input id=phoneId autocomplete=off autocapitalize=none maxlength=160 spellcheck=false>
 <label for=phoneSecret>Service token secret</label><input type=password id=phoneSecret autocomplete=off maxlength=256>
-<button class=primary id=issuePhone>Create Android code</button>
-</details>
+<label id=rememberPhoneLabel><input type=checkbox id=rememberPhone> Remember this token in this browser</label>
+</div>
+<button class=link id=forgetPhone hidden>Forget saved token</button>
+</div>
+<div class=keyActions><button class=primary id=quickPair>Quick copy code</button><button id=issuePhone>Show code</button></div>
+<p id=copyState role=status></p>
+</div>
+<div class=keyActions id=pairTools hidden><button id=newPair>Manual code</button><button id=rotatePair>Replace code</button></div>
 <div id=pairReveal hidden>
 <label for=pairSecret>Private pairing code · hides in 2 minutes</label><textarea rows=3 readonly spellcheck=false id=pairSecret></textarea>
 <div class=keyActions><button id=copyPair class=primary>Copy code</button><button id=hidePair>Hide</button></div>
 </div>
 <p id=libraryStatus role=status>Sync is off.</p>
 <p id=libraryConflict hidden>Two devices edited the same entry. Both versions were kept. Look for a copy with a suffix.</p>
-<small>Sync includes saved prompts, styles and persona photos, sheets and voice samples. Edits and deletions sync automatically while each app is open. API keys, queued jobs and outputs stay separate.</small>
+<small>Prompts, styles, personas and library files sync both ways while open. Edits and deletions apply across devices. API keys, queued jobs and outputs stay separate.</small>
 </article>
 <article id=learningSettings></article>
 <article id=backupPanel>
