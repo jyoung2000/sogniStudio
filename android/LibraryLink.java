@@ -109,7 +109,7 @@ final class LibraryLink {
     }
     private static Reply post(String host,String code,String path,String body,String client,String secret,boolean studioLAN)throws Exception {
         boolean local=isPrivate(host);
-        if((!local&&!tunnel(host,client,secret))||!isCode(code)||!path.matches("/library/(index|read|chunk|commit|asset|assets|asset-upload|asset-edit|pair)"))
+        if((!local&&!tunnel(host,client,secret))||!isCode(code)||!path.matches("/library/(index|read|chunk|commit|asset|assets|asset-upload|asset-edit|workspace-index|workspace-read|workspace-put|workspace-upload|workspace-history|workspace-run|workspace-check|pair)"))
             return error(400,"Invalid sync endpoint.");
         byte[] input=body.getBytes(StandardCharsets.UTF_8);
         if(input.length>LIMIT)return error(413,"Sync request is too large.");
@@ -207,6 +207,9 @@ final class LibraryLink {
             if(!(((fields.length==3||studioLAN)&&isPrivate(fields[0]))||(fields.length==5&&tunnel(fields[0],fields[3],fields[4])))||!isCode(fields[1])||!fields[2].matches(HUB))
                 return error(500,"Cannot read the saved pairing. Unlink and pair again.");
             if("status".equals(action))return status(fields[0],fields[2]);
+            if("post".equals(action)&&"/library/workspace-run".equals(path)){
+                if(!fields[2].equals(new JSONObject(body).optString("hub")))return error(409,"Device link changed.");
+            }
             if("post".equals(action)&&!"/library/pair".equals(path))return post(fields[0],fields[1],path,body,fields.length==5?fields[3]:"",fields.length==5?fields[4]:"",studioLAN);
             return error(400,"Unknown library action.");
         }catch(SSLException e){

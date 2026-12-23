@@ -24,7 +24,7 @@ function matches(p,j,info){
  return target.length===shots.length&&target.every((s,i)=>s===shots[i])&&
   clean(p.identity)===clean(j.identity)&&p.duration===(j.duration??shots.length*15)
 }
-export function generationLinks({jobs,remote,learning,scope,mount,reuse,label,selected}){
+export function generationLinks({jobs,linked=()=>[],remote,learning,scope,mount,reuse,label,selected}){
  const used=new Map(),recovered=new Map()
  // Track the text actually inserted, including an appended shot. A replaced
  // draft shouldn't remain attributed to a prompt that was discarded.
@@ -59,7 +59,8 @@ export function generationLinks({jobs,remote,learning,scope,mount,reuse,label,se
  }
  function rows(){
   const list=[],localIds=new Set()
-  for(const j of jobs){
+  for(const j of [...jobs,...linked()]){
+   if(j.archiveCopy)continue
    if(j.state!=='Done')continue
    list.push([j,details(j)])
    if(j.remote)localIds.add(j.remote)

@@ -186,6 +186,21 @@ def exercise(desktop, phone, url):
         expect(page.locator('#libraryBadge')).to_have_text('Off')
         expect(page.locator('#libraryToggle')).to_be_enabled()
 
+    release='https://github.com/jyoung2000/sogniStudio/releases/latest/download/'
+    expect(desktop.locator('#downloadDocker')).to_be_visible()
+    expect(desktop.locator('#downloadDocker')).to_have_attribute('href',release+'Takechain-docker.tar.gz')
+    expect(desktop.locator('#downloadApk')).to_have_attribute('href',release+'Takechain.apk')
+    expect(desktop.locator('#downloadUpdate')).to_be_hidden()
+    expect(phone.locator('#downloadDocker')).to_be_hidden()
+    expect(phone.locator('#downloadApk')).to_be_hidden()
+    phone.evaluate("window.Takechain.openUpdate=(...args)=>{window.updateArgs=args;return true}")
+    phone.click('#downloadUpdate')
+    assert phone.evaluate('window.updateArgs')==[]
+    phone.evaluate("window.Takechain.openUpdate=()=>false")
+    phone.click('#downloadUpdate')
+    expect(phone.locator('#updateStatus')).to_contain_text('browser')
+    print('PASS desktop release links and Android update button with browser fallback')
+
     desktop.click('#libraryToggle')
     expect(desktop.locator('#pairReveal')).to_be_visible(timeout=20000)
     code=desktop.input_value('#pairSecret')

@@ -152,13 +152,46 @@ nav .selected{background:transparent}
 @media(max-width:360px){.backupHeading svg{display:none}}
 #libraryBadge{font-size:12px;padding:5px 12px;border-radius:20px;background:#363643;color:#ccc}
 #libraryBadge.online{color:#abf3db;background:#193530}
-#libraryPanel .keyActions[hidden]{display:none}
-#libraryStatus,#libraryConflict{color:#dcc9ff;font-size:13px;overflow-wrap:anywhere}
-#rememberPhoneLabel:not([hidden]){display:flex;align-items:center;gap:9px}
-#copyState:empty{display:none}
-#copyState,#routeInfo{font-size:13px;overflow-wrap:anywhere}
-#phoneLink{margin-top:16px}
+#libraryPanel [hidden],#libraryPanel p:empty,#pairActions:not(:has(button:not([hidden]))){display:none}
+#libraryPanel h2,#quickPair{display:flex;align-items:center;gap:8px}
+#libraryPanel svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#libraryPanel h2 svg{color:var(--action)}
+#pairInfo{font-size:14px;line-height:1.5;color:var(--ink);margin:13px 0 0}
+#libraryPanel summary{font-size:13px;cursor:pointer;padding-block:11px}
+#syncDetails{margin-top:12px;border-top:1px solid var(--line)}
+#syncDetails:not([open]) summary{padding-bottom:0}
+#renderOptions label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;color:var(--ink);font-size:14px}
+#renderOptions #dockerRender{appearance:none;position:relative;width:44px;height:26px;min-height:0;padding:0;flex:none;border-radius:99px;border:0;background:#bbc8d8;margin:0}
+#renderOptions #dockerRender:checked{background:var(--accent)}
+#dockerRender:before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:white;box-shadow:var(--raised)}
+#dockerRender:checked:before{transform:translateX(18px)}
+#rememberPhoneLabel{display:flex;align-items:center;gap:9px}
+#routeChoice{display:flex;gap:12px;align-items:center;margin-top:13px}
+#routeChoice label{margin:0;flex:none}
+#phoneRoute{min-width:0;font-size:14px;padding:10px}
+#serviceSetup{padding:0 13px 12px;background:var(--subtle);border-radius:12px;margin:10px 0}
+#serviceSetup small{margin-top:6px}
+#serviceDetails[open]{margin-bottom:12px}
+#phoneLink #quickPair{justify-content:center;flex:1.5}
+#quickPair svg{width:17px;height:17px}
+#routeInfo,#libraryStatus,#deviceFileStatus,#libraryConflict,#copyState{font-size:13px;overflow-wrap:anywhere;margin:10px 0 0;color:var(--muted)}
+#libraryPanel #libraryConflict,#libraryPanel #copyState.problem{color:var(--warning)}
+#copyState{color:var(--ok);font-weight:600}
 #pairSecret{font:13px monospace;overflow-wrap:anywhere}
+#syncScope{display:block;margin-top:12px}
+#manualLink:not([hidden]){margin-top:2px}
+#manualLink:not([open]) summary{padding-bottom:0}
+#pairInfo{overflow-wrap:anywhere}
+#pairTools button{color:var(--danger);background:#fff2f2}
+#pairActions #libraryNow:not(.primary){background:none;min-height:30px;text-align:left;padding:0}
+#pairActions:has(#libraryNow:not(.primary):not([hidden])){margin-top:8px}
+#updateActions{display:flex;align-items:center;gap:14px;margin-top:13px}
+#updateActions :is(a,button):not([hidden]){display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;font-size:14px;font-weight:600}
+#downloadDocker{background:var(--tint);color:var(--action);padding:10px;flex:1;text-decoration:none;border-radius:11px}
+#downloadApk{white-space:nowrap}
+#updateStatus:empty{display:none}
+#updateStatus{color:var(--warning)}
+@media(max-width:380px){#updateActions{flex-wrap:wrap;gap:3px}#updateActions a{flex-basis:100%}}
 #sourceRange,#controlGuide{margin:14px 0;padding:14px 15px;border-radius:16px;background:#1e1d29;border:1px solid #373345}
 #sourceRange h3,#controlGuide h3{font-size:15px;margin:0}
 #cutCount,#cutSummary{color:#e1c5ff;font-size:13px;font-variant-numeric:tabular-nums}

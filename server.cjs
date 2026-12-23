@@ -14,10 +14,12 @@ fs.mkdirSync(dir+'/gallery',{recursive:true})
 const archive=createArchive({dir})
 const {createSyncHub}=require('./sync-server.cjs')
 const assetStore=require('./asset-store.cjs').createAssetStore({dir,jobs:()=>jobs})
-const syncHub=createSyncHub({dir,assetStore})
+const {dockerArchive}=require('./workspace-archive.cjs')
 const {pendingJob,canCancel,markCanceled,batchResult,QueueRun}=require('./queue-recovery.mjs')
 let activeRun
 let jobs=fs.existsSync(db)?JSON.parse(fs.readFileSync(db)):[],running=false,paused=false,message='Ready'
+const workspace=require('./workspace-server.cjs').createWorkspace({dir,locationOf,adopt,jobs:()=>[...jobs,...dockerArchive(archive)]})
+const syncHub=createSyncHub({dir,assetStore,workspace})
 function write(file,data){fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)}
 function persist(){write(db,JSON.stringify(jobs))}
 for(const j of jobs)if(!['Done','Waiting','Canceled'].includes(j.state)){
@@ -183,16 +185,72 @@ async function cancelJobs(req){
  activeRun?.stopCanceled()
  message=targets.length===1?'Job '+targets[0].id+' canceled':targets.length+' jobs canceled'
 }
+// One explicit handoff for the selected jobs. Keep all credentials out of
+// queue.json and publish the entire batch before starting the worker.
+async function adopt(entries,apiKey,authorize){
+ const reject=code=>{throw Object.assign(Error('Handoff declined.'),{workspaceStatus:code})}
+ if(running||interactive||writers.active())reject(423)
+ const selected=entries.map(({job,uid,owner})=>{
+  const j={...job,uid,handoffOwner:owner,params:job.params||{},completed:0,state:'Waiting',
+   output:null,phase:null,percent:null,remote:null,projectId:null,projectIds:[]}
+  try{
+   assertIncluded(j,models)
+   if(j.mode==='sequence'){
+    validateBoard(j,sequencePlan(j),false)
+    sourceWindow({...j,board:[]},0)
+   }else if(j.board?.length||j.shots.length!==1)reject(422)
+   if(j.refs.some(a=>a.timeline&&(a.kind!=='video'||j.mode!=='sequence')))reject(422)
+   if(j.shots.some(p=>p.includes('[link removed]')||p.includes('[private]')))reject(422)
+  }catch{reject(422)}
+  return j
+ })
+ interactive++
+ try{
+  try{await verifySubscription(apiKey)}catch{reject(422)}
+  authorize()
+  if(running||writers.active())reject(423)
+  if(selected.some(j=>jobs.some(a=>a.uid===j.uid)))reject(409)
+  const prior=jobs.length,created=[]
+  try{
+   let id=jobs.reduce((max,j)=>Math.max(max,j.id),0)
+   for(const [i,j] of selected.entries()){
+    j.id=++id
+    const root=locationOf(j)
+    fs.mkdirSync(root,{mode:0o700})
+    created.push(root)
+    for(const [n,ref] of j.refs.concat(j.board||[]).entries()){
+     const board=n>=j.refs.length
+     const source=entries[i].path(board?'board'+(n-j.refs.length):'ref'+n)
+     const info=fs.lstatSync(source)
+     if(!info.isFile()||!info.size||board&&(ref.timeline||info.size>8*1024**2))reject(422)
+     // Both directories are on the data volume. There is no second upload,
+     // and removing a sync copy cannot remove the queue's input file.
+     fs.linkSync(source,root+'/asset'+n)
+    }
+   }
+   jobs.push(...selected)
+   persist()
+  }catch(e){
+   jobs.length=prior
+   for(const root of created)fs.rmSync(root,{recursive:true,force:true})
+   throw e
+  }
+  activeRun=new QueueRun(selected)
+  running=true;paused=false;message='Connecting'
+  void processQueue(apiKey,selected)
+  return {accepted:true,uids:selected.map(j=>j.uid)}
+ }finally{interactive--}
+}
 async function startQueue(apiKey,queue=jobs,beforeSubmit){
  if(running)throw Error("Batch is running")
  queue=queue.filter(pendingJob)
  if(!queue.length)throw Error('No pending jobs.')
  // Preflight the complete requested set before a single item reaches Sogni.
  // Claim the worker before awaiting the membership check.
- if(unlimitedOnly)for(const j of queue)assertIncluded(j,models)
+ for(const j of queue)if(unlimitedOnly||j.handoffOwner)assertIncluded(j,models)
  activeRun=new QueueRun(queue)
  running=true;paused=false;message='Connecting'
- if(unlimitedOnly){
+ if(unlimitedOnly||queue.some(j=>j.handoffOwner)){
   try{await verifySubscription(apiKey)}
   catch(e){activeRun=null;running=false;message=e.message;throw e}
  }
@@ -222,7 +280,7 @@ async function processQueue(apiKey,queue,beforeSubmit){
  const plan=j.mode==='sequence'?sequencePlan(j):null
  const refs=j.refs.map((a,k)=>({...a,file:a.timeline?root+'/asset'+k:fs.readFileSync(root+'/asset'+k)}))
  while(j.completed<j.shots.length&&!paused){
- if(unlimitedOnly){
+ if(unlimitedOnly||j.handoffOwner){
   assertIncluded(j,models)
   // Subscription-only SDK billing still applies on every shot. Recheck the
   // entitlement during long batches without polling on each short render.
@@ -454,7 +512,7 @@ async function app(req,res,authorized=false){
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.37'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.38'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }
@@ -510,7 +568,7 @@ if(accessDir){
  http.createServer((req,res)=>{
   if(req.method!=='GET'||req.url!=='/health'){res.writeHead(404);return res.end()}
   res.setHeader('Content-Type','application/json')
-  res.end(JSON.stringify({version:'0.37',busy:busy()||mcp.working()||assetStore.busy(),unlimitedOnly}))
+  res.end(JSON.stringify({version:'0.38',busy:busy()||mcp.working()||assetStore.busy()||workspace.busy(),unlimitedOnly}))
  }).listen(8080,'127.0.0.1')
 }else if(loginRequired){
  const gate=require('./secure-access.cjs').createAccess({app,readJSON,local:true,dir:dir+'/.access'})

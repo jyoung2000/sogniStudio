@@ -269,7 +269,7 @@
 <button id=queueSave type=button hidden>Save shot</button>
 </dialog>
 <section id=queueTab hidden><h1 class=pageTitle>Render queue</h1><article id=batch><div class=cardtitle data-icon=layers><h2>Batch progress</h2></div><progress id=meter aria-label="Queue progress" value=0 max=2></progress><p id=summary></p><p id=backgroundState hidden role=status></p><button id=cancelBatch class=cancelJob hidden>Cancel batch</button><div id=queue></div><button id=run>Run batch</button><button id=pause hidden>Pause after current shot</button><p id=msg role=status></p></article></section>
-<section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=sync>Refresh history</button></div><div class=row id=historyFilters><input id=query type=search aria-label="Search generations" placeholder="Search history"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
+<section id=history hidden><div class="spread pageTitle"><h1>History</h1><button class=link id=sync>Refresh history</button></div><div class=row id=historyFilters><input id=query type=search aria-label="Search generations" placeholder="Search history"><select id=scope aria-label="Source"><option value=all>All sources</option><option value=local>On device</option><option value=linked>Linked devices</option><option value=remote>Sogni</option><option value=workflow>Workflows</option></select></div>
 <div id=historySave><div><small id=historySaveState role=status></small><button class=link id=historyBackup>Set up backup</button></div><button id=historySaveNow disabled>Save automatically</button></div>
 <small id=historyState role=status>Enter your key in Settings to load Sogni history automatically.</small>
 <details id=historyTools><summary>Find or recover a project</summary><small>Up to 100 renders from the last 7 days, plus previously synced project details and account workflows. Sogni media can expire after about 2 days. Local results stay until removed.</small>
@@ -301,6 +301,79 @@
 <div class=keyActions><button id=testKey class=primary disabled>Test API key</button><button id=saveKey disabled>Save key</button></div>
 <small id=saveStatus role=status></small>
 <p id=keyStatus role=status aria-live=polite></p>
+</article>
+<article id=libraryPanel>
+<div class=spread>
+<h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M10 16v4m-4 0h7"/><rect x="15" y="9" width="7" height="12" rx="1.5" fill="var(--surface)"/><path d="M18 18.5h1"/></svg>Device sync</h2>
+<span id=libraryBadge>Off</span>
+</div>
+<p id=pairInfo></p>
+<div id=pairForm hidden>
+<label for=pairCode>Pairing code</label>
+<input type=password id=pairCode placeholder="Paste the code from desktop" autocomplete=off autocorrect=off autocapitalize=none spellcheck=false maxlength=1200>
+</div>
+<div id=phoneLink hidden>
+<div id=routeChoice hidden><label for=phoneRoute>Connect via</label><select id=phoneRoute><option value=lan>Home Wi-Fi</option><option value=tunnel>Cloudflare Tunnel</option></select></div>
+<div id=serviceSetup hidden>
+<details id=serviceDetails>
+<summary id=serviceTitle>Cloudflare service token</summary>
+<div id=serviceFields>
+<label for=phoneId>Service token client ID</label><input id=phoneId autocomplete=off autocapitalize=none maxlength=160 spellcheck=false>
+<label for=phoneSecret>Service token secret</label><input type=password id=phoneSecret autocomplete=off maxlength=256>
+<label id=rememberPhoneLabel><input type=checkbox id=rememberPhone> Remember on this browser</label>
+</div>
+<button class=link id=forgetPhone hidden>Forget saved token</button>
+</details>
+<small>Keep this code private. The Cloudflare token inside stays valid until it expires or you revoke it.</small>
+</div>
+<div class=keyActions>
+<button class=primary id=quickPair><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>Quick copy code</button>
+<button id=issuePhone>Show code</button>
+</div>
+<p id=routeInfo></p>
+</div>
+<p id=copyState role=status></p>
+<div id=pairReveal hidden>
+<label for=pairSecret>Private pairing code · hides in 2 minutes</label><textarea rows=3 readonly spellcheck=false id=pairSecret></textarea>
+<div class=keyActions><button id=copyPair class=primary>Copy code</button><button id=hidePair>Hide</button></div>
+</div>
+<div id=syncUpgrade hidden>
+<p>Your earlier link syncs the library. Include generations, Gallery backups, history and queue progress too.</p>
+<button class=primary id=shareWorkspace>Sync full workspace</button>
+</div>
+<div class=keyActions id=pairActions>
+<button id=libraryNow hidden>Sync now</button>
+<button id=newPair hidden>Manual code</button>
+<button id=libraryToggle hidden>Enable sync</button>
+</div>
+<details id=manualLink hidden><summary>Pair manually</summary>
+<label for=pairHost>Docker LAN IP or tunnel hostname</label><input id=pairHost placeholder="studio.example.com or 192.168.1.25" inputmode=url autocomplete=off autocapitalize=none maxlength=253>
+<div id=pairCloud hidden><label for=pairClient>Access service token client ID</label><input id=pairClient autocomplete=off autocapitalize=none maxlength=160>
+<label for=pairPassword>Access service token secret</label><input type=password id=pairPassword autocomplete=off maxlength=256></div>
+</details>
+<p id=libraryStatus role=status></p>
+<p id=deviceFileStatus role=status></p>
+<p id=libraryConflict hidden>Two devices edited the same entry. Both versions were kept. Look for a copy with a suffix.</p>
+<small id=syncScope>Syncs Gallery, History, queue progress, library files, prompts, styles and personas.</small>
+<details id=syncDetails>
+<summary>Sync options</summary>
+<div id=renderOptions hidden>
+<label for=dockerRender><span>Render new jobs on Docker</span><input id=dockerRender type=checkbox role=switch aria-describedby=renderHint checked></label>
+<small id=renderHint>Keep the phone open until Docker accepts the job. When you approve a render, the app sends your Sogni key over an encrypted connection for that run only.</small>
+</div>
+<p>Gallery backups, shots, references and settings sync across accounts. Library edits and deletions sync too. Sync excludes Sogni keys, admin access and private Sogni archive inputs.</p>
+<p id=pairHint hidden>Creating a code replaces the last unused one. Share it only with your own phone.</p>
+<div class=keyActions id=pairTools hidden><button id=rotatePair>Replace code</button></div>
+</details>
+</article>
+<article id=appUpdates hidden>
+<div class=spread><h2>Updates</h2><small><span id=updatePlatform></span> · Version <span id=updateVersion>0.38</span></small></div>
+<div id=updateActions>
+<button id=downloadUpdate hidden>Download latest update</button>
+<a id=downloadDocker href="https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain-docker.tar.gz" target=_blank rel="noopener noreferrer" title="Download the latest Docker archive from GitHub" hidden>Download latest update</a>
+<a id=downloadApk href="https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain.apk" target=_blank rel="noopener noreferrer" title="Download the latest Android APK from GitHub" hidden>Android APK</a>
+</div>
+<p id=updateStatus role=status></p>
 </article>
 <article id=adminPanel hidden>
 <div class=spread><h2>Studio account</h2><button class=link id=logOutStudio>Sign out</button></div>
@@ -376,42 +449,6 @@
 <label for=defaultVideoWorkflow>Video</label><select id=defaultVideoWorkflow></select>
 <label for=defaultImageWorkflow>Image</label><select id=defaultImageWorkflow></select>
 <small>Changes apply on startup and when you switch between Video and Image. Star a model in Create or Models to make it the default for that workflow on this device.</small>
-</article>
-<article id=libraryPanel>
-<div class=spread><h2>Library sync</h2><span id=libraryBadge>Off</span></div>
-<p id=pairInfo></p>
-<div id=pairForm hidden>
-<label for=pairCode>Pairing code</label><input type=password id=pairCode placeholder="Paste the code from Docker" autocomplete=off autocorrect=off autocapitalize=none spellcheck=false maxlength=1200>
-<details id=manualLink><summary>Pair manually</summary>
-<label for=pairHost>Docker LAN IP or tunnel hostname</label><input id=pairHost placeholder="studio.example.com or 192.168.1.25" inputmode=url autocomplete=off autocapitalize=none maxlength=253>
-<div id=pairCloud hidden><label for=pairClient>Access service token client ID</label><input id=pairClient autocomplete=off autocapitalize=none maxlength=160>
-<label for=pairPassword>Access service token secret</label><input type=password id=pairPassword autocomplete=off maxlength=256></div>
-</details>
-</div>
-<div class=keyActions><button id=libraryToggle>Enable library sync</button><button id=libraryNow hidden>Sync now</button></div>
-<div id=phoneLink hidden>
-<div id=routeChoice hidden><label for=phoneRoute>Connect through</label><select id=phoneRoute><option value=lan>Home Wi-Fi</option><option value=tunnel>Cloudflare Tunnel</option></select></div>
-<p id=routeInfo></p>
-<div id=serviceSetup hidden>
-<p>Use a dedicated Cloudflare Access service token for this phone. The code contains these credentials, which stay valid until they expire or you revoke them in Cloudflare.</p>
-<div id=serviceFields>
-<label for=phoneId>Service token client ID</label><input id=phoneId autocomplete=off autocapitalize=none maxlength=160 spellcheck=false>
-<label for=phoneSecret>Service token secret</label><input type=password id=phoneSecret autocomplete=off maxlength=256>
-<label id=rememberPhoneLabel><input type=checkbox id=rememberPhone> Remember this token in this browser</label>
-</div>
-<button class=link id=forgetPhone hidden>Forget saved token</button>
-</div>
-<div class=keyActions><button class=primary id=quickPair>Quick copy code</button><button id=issuePhone>Show code</button></div>
-<p id=copyState role=status></p>
-</div>
-<div class=keyActions id=pairTools hidden><button id=newPair>Manual code</button><button id=rotatePair>Replace code</button></div>
-<div id=pairReveal hidden>
-<label for=pairSecret>Private pairing code · hides in 2 minutes</label><textarea rows=3 readonly spellcheck=false id=pairSecret></textarea>
-<div class=keyActions><button id=copyPair class=primary>Copy code</button><button id=hidePair>Hide</button></div>
-</div>
-<p id=libraryStatus role=status>Sync is off.</p>
-<p id=libraryConflict hidden>Two devices edited the same entry. Both versions were kept. Look for a copy with a suffix.</p>
-<small>Prompts, styles, personas and library files sync both ways while open. Edits and deletions apply across devices. API keys, queued jobs and outputs stay separate.</small>
 </article>
 <article id=learningSettings></article>
 <article id=backupPanel>

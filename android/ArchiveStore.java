@@ -64,11 +64,11 @@ final class ArchiveStore extends SQLiteOpenHelper {
     static void list(Context c,JSONObject out,int offset)throws Exception{
         JSONArray items=new JSONArray();
         int consumed=0;
-        try(Cursor rows=db(c).rawQuery("SELECT token,name,mime,created,bytes,project,workflow,uri FROM outputs WHERE token IS NOT NULL ORDER BY created DESC, rowid DESC LIMIT 101 OFFSET ?",new String[]{String.valueOf(offset)})){
+        try(Cursor rows=db(c).rawQuery("SELECT token,name,mime,created,bytes,project,workflow,uri,hash FROM outputs WHERE token IS NOT NULL ORDER BY created DESC, rowid DESC LIMIT 101 OFFSET ?",new String[]{String.valueOf(offset)})){
             while(consumed<100&&rows.moveToNext()){
                 consumed++;
                 if(!exists(c.getContentResolver(),Uri.parse(rows.getString(7))))continue;
-                items.put(new JSONObject().put("id",rows.getString(0)).put("token",rows.getString(0))
+                items.put(new JSONObject().put("id",rows.getString(0)).put("token",rows.getString(0)).put("hash",rows.getString(8))
                     .put("name",rows.getString(1)).put("mime",rows.getString(2)).put("mimeType",rows.getString(2))
                     .put("created",rows.getLong(3)).put("size",rows.getLong(4))
                     .put("projectId",rows.getString(5)).put("workflowId",rows.getString(6)));

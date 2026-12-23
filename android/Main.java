@@ -502,6 +502,14 @@ public class Main extends Activity {
     libraryReply(id,LibraryLink.error(429,"Library sync is busy. Please try again."));
    }
   }
+  @JavascriptInterface public boolean openUpdate(){
+   if(!trustedDocument)return false;
+   try{
+    Uri apk=Uri.parse("https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain.apk");
+    app.startActivity(new Intent(Intent.ACTION_VIEW,apk).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    return true;
+   }catch(RuntimeException e){return false;}
+  }
   @JavascriptInterface public boolean openSearch(String url){
    if(!trustedDocument||url==null||url.length()>4096)return false;
    try{
@@ -624,7 +632,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.37 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.38 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -664,7 +672,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.37 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.38 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");

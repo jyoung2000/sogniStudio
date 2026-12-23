@@ -13,7 +13,8 @@ const chunkSize=384*1024
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
 const kinds=new Set(['prompt','style','persona'])
 const assetMethods=new Set(['/library/assets','/library/asset','/library/asset-upload','/library/asset-edit'])
-const methods=new Set(['/library/index','/library/commit','/library/read','/library/chunk',...assetMethods])
+const {routes:workspaceMethods}=require('./workspace-server.cjs')
+const methods=new Set([...workspaceMethods,'/library/index','/library/commit','/library/read','/library/chunk',...assetMethods])
 const secret=()=>crypto.randomBytes(32).toString('base64url')
 const privateNet=new (require('node:net').BlockList)()
 for(const [host,bits] of [['127.0.0.0',8],['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10]])privateNet.addSubnet(host,bits)
@@ -164,7 +165,7 @@ function library(root){
  }
 }
 
-function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
+function createSyncHub({dir,port=8787,assetStore,workspace,now=Date.now}){
  const tunnel=Symbol('Access-verified sync'),lan=Symbol('LAN phone sync')
  const privateClient=req=>privateNet.check((req.socket.remoteAddress||'').replace(/^::ffff:/i,''))
  const root=path.join(dir,'library'),file=path.join(root,'hub.json')
@@ -270,6 +271,16 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
      received.length!==wanted.length||!crypto.timingSafeEqual(received,wanted))
    throw new Failure(401,'Check the pairing code.')
  }
+ const receiving=new Map()
+ const workspaceMessages={
+  400:'Invalid device sync request.',
+  403:'Confirm the phone link, Sogni key and active Unlimited plan.',
+  409:'This generation changed or is still transferring. Sync and check its status.',
+  410:'This synced file is no longer available.',
+  413:'The device sync request is too large.',
+  422:'This generation is not eligible for Docker rendering with Unlimited only.',
+  423:'Docker is busy. Wait for its current batch to finish.'
+ }
  async function serve(req,res,remote){
   res.setHeader('Content-Type','application/json')
   res.setHeader('Cache-Control','no-store')
@@ -282,7 +293,24 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
    if(req.method!=='POST'||(remote&&req.headers.origin!==undefined))throw new Failure(403,'Invalid library client.')
    if(!admin&&!pair)authorize(req,remote)
    requireValue(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
-   const body=await payload(req)
+   const run=route==='/library/workspace-run',inspect=route==='/library/workspace-check'
+   let body,client
+   if(run||inspect){
+    // A shared legacy key is good for sync, never for a render handoff.
+    // Only redeemed device credentials reach the privileged queue callback.
+    client=digest((req.headers.authorization||'').slice(7))
+    if(!(remote===lan&&state.lanPhones?.includes(client)||remote===tunnel&&state.phones?.includes(client)))
+     throw new Failure(403,'Create a new one-code link to use Docker rendering.')
+   }
+   if(run)receiving.set(client,(receiving.get(client)||0)+1)
+   try{body=await payload(req)}
+   finally{
+    if(run){
+     const left=receiving.get(client)-1
+     if(left)receiving.set(client,left)
+     else receiving.delete(client)
+    }
+   }
    let result
    if(pair)result=redeem(req,remote)
    else if(admin){
@@ -292,7 +320,19 @@ function createSyncHub({dir,port=8787,assetStore,now=Date.now}){
    }else{
     // Rotation or disabling during an upload also invalidates that request.
     authorize(req,remote)
-    if(assetMethods.has(route)){
+    if(workspaceMethods.has(route)){
+     if(!workspace)throw new Failure(404,'Workspace sync unavailable.')
+     if(body.hub!==undefined&&body.hub!==state.hub)throw new Failure(409,'Device link changed. Sync again.')
+     // A handoff may need to recheck its subscription. Re-authorize before
+     // durable adoption if the original connection changed in the meantime.
+     try{
+      result=await workspace.sync(route,body,()=>authorize(req,remote),inspect&&receiving.has(client))
+      result.hub=state.hub
+     }catch(e){
+      if(workspaceMessages[e.workspaceStatus])throw new Failure(e.workspaceStatus,workspaceMessages[e.workspaceStatus])
+      throw e
+     }
+    }else if(assetMethods.has(route)){
      if(!assetStore)throw new Failure(404,'Assets unavailable.')
      try{
       result=await assetStore.sync(route,body,()=>authorize(req,remote))

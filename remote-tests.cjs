@@ -118,7 +118,7 @@ function remoteTests({models,enabled,status,verify,submit,busy,now=Date.now,send
   id=msg.id
   const p=msg.params
   if(msg.method==='initialize')return ok({protocolVersion:versions.includes(p?.protocolVersion)?p.protocolVersion:versions[0],
-    capabilities:{tools:{}},serverInfo:{name:'takechain-tests',version:'0.37'}})
+    capabilities:{tools:{}},serverInfo:{name:'takechain-tests',version:'0.38'}})
   if(msg.method==='ping')return ok({})
   if(msg.method==='tools/list')return ok({tools:tools(g.live)})
   if(msg.method!=='tools/call')return fail(-32601,'Method unavailable')

@@ -237,7 +237,10 @@ export function modelBrowser({hasCast,hasReferences,imageCount,choose,chooseTool
    mark(badge,m)
    body.append(el('b',m.name),el('small',name+(acceptsPhotos(m)?' · Accepts photos':'')+(sel?' · Selected':'')),badge)
    row.append(el('span',family(m),'family'),body,el('span',sel?'✓':'›'))
-   row.onclick=()=>{if(!locked()&&allowed(m)){if(!sel)selectModel(m,name);back()}}
+   row.onclick=()=>{
+    if(locked()&&!sel)return flash('Finish the current operation before switching models.')
+    if(allowed(m)){if(!sel)selectModel(m,name);back()}
+   }
    const entry=el('div','','modelChoice'),pin=el('button','','modelDefault')
    defaultButton(pin,choiceKey(m,name),m.id,m.name,true)
    entry.append(row,pin)
@@ -275,7 +278,13 @@ export function modelBrowser({hasCast,hasReferences,imageCount,choose,chooseTool
   if(b.closest('#models'))browse(type)
   else if(!locked()&&createType!==type)useDefault(type)
  })
- $('workflow').onchange=()=>selectWorkflow(createType,$('workflow').value)
+ $('workflow').onchange=()=>{
+  if(locked()){
+   sync(active,tool)
+   return flash('Finish the current operation before switching workflows.')
+  }
+  selectWorkflow(createType,$('workflow').value)
+ }
  $('modelWorkflow').onchange=()=>{category=$('modelWorkflow').value;filtered=true;list()}
  $('matching').onclick=()=>{filtered=true;list()}
  $('allModels').onclick=()=>{filtered=false;list()}

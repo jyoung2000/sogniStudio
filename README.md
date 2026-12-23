@@ -1,9 +1,11 @@
-# Takechain Studio 0.37
+# Takechain Studio 0.38
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
-On Unraid, use the [0.37 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
-Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. The two installations have separate queues and galleries. Use the APK for automatic saving to your phone.
+On Unraid, use the [0.38 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
+Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. Link the two installations with [Device sync](#link-android-with-one-code) to share your work and render new batches on Docker. Use the APK for automatic saving to your phone.
+
+**Settings → Updates → Download latest update** opens the [latest GitHub release](https://github.com/jyoung2000/sogniStudio/releases/latest) download for your platform. Android downloads the signed Takechain 2 APK. Open it and approve installation. Docker downloads an image archive to the browser, with a separate Android link. Downloads do not restart a container. On Unraid, use the [installer](#unraid) to update the running service after pending jobs finish.
 
 ## Studio workspace
 
@@ -13,7 +15,7 @@ Choose **Library** on desktop or **More → Library** in the bottom bar. The men
 
 ## Settings
 
-On a signed-in Docker instance, choose **Studio account → Change admin password**. Enter the current password, then enter the new password twice. Updating it signs out all Studio browser sessions, invalidates outstanding pairing invitations and revokes the current MCP test grant. Previously paired phones keep their library credentials. Use **Library sync → Replace code** to revoke all phone pairings. The Sogni account and API key are independent.
+On a signed-in Docker instance, choose **Studio account → Change admin password**. Enter the current password, then enter the new password twice. Updating it signs out all Studio browser sessions, invalidates outstanding pairing invitations and revokes the current MCP test grant. Previously paired phones keep their library credentials. Use **Device sync → Replace code** to revoke all phone pairings. The Sogni account and API key are independent.
 
 Open **Settings** or tap the header account indicator. Enter your Sogni developer key. Choose **Test API key** for this session or **Save key** to verify it and reconnect on launch. Testing reads [Sogni account information](https://docs.sogni.ai/api-reference/account-and-usage/) without submitting a generation. A failed verification leaves the previous saved key intact. **Done** returns to the previous tab.
 
@@ -50,18 +52,18 @@ Open **Settings → Unlimited only**. This switch starts off. Turn it on separat
 
 For the Unraid installer, use [one-code pairing](#link-android-with-one-code) on home Wi-Fi or through Cloudflare Tunnel. The following steps cover standalone Docker with a manually published sync port.
 
-<img alt="Android pairing form in Library sync" src="docs/link.png" width="300">
+<img alt="Android pairing form in Device sync" src="docs/link.png" width="300">
 
 Sync is optional and independent of your Sogni key. It shares saved prompts, style presets, favorites and personas including their photos, character sheets and voice recordings. You can keep using either device offline. Pair only devices you trust with the entire library, including entries from other accounts on that installation.
 
 1. Start the new Docker image with the same data volume and publish TCP port 8787 on your private network. Keep the Studio web port 8080 on loopback. The Compose file and example command below include these mappings. Allow 8787 only on your trusted LAN. Do not forward either port to the Internet.
-2. On the computer, open the same browser profile and Studio address you used before. Go to **Settings → Library sync → Enable library sync**. Copy the private pairing code. **Manual code** displays it again.
-3. Connect the phone to the same network. In the Android app open **Settings → Library sync**. Expand **Pair manually** and enter the computer’s private IPv4 address, for example `192.168.1.25`, with no protocol or port. Paste the code and choose **Pair with Docker**. Confirm the library merge. Use a stable LAN address. If the address changes, unlink the phone and pair again.
+2. On the computer, open the same browser profile and Studio address you used before. Go to **Settings → Device sync → Enable sync**. Copy the private pairing code. **Manual code** displays it again.
+3. Connect the phone to the same network. In the Android app open **Settings → Device sync**. Expand **Pair manually** and enter the computer’s private IPv4 address, for example `192.168.1.25`, with no protocol or port. Paste the code and choose **Pair with Docker**. Confirm the library merge. Use a stable LAN address. If the address changes, unlink the phone and pair again.
 4. The app checks on startup, on return to the foreground, after a save or deletion and about every 30 seconds while visible. **Sync now** also requests a check. Keep Docker running. Once the web browser finishes the first sync it can close, and the hub will continue accepting Android changes. Reopen either client to catch up on missed changes. Wait for the last sync before closing a client after edits.
 
 Changes and deletions propagate in both directions. Conflicting offline edits are preserved as separate copies. A suffix distinguishes clashing names and handles. Check your `@mentions` after a merge. Clearing site data does not request a remote deletion. **Unlink phone** removes its stored credentials. **Turn off sync** closes the listener and retains the data. **Replace code** revokes all previous phone pairings.
 
-The pairing code contains a certificate fingerprint and a secret. Android verifies the pinned Docker certificate on the dedicated HTTPS link and stores its pairing credentials separately from the Sogni key using Android Keystore. Synced files are stored in the Docker volume under `/data/library` and in local app/browser storage. These files are not encrypted at rest by Takechain. Protect the volume and its backups. Entries can be up to 200 MiB each. Uploaded assets use the separate [asset library](#uploaded-assets). Render queues, job history, API keys and unsaved drafts stay independent.
+The pairing code contains a certificate fingerprint and a secret. Android verifies the pinned Docker certificate on the dedicated HTTPS link and stores its pairing credentials separately from the Sogni key using Android Keystore. Synced files are stored in the Docker volume under `/data/library` and in local app/browser storage. These files are not encrypted at rest by Takechain. Protect the volume and its backups. Entries can be up to 200 MiB each. Uploaded assets use the separate [asset library](#uploaded-assets). The shared manual code supports workspace sync. Running a phone batch on Docker requires the one-code LAN or tunnel link below.
 
 ## Sensitive content preference
 
@@ -289,7 +291,7 @@ The app adds the visual direction at render time to each H3 shot, supported sing
 - In **Create → Style**, choose a base look or enter your own direction, select a strength, then tap **Save style → Save & apply**. Open **My styles** to apply that combination to another draft.
 - Both libraries support search, starring favorites, adding a new entry, editing, renaming and deleting. You can also save from **History** when the original prompt or style is available. Changes in the library leave existing drafts and queued jobs intact. Loading a preset or prompt never starts a generation.
 
-The libraries keep text on this Android installation or in this browser profile at the same site address. They work without a key, remain visible across account changes and are not encrypted by the saved-key feature. Enable Library sync to share them through Docker. Clearing site or app data or uninstalling the APK erases the local copies. An `@mention` keeps its spelling. Check your attachments and personas before queuing because saved prompts do not include those files.
+The libraries keep text on this Android installation or in this browser profile at the same site address. They work without a key, remain visible across account changes and are not encrypted by the saved-key feature. Enable Device sync to share them through Docker. Clearing site or app data or uninstalling the APK erases the local copies. An `@mention` keeps its spelling. Check your attachments and personas before queuing because saved prompts do not include those files.
 
 ### Find generations by prompt
 
@@ -325,7 +327,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 - **Screenwriter** uses [Sogni Intelligence](https://docs.sogni.ai/sogni-intelligence/chat-completions/) with the selected model, style direction, shot timings, camera, cast and continuity notes. Choose to improve just the current shot, fill gaps, polish written shots or draft the full sequence. It checks the response for missing shots, changed references, truncated replies and changes to quoted text. Review the result and choose **Undo** to restore your previous text.
 - Screenwriter analyzes attached images, selected persona views and video samples by default when you request a rewrite, new shots or storyboard planning. Disable either in **Vision & content**. The choices persist locally. The writer receives reduced stills, without the original video or audio. Short clips use early, middle and late samples. Long timelines use labeled midpoint frames. Persona description enhancement keeps its separate photo opt-in.
 - Shot prompts show reference handles in blue. Copy, edit and reuse them as plain text. The writer checks balance, limb placement, weight transfer, gaze, grip and prop continuity. Studio makes a second review pass. Visual review can flag likely anatomy errors in sampled output. These checks cannot guarantee perfect motion.
-- **Storage** is local by default. Profiles stay visible across API key changes. Optional Library sync copies them to your own Docker installation and paired clients. Existing drafts and jobs keep their own input copies. Both installations keep original references for new queued jobs, including the selected persona views. Check the photos, source range and settings before running.
+- **Storage** is local by default. Profiles stay visible across API key changes. Optional Device sync copies them to your own Docker installation and paired clients. Existing drafts and jobs keep their own input copies. Both installations keep original references for new queued jobs, including the selected persona views. Check the photos, source range and settings before running.
 
 ## History and gallery
 
@@ -349,7 +351,7 @@ To personalize future AI requests, enable **Use my examples in AI requests** for
 
 ## Android
 
-The 0.37 APK updates Takechain 2 versions 0.27 through 0.36 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+The 0.38 APK updates Takechain 2 versions 0.27 through 0.37 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
 
 Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
 
@@ -374,10 +376,10 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.34 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-Run this in the Unraid terminal. Use the full 0.37 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
+Run this in the Unraid terminal. Use the full 0.38 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=7061eaa06f611e78638f809db56a0adfe839a436
+rev=FULL_COMMIT_ID
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
@@ -388,26 +390,37 @@ Open [the HTTPS WebGUI](https://192.168.8.119:18443/) or use [the HTTP redirect]
 
 ### Link Android with one code
 
-Install the 0.37 APK and update Docker. Existing 0.36 tunnel pairings continue to work. For a new link, use the authenticated LAN WebGUI on a trusted computer.
+Update Docker and install Takechain 2 version 0.38. On an already linked phone, choose **Settings → Device sync → Sync full workspace** to include generations. For a new connection, start on your home network.
 
-1. Open **Settings → Library sync → Enable library sync**. On home Wi-Fi the default connection uses the existing HTTPS port 18443. If you have a configured tunnel, choose **Cloudflare Tunnel** for access away from home or **Home Wi-Fi** to stay local. See [tunnel setup](#cloudflare-tunnel-and-android) for the Docker-side credentials.
-2. Tap **Quick copy code**. This generates and copies a private invitation in one step. If clipboard access is blocked, copy the selected text. **Show code** generates a fresh code and displays it for two minutes. Each new invitation replaces any unused one.
-3. In Android **Settings → Library sync**, paste the whole code and tap **Pair with Docker**. Confirm the displayed address and library merge. The code is the only entry on Android. A home Wi-Fi code starts with `TC2:` and a tunnel code starts with `TC1:`. The Studio invitation works once within five minutes. A linked phone keeps a separate device credential in Android Keystore and reconnects automatically. The newest 32 device links per connection type are retained.
-4. Open **Library** and check both directions. For example, import a photo on Android, wait for it to appear on Docker, then rename it on Docker and check the phone. Sync runs after changes, when returning to the app and about every 30 seconds while visible. Use **Sync now** to check immediately.
+1. Sign in to the [desktop WebGUI](https://192.168.8.119:18443/) and choose **Settings → Device sync → Quick copy code**. Confirm sharing when prompted. The desktop creates the code. If copying is blocked, copy the selected text. **Show code** displays a fresh code for two minutes.
+2. On Android, open **Settings → Device sync**, paste it into **Pairing code** and tap **Pair with Docker**. Confirm the server address and sharing. The invitation works once within five minutes. A new code replaces any unused one. Android stores the resulting credential using Android Keystore. Docker keeps up to 32 phone links per connection type.
+3. Check **Queue**, **Gallery**, **History** and **Library** on both devices. Leave the app open while files transfer. Sync resumes on reopening and checks periodically while visible. **Sync now** requests a check immediately.
 
-Home Wi-Fi pairing pins the server's HTTPS certificate. If the LAN address or certificate changes, pair again. **Revoke phone links** invalidates the old codes and disconnects all linked phones. **Turn off sync** stops access until enabled again. **Unlink phone** clears the phone's linked file cache and unsent uploads. Let pending uploads finish first. Saved profiles, drafts, jobs and exports remain separate.
+**Home Wi-Fi** uses HTTPS on port 18443 and pins the server certificate. A different address or certificate requires pairing again. For access away from home, configure [Cloudflare Tunnel](#cloudflare-tunnel-and-android) before copying a code. **Manage sync → Revoke phone links** disconnects all phones. **Turn off sync** stops access. **Unlink phone** clears the linked file cache and unsent uploads, so let transfers finish first.
+
+### What gets shared
+
+- Saved prompts, styles, favorites, personas and library assets sync in both directions. Library edits and deletes propagate.
+- Queue progress, completed generations, individual shots, available job references, generation settings and Gallery backups appear on linked devices. Only the executing device controls a job. A synced queue entry never starts a second render. Large files take time and storage. Previously expired or missing files cannot be recovered by linking.
+- Open History on each client with the same verified Sogni account to exchange saved account history. Treat linked devices as trusted with the entire workspace across accounts. Admin credentials, stored keys, private archive inputs, unsaved drafts and device preferences stay local.
+
+### Run Android batches on Docker
+
+**Settings → Device sync → Manage sync → Render new jobs on Docker** is on by default for full links. Use **Generate now** or **Run batch** for new Unlimited jobs. Approving the transfer sends the Sogni key over HTTPS for this run, held in memory on Docker. A shared manual link on port 8787 cannot start renders. Paid models and hosted workflows are excluded.
+
+Wait for **Docker accepted the batch. You can close Takechain.** Keep Docker online. It continues after you close Android or the browser. If the response is lost, reconnect to the same server for a receipt before retrying. A busy server leaves new jobs on the phone. Already started phone jobs must finish or resume on the phone. Restarting Docker loses the in-memory key and can require a manual resume. Review interrupted jobs and History before resubmitting.
 
 ### Cloudflare Tunnel and Android
 
 1. Protect your hostname with a Cloudflare Access self-hosted application. Allow only your identity for browser login. Create a **Service Auth** policy for dedicated service tokens for Android and MCP as needed. Use separate tokens and keep the hostname protected on every path. Do not use Bypass. See [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) and [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 2. From the LAN session, open **Settings → Remote testing → Cloudflare Tunnel**. Save the hostname, team slug and application AUD. The worker verifies the application token's signature, issuer, audience and expiry. A browser also needs the Studio login.
 3. Attach your existing cloudflared container to the installer network with `docker network connect takechain-private YOUR_CLOUDFLARED_CONTAINER`. In the tunnel's published application route use service type HTTP and origin `http://takechain-studio:8081`. Preserve the original public Host header. Keep the connector on that network when recreating it. Port 8081 is internal. No public port, shell access or Docker socket is needed.
-4. In the Docker LAN session, go to **Settings → Library sync**, enable sync and choose **Cloudflare Tunnel**. Enter a dedicated Access service token client ID and secret for the phone. On a trusted browser, optionally check **Remember this token in this browser**. The browser saves it encrypted for the selected hostname. Anyone with access to that signed-in browser profile could use it. Choose **Forget saved token** to clear it there.
+4. In the Docker LAN session, go to **Settings → Device sync**, choose **Cloudflare Tunnel**. Enter a dedicated Access service token client ID and secret for the phone. On a trusted browser, optionally check **Remember this token in this browser**. The browser saves it encrypted for the selected hostname. Anyone with access to that signed-in browser profile could use it. Choose **Forget saved token** to clear it there.
 5. Choose **Quick copy code** and follow [one-code pairing](#link-android-with-one-code). The browser packages the service credentials locally. They are included in the code and remain valid after the Studio invitation expires. Clear the clipboard after pairing. Never paste a code into chat, a public QR generator or a support log. If exposed, revoke the service token in Cloudflare and choose **Revoke phone links** in Studio. No Studio admin password or Sogni key is included.
 
 ### Uploaded assets
 
-On a linked phone, **More → Library → Import** sends photos, MP4 and audio to Docker. New supported references added on the phone also upload. After the first successful sync with 0.37, the phone can queue files offline and resume when reopened online. Edits to files require a connection. If another device changed the library, refresh and retry the edit. Renames, order and deletions sync both ways. ZIP files and retention settings are managed from Docker. Syncing large videos uses phone storage and network data.
+On a linked phone, **More → Library → Import** sends photos, MP4 and audio to Docker. New supported references added on the phone also upload. After the first successful sync with 0.38, the phone can queue files offline and resume when reopened online. Edits to files require a connection. If another device changed the library, refresh and retry the edit. Renames, order and deletions sync both ways. ZIP files and retention settings are managed from Docker. Syncing large videos uses phone storage and network data.
 
 **Create → Asset library** or **Gallery → Asset library** opens your saved references. New supported photo, MP4 and audio uploads to Docker are saved under `/data/assets` across browser sessions, accounts and container updates. Wait for uploads to finish. **Import job references** copies available inputs from earlier jobs on demand, including previously deleted references. A missing original cannot be recovered.
 
@@ -433,8 +446,8 @@ Optional live testing requires a saved key on the LAN browser and explicit appro
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.37-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.37
+    docker load -i Takechain-0.38-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.38
 
 Set the username and password before opening the standalone WebGUI. Run the same command to reset it. For Compose, replace the container name with your running service container name.
 

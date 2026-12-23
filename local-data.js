@@ -63,7 +63,17 @@ export async function projectIndex(wallet){
  const scope=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
  const history=(write,operation)=>transaction('TakechainHistory','projects',write,operation)
  return {
+  scope,
   list:()=>history(false,s=>s.getAll(IDBKeyRange.bound([scope],[scope,[]]))),
+  // Pairing transfers index entries only. Keep richer rows from local lookups.
+  importMissing:rows=>history(true,s=>{
+   for(const row of rows){
+    const key=[scope,row.id]
+    const existing=s.get(key)
+    existing.onsuccess=()=>{if(!existing.result)s.put(row,key)}
+   }
+   return s.count()
+  }),
   remember:rows=>history(true,s=>{
    for(const row of rows){
     const {id,modelId,modelName,finishedAt,appSource,jobs}=row

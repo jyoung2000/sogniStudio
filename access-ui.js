@@ -18,6 +18,7 @@ export async function accessControls(account){
   $('accessPanel').hidden=!!s.standalone
   $('accessLocal').hidden=!s.local
   const panel=$('libraryPanel')
+  panel.dataset.remote=String(!s.local&&!s.standalone)
   panel.dataset.lan=s.local?s.lan||'':''
   panel.dataset.tunnel=s.local?s.host||'':''
   panel.dispatchEvent(new Event('pairroutes'))

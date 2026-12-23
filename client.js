@@ -1,3 +1,5 @@
+import bundledModels from './web/models.json'
+import tools from './web/tools.json'
 import {studioLayout} from './studio-layout.js'
 import {setupAssets} from './asset-library.js'
 import {accessControls} from './access-ui.js'
@@ -39,6 +41,10 @@ import {importProject,importFile,listedPrompt} from './history-import.js'
 import {createSheet} from './character-sheet.mjs'
 import {inspectButton,personaImages,previewPersona} from './persona-preview.js'
 import {setupPairing} from './pairing.js'
+import {setupUpdates} from './updates.js'
+import {setupWorkspace as setupDeviceWorkspace} from './workspace-sync.js'
+import {setupHandoff} from './docker-handoff.js'
+import {phoneBackups,historyExchange} from './workspace-history.js'
 import {savedLibrary} from './saved.js'
 import {setupBackup} from './media-backup.js'
 import {projectIndex} from './local-data.js'
@@ -506,7 +512,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#accessPanel #stopRemote,#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#browseModel,#workflow,#models :not(#refresh),#accessPanel #stopRemote,#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){logError(e);note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -916,8 +922,8 @@ const vault=setupAssets({flash,open:()=>tab('library'),use:(file,kind)=>lock(asy
  await addReferences(id,kind,kind==='image'?9:3,[file],null,null,true)
  tab('create')
 })})
-$('help').textContent=mobile?'The queue stays on this phone. Start a batch, then leave the screen. Finished videos go to Movies/Takechain.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
-let catalog=[],templates=[],tools=[],source='Bundled',serverBusy=false
+$('help').textContent=mobile?'Linked to Docker? Wait for the server to accept the batch before closing Takechain. Phone-only jobs use Android background processing.':'Wait for the running status before closing this tab. Keep Docker running. Completed files appear in the gallery.'
+let catalog=[],templates=[],source='Bundled',serverBusy=false
 const picked=()=>catalog.find(x=>x.id===(sequence()?$('model'):$('pick')).value)
 function populate(){
  $('pick').replaceChildren(...catalog.map(m=>new Option(m.name,m.id)))
@@ -1013,7 +1019,17 @@ $('mode').onchange=()=>{
  if(m==='single'&&isSequence($('pick').value))$('refHint').textContent='Single H3 render from History. Review frame count and tagged inputs in Advanced model options. Uploaded media fills empty input types.'
  $('shots').hidden=m==='workflow';timing();renderAssets();cast();visual.sync()
 }
-let db
+// Execution never iterates over mirrored jobs or unconfirmed transfers.
+const linkedJobs=[],transfers=[]
+let workspace,handoff,db
+const deviceName=j=>j.linked?.owner==='docker'?'Docker':j.linked?'Android':mobile?'This phone':'This Docker'
+const remoteId=j=>j.linked?.uid||j.uid
+const visibleJobs=()=>[...jobs,...linkedJobs]
+const outputName=j=>j.linked||mobile?'Takechain-'+remoteId(j)+'.'+j.ext:j.output
+const onWorkspaceChange=rows=>{
+ linkedJobs.splice(0,linkedJobs.length,...rows)
+ if(initialized)draw()
+}
 // Separate, small IDB record so a pause can disarm recovery without copying video.
 async function runRecord(action,value){
  const tx=db.transaction('batch',action==='get'?'readonly':'readwrite')
@@ -1024,13 +1040,15 @@ async function runRecord(action,value){
 }
 async function store(){
  const tx=db.transaction('batch','readwrite')
- tx.objectStore('batch').put(jobs,'queue')
+ tx.objectStore('batch').put([...jobs,...transfers],'queue')
  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error)})
+ workspace?.changed()
 }
 async function restore(){
  db=await new Promise((ok,no)=>{const r=indexedDB.open('Takechain03',1);r.onupgradeneeded=()=>r.result.createObjectStore('batch');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})
  const list=await new Promise((ok,no)=>{const r=db.transaction('batch').objectStore('batch').get('queue');r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>no(r.error)})
  for(const j of list){
+ if(j.handoff){transfers.push(j);seq=Math.max(seq,j.id);continue}
  if(!['Waiting','Done','Paused','Canceled','Stopped'].includes(j.state)){j.state='Interrupted';j.phase=null;j.percent=null}
  jobs.push(j);seq=Math.max(seq,j.id)
  }
@@ -1039,16 +1057,18 @@ async function restore(){
 const displayed=new Map()
 function gallery(j){
  if(!j.output||displayed.has(j.uid))return displayed.get(j.uid)
- const row=node('div'),url=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
- const entry={row,url}
+ const object=j.output instanceof Blob
+ const row=node('div'),url=object?URL.createObjectURL(j.output):'/gallery/'+j.output
+ const entry={row,url,object,source:j.output}
  displayed.set(j.uid,entry)
  row.dataset.uid=j.uid
- const ext=j.ext,filename=mobile?'Takechain-'+j.uid+'.'+ext:j.output
+ const ext=j.ext,filename=outputName(j)
  if(j.mode==='sequence'){
   const duration=j.duration??j.shots.length*15
   row.append(node('strong','Full video · '+fmt(duration)+' · '+j.shots.length+(j.shots.length===1?' shot':' shots'),'movieLabel'))
  }
- const title=node('small','Job '+j.id+' · '+filename);row.append(title)
+ const title=node('small',(j.linked?deviceName(j)+' · ':'')+(j.archiveCopy?'Sogni backup':'Job '+j.id)+' · '+filename)
+ row.append(title)
  const tag=['mp4','webm','mov','m4v'].includes(ext)?'video':['jpg','jpeg','png','webp','gif','avif'].includes(ext)?'img':['mp3','wav'].includes(ext)?'audio':null
  entry.video=tag==='video';entry.image=tag==='img'
  if(tag){
@@ -1059,14 +1079,15 @@ function gallery(j){
   row.append(media)
  }
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
- else if(ext==='mp4')row.append(button('Save another copy',()=>save(j.output,filename,true)))
+ else if(ext==='mp4'||ext==='webm')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
  if(j.mode==='sequence'&&entry.video)addReview(row,{...j,durations:sequencePlan(j)},url,writerAccess,()=>reuse(j))
- rate(row,j)
+ if(!j.archiveCopy)rate(row,j)
+ if(j.linked&&!j.archiveCopy)row.append(button('Reuse settings',event=>reuse(j,event.currentTarget),'link'))
  if(['jpg','png','webp','mp4'].includes(ext))row.append(button('Reverse engineer',async()=>{
   try{
    let blob=j.output
-   if(!mobile){
+   if(!object){
     const response=await fetch(url,{redirect:'error'})
     if(!response.ok)throw Error('Could not open that result.')
     blob=await response.blob()
@@ -1146,12 +1167,13 @@ function meter(bar,items){
 function draw(){
  logQueue(jobs,running||serverBusy)
  $('queue').replaceChildren()
- const present=new Set(jobs.map(j=>j.uid))
+ const all=visibleJobs(),present=new Map(all.map(j=>[j.uid,j]))
  releaseShots(present)
- for(const [uid,entry] of displayed)if(!present.has(uid)){
+ for(const [uid,entry] of displayed)if(!present.has(uid)||present.get(uid).output!==entry.source){
+  closePreview(uid)
   releaseTile(entry.tile)
   entry.row.remove()
-  if(mobile)URL.revokeObjectURL(entry.url)
+  if(entry.object)URL.revokeObjectURL(entry.url)
   displayed.delete(uid)
  }
  const waiting=jobs.filter(pendingJob)
@@ -1170,8 +1192,22 @@ function draw(){
   groups.get(j.batchId).push(j)
  }
  $('summary').textContent=jobs.length?(jobs.length-waiting.length-canceled)+' of '+jobs.length+' completed · '+(canceled?canceled+' canceled · ':'')+waiting.reduce((n,j)=>n+j.shots.length-j.completed,0)+' renders left':'Add a draft or run it directly.'
- for(const j of jobs){
+ const shared=linkedJobs.filter(j=>!j.archiveCopy)
+ if(shared.length){
+  const done=shared.filter(j=>j.state==='Done').length
+  $('summary').textContent=(jobs.length?$('summary').textContent+' · ':'')+done+' of '+shared.length+' linked jobs completed'
+ }
+ for(const j of transfers){
+  if(linkedJobs.some(row=>row.linked.owner==='docker'&&row.linked.uid===j.uid))continue
+  const pending=node('div','','job')
+  pending.append(node('strong','Checking Docker · Job '+j.id),node('small','Waiting for confirmation. Reconnect to the same server.'))
+  $('queue').append(pending)
+ }
+ for(const j of all){
+ if(j.archiveCopy){gallery(j);continue}
  const row=node('div','','job')
+ row.dataset.uid=j.uid
+ if(j.linked)row.dataset.device=deviceName(j)
  const result=gallery(j)
  let heading=row
  const multi=j.mode==='sequence'&&j.shots.length>1
@@ -1182,8 +1218,8 @@ function draw(){
   summary.append(result.tile,heading)
   row.append(summary)
  }
- heading.append(node('strong','Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
- if(pendingJob(j)){
+ heading.append(node('strong',(j.linked?deviceName(j)+' · ':'')+'Job '+j.id+(j.paid?' · PAID · ':' · ')+(j.mode==='sequence'?(j.duration??j.shots.length*15)+' s · ':'')+j.state),node('small',j.shots[0]))
+ if(!j.linked&&pendingJob(j)){
   const off=j.disableNSFWFilter===true
   row.append(node('small',off?'Filter off requested':'Sensitive content filter on'))
   if(!active&&!busy&&editableFilter(j)&&off!==filterOff()){
@@ -1202,8 +1238,18 @@ function draw(){
   else if(j.phase&&(running||serverBusy))row.append(node('small',progressLabel(j),'jobPhase'))
   else if(j.state==='Waiting'&&!running&&!serverBusy)row.append(node('small','Ready · Tap Run batch to start'))
  }
+ if(j.linked){
+  if(pendingJob(j)){
+   const bar=node('progress')
+   bar.setAttribute('aria-label',deviceName(j)+' job '+j.id+' progress')
+   meter(bar,[j]);row.append(bar)
+   row.append(node('small',j.phase?progressLabel(j):'Managed on '+deviceName(j),'jobPhase'))
+  }else if(j.state==='Done'&&!j.output)row.append(node('small',j.linked.files.some(f=>f.slot==='output')?'Syncing result…':'Waiting for the original file…'))
+ }
  if(multi){
-  row.append(shotList(j,sequencePlan(j),result?.url,mobile,save))
+  let plan
+  try{plan=sequencePlan(j)}catch{plan=null}
+  if(plan)row.append(shotList(j,plan,result?.url,mobile||!!j.linked,save))
   if(result)row.append(button('Watch full video · '+fmt(j.duration??j.shots.length*15),()=>{
    tab('gallery')
    result.row.scrollIntoView({block:'center'})
@@ -1212,7 +1258,7 @@ function draw(){
  }
  const info=node('details');info.append(node('summary',j.model))
  if(j.visualStyle?.name)info.append(node('p','Style · '+j.visualStyle.name))
- if(j.mode==='workflow'&&j.remote&&pendingJob(j)){
+ if(!j.linked&&j.mode==='workflow'&&j.remote&&pendingJob(j)){
   if(j.approval)row.append(node('p','Sogni estimate · '+j.approval.totalEstimatedCapacityUnits+' '+j.approval.tokenType+' capacity units'))
   else if(j.waitingReason)row.append(node('p',j.waitingReason.replaceAll('_',' ')))
   if(!busy&&!serverBusy&&!protection.enabled()){
@@ -1234,6 +1280,11 @@ function draw(){
  for(const a of j.refs)info.append(node('p',a.tag+' · '+a.role+' · '+a.name))
  j.shots.forEach((s,i)=>info.append(node('p',(i+1)+' · '+(s||'Continue'))))
  row.append(info)
+ if(j.linked){
+  row.append(button('Reuse settings',event=>reuse(j,event.currentTarget),'link'))
+  $('queue').append(row)
+  continue
+ }
  if(canCancel(j)&&(!busy||running)){
   const actions=node('div','','cancelActions')
   const addCancel=(text,list,label)=>{
@@ -1249,18 +1300,19 @@ function draw(){
   row.append(actions)
  }
  if(!busy&&!serverBusy&&mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
- if(!confirm('Remove this job, its shots and the local result from Takechain? Published gallery videos stay on the phone.'))return
- jobs.splice(jobs.indexOf(j),1);await store();location.reload()
+ if(!confirm('Remove this job and its synced copies? Published gallery videos stay on the phone.'))return
+ jobs.splice(jobs.indexOf(j),1);await store();await workspace.forget(j.uid);draw()
  })))
  if(!busy&&!serverBusy&&!mobile&&j.state==='Done')row.append(button('Forget local copy',()=>lock(async()=>{
   if(!confirm('Remove this job, its shots and saved references from Docker? The finished export stays in the gallery folder.'))return
   await server('remove/'+j.uid)
  })))
  if(!busy&&!serverBusy&&j.state!=='Done')row.append(button('Remove',()=>lock(async()=>{
- if(mobile){jobs.splice(jobs.indexOf(j),1);await store()}else await server('remove/'+j.uid)
+ if(mobile){jobs.splice(jobs.indexOf(j),1);await store();await workspace.forget(j.uid)}else await server('remove/'+j.uid)
  })))
  $('queue').append(row)
  }
+ $('run').hidden=!waiting.length&&(shared.some(pendingJob)||!!transfers.length)
  $('run').textContent=serverBusy?'Running in Docker':!waiting.length?'Run current draft':waiting.some(j=>j.completed||j.state!=='Waiting')?'Resume batch':'Run batch'
  $('generateNow').disabled=$('run').disabled=$('add').disabled=!initialized||busy||serverBusy
  protection.controls()
@@ -1271,7 +1323,7 @@ function draw(){
  if(!$('backgroundState').hidden)$('backgroundState').textContent=stopping?'Finishing the batch…':mobile?
   'Rendering in the background. You can leave the app.'+(account.savedKey()===account.value()?'':' Save your key before the next run for restart recovery.'):
   'Docker is rendering. You can close this tab.'
- meter($('meter'),jobs)
+ meter($('meter'),[...jobs,...shared])
  $('statusLine').textContent=stopping?'Finishing the batch…':running||serverBusy?(directIds?$('directMessage').textContent:'●  Rendering · '+$('summary').textContent):''
  if(!$('history').hidden&&localSnapshot!==completedSnapshot())historyView()
  if(!$('output').children.length)$('emptyGallery').hidden=false;else $('emptyGallery').hidden=true
@@ -1389,24 +1441,28 @@ async function saveJob(j){
  await server('add',form)
  }
 }
-let running=false,directIds=null
+let running=false,directIds=null,awaitingDocker=false
 // Scope immediate generation to the persisted copies just created, including
 // after Docker replaces the in-memory queue with a fresh status response.
 function showDirectProgress(){
  const panel=$('directProgress')
  panel.hidden=!directIds
  if(!directIds)return
- const selected=jobs.filter(j=>directIds.has(j.uid))
- if(selected.length!==directIds.size){directIds=null;panel.hidden=true;return}
+ const selected=[...visibleJobs(),...transfers].filter(j=>directIds.has(remoteId(j)))
+ if(selected.some(j=>j.handoff)||selected.length!==directIds.size){
+  if(transfers.length||awaitingDocker){$('directMessage').textContent='Checking Docker…';$('directLink').textContent='View queue';$('directLink').onclick=()=>tab('queueTab');return}
+  directIds=null;panel.hidden=true;return
+ }
+ awaitingDocker=false
  meter($('directMeter'),selected)
  const unfinished=selected.filter(pendingJob)
  const step=unfinished.find(j=>j.phase)
- const complete=selected.every(j=>j.state==='Done')
- const active=running||serverBusy
+ const complete=selected.every(j=>j.state==='Done'&&(!j.linked||j.output))
+ const active=running||serverBusy||unfinished.some(j=>j.linked&&['Generating','Saving','Exporting','Waiting'].includes(j.state))
  const included=selected.filter(j=>j.state!=='Canceled')
  const completed=included.reduce((n,j)=>n+j.completed,0)
  const total=included.reduce((n,j)=>n+j.shots.length,0)
- $('directMessage').textContent=complete?'Saved to Gallery':!unfinished.length?batchResult(selected):selected.some(j=>j.approval)?'Review the cost in Queue.':active?
+ $('directMessage').textContent=complete?'Saved to Gallery':!unfinished.length&&selected.some(j=>j.linked&&j.state==='Done'&&!j.output)?'Syncing Docker result…':!unfinished.length?batchResult(selected):selected.some(j=>j.approval)?'Review the cost in Queue.':active?
   (completed===total?'Saving…':step?progressLabel(step):'Generating · '+completed+' of '+total+' renders complete'):
   $('msg').textContent||'Check the job in Queue.'
  $('directLink').textContent=complete?'View gallery':'View queue'
@@ -1456,7 +1512,7 @@ async function prepareBatch(apiKey,direct,collect,token,remaining){
  else for(const j of jobs)if(pendingJob(j))protection.check(j)
  await protection.verify(apiKey)
  let verifiedAt=Date.now()
- directIds=null;note('')
+ directIds=null;awaitingDocker=false;note('')
  if(remaining)directIds=new Set(remaining.map(j=>j.uid))
  else if(collect)directIds=new Set([collect.uid])
  else if(direct){
@@ -1479,6 +1535,17 @@ async function prepareBatch(apiKey,direct,collect,token,remaining){
  if(direct)await server('run-selected',JSON.stringify({uids:[...directIds]}),apiKey)
  else await server('run',null,apiKey)
  return
+ }
+ await pairing.ready
+ const fresh=j=>j.state==='Waiting'&&!j.completed&&!j.projectId&&!j.pendingSubmission&&!j.remote
+ if(pairing.renderOnDocker()&&!collect&&work.some(fresh)){
+  if(!work.every(fresh))throw Error('Resume existing jobs on this phone separately or use Generate now for a new Docker render.')
+  awaitingDocker=true
+  try{
+   const result=await handoff.send(work,apiKey,()=>pairing.renderOnDocker()&&account.value()===apiKey)
+   if(!result)awaitingDocker=false
+   return result
+  }catch(e){awaitingDocker=false;throw e}
  }
  if(token){
   const saved=await selection(token,work,account.savedKey()===apiKey?apiKey:'',direct,protection.enabled())
@@ -1627,16 +1694,41 @@ window.addEventListener('storage',e=>{
 })
 async function init(){
  $('generateNow').disabled=$('add').disabled=$('run').disabled=true
+ // Make Create and Models usable before restoring the queue or account.
+ // Until the worker confirms its spending policy, show only included models.
+ if(!mobile)catalogUI.setProtection(true)
+ $('tool').replaceChildren(...tools.map(n=>new Option(n,n)))
+ catalogLoaded(bundledModels)
+ const initial=picked()
  await account.ready
  await profileReady
- if(!mobile&&(await server('status')).loginRequired)void accessControls(account)
- const models=await (await fetch('models.json')).json()
- tools=await (await fetch('tools.json')).json()
- $('tool').replaceChildren(...tools.map(n=>new Option(n,n)));catalogLoaded(models);await startLibrary()
+ if(!mobile){
+  const state=await server('status')
+  if(state.loginRequired)void accessControls(account)
+  if(!protection.enabled()){
+   catalogUI.setProtection(false)
+   if(picked()===initial&&$('models').hidden&&!hasDraftText()&&!assets.length)catalogUI.useDefault('video')
+  }
+ }
+ await startLibrary()
  personaOptions()
- pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]).then(personaOptions),vault)
  if(mobile){await restore();pendingLearning();navigator.storage?.persist?.().catch(()=>{})}
- else{
+ workspace=setupDeviceWorkspace({mobile,jobs,onChange:onWorkspaceChange,backups:phoneBackups,
+  history:historyExchange(()=>({wallet:historyWallet,epoch:historyGeneration}),rows=>{
+   const known=new Set(remote.map(row=>row.uid))
+   const incoming=rows.map(projectRecord).filter(row=>!known.has(row.uid))
+   if(incoming.length)mergeAccount(incoming)
+  })})
+ if(mobile)handoff=setupHandoff({workspace,jobs,transfers,store,draw,status:text=>{
+  status(text);note(text)
+  if(text.includes('can close'))flash(text)
+ }})
+ else window.addEventListener('workspaceupdated',()=>{
+  // A paired phone may have started the worker since our last local action.
+  if(!serverBusy&&!busy)void server('status').catch(()=>{})
+ })
+ pairing=setupPairing(()=>Promise.all([library?.refresh(),saved.refresh()]).then(personaOptions),vault,workspace)
+ if(!mobile){
  const poll=async()=>{try{if(!busy&&serverBusy)await server('status')}catch{status('Reconnecting to Docker…')}finally{setTimeout(poll,1700)}}
  setTimeout(poll,1700)
  }
@@ -1697,6 +1789,7 @@ function tab(name){
  }
  for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==name
  for(const b of document.querySelectorAll('[data-tab]')){b.classList.toggle('selected',b.dataset.tab===name);b.setAttribute('aria-current',b.dataset.tab===name?'page':'false')}
+ if(['history','queueTab','gallery'].includes(name)&&workspace?.active())workspace.changed()
  if(name==='history'){
   historyView()
   if(account.value())void syncHistory()
@@ -1868,7 +1961,7 @@ async function saveHistoryPrompt(j){
  if(busy)return flash('Wait for the current operation to finish.')
  const epoch=historyGeneration
  try{
-  const job=j.origin?jobs.find(x=>x.remote===j.id||x.projectIds?.includes(j.id))||await remoteSettings(j,undefined,false):j
+  const job=j.origin?visibleJobs().find(x=>!x.archiveCopy&&(x.remote===j.id||x.projectIds?.includes(j.id)))||await remoteSettings(j,undefined,false):j
   if(epoch!==historyGeneration||busy)return
   const cloud=job.mode==='workflow'
   const shots=cloud?[workflowText(job.params)]:job.shots
@@ -2069,10 +2162,10 @@ function mountResult(container,j){
  const info=details(j)
  if(!j.output||!['image','video'].includes(info.media))return
  const el=node(info.media==='image'?'img':'video')
- const url=mobile?URL.createObjectURL(j.output):'/gallery/'+j.output
+ const url=mobile||j.linked?URL.createObjectURL(j.output):'/gallery/'+j.output
  el.src=url;el.controls=el.playsInline=true;el.preload='metadata';el.loading='lazy'
  container.append(el);rate(container,j)
- return ()=>{el.pause?.();el.removeAttribute('src');if(mobile)URL.revokeObjectURL(url)}
+ return ()=>{el.pause?.();el.removeAttribute('src');if(mobile||j.linked)URL.revokeObjectURL(url)}
 }
 // Remember new completions even when Docker finishes while the tab is closed.
 // The queue never receives a learning profile or any feedback.
@@ -2126,6 +2219,7 @@ function resetCreate(){
  flash('Create form reset.')
 }
 function installUI(){
+ setupUpdates()
  layout=studioLayout({$,mobile,assets,tab,flash,lock,addReferences,vault})
  setupDiagnostics()
  observeRequests(logEvent)
@@ -2151,6 +2245,9 @@ function installUI(){
  protection=spendingProtection({mobile,catalogUI,redraw:draw,account:()=>account,flash,locked:()=>busy||serverBusy||makingSheet||previewing||running})
  $('protectedMode').onclick=()=>{tab('settings');$('spendingPanel').scrollIntoView({block:'center'})}
  $('browseModel').onclick=()=>tab('models')
+ $('activeModel').onclick=e=>{
+  if(e.target===$('activeModel'))$('browseModel').click()
+ }
  $('viewIncluded').onclick=()=>{
   $('includedOnly').checked=true
   tab('models')
@@ -2205,7 +2302,7 @@ function installUI(){
   }
  }})
  learning=setupLearning({scope:()=>profile,flash})
- links=generationLinks({jobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
+ links=generationLinks({jobs,linked:()=>linkedJobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
  reverse=setupReverse({run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,locked:()=>busy,flash})
  $('reverseOpen').onclick=()=>reverse.open()
  capture=setupStyleCapture({analyze:analyzeCapture,test:testCapture,save:saveCapture,locked:()=>busy||makingSheet||previewing,flash})
@@ -2404,6 +2501,7 @@ async function syncHistory(){
    flows.status==='rejected'?'Refresh history to retry.':''].join(' ').trim()
  }finally{
   if(historySync===request){
+   if(historyWallet)workspace?.changed()
    historySync=null
    $('sync').disabled=false
   }
@@ -2443,7 +2541,20 @@ async function remoteSettings(j,signal,withReferences=true){
   getArchivedResult:jobId=>getArchivedResult(j.id,jobId,signal,c.account?.currentAccount?.walletAddress)})
 }
 async function restoredJob(j,signal){
- const local=j.origin&&j.onlyRender&&j.record?.jobs?.length>1?null:j.origin?jobs.find(x=>x.remote===j.id||x.projectId===j.id||x.projectIds?.includes(j.id)):j
+ let local=j.origin&&j.onlyRender&&j.record?.jobs?.length>1?null:j.origin?visibleJobs().find(x=>!x.archiveCopy&&(x.remote===j.id||x.projectId===j.id||x.projectIds?.includes(j.id))):j
+ if(local?.linked){
+  const source=local
+  local={...source,refs:[],board:[]}
+  for(const [kind,list] of [['ref','refs'],['board','board']]){
+   for(const [index,ref] of (source[list]||[]).entries()){
+    signal.throwIfAborted()
+    const slot=kind+index
+    let file
+    if(source.linked.files.some(f=>f.slot===slot))file=await workspace.read(source,slot)
+    local[list].push({...ref,file})
+   }
+  }
+ }
  if(!local)return remoteSettings(j,signal)
  const item=await originalFiles(local,mobile,signal,sameInput)
  if(local.board?.length){
@@ -2594,7 +2705,7 @@ $('importResult').onchange=async event=>{
   await reuse(item)
  }catch(e){flash(safe(e))}
 }
-function completedSnapshot(){return jobs.filter(j=>j.state==='Done').map(j=>j.uid).join(',')}
+function completedSnapshot(){return visibleJobs().filter(j=>j.state==='Done').map(j=>j.uid+!!j.output).join(',')}
 let previewList=new AbortController()
 // Only resolve signed URLs near the viewport. Keep at most two visible
 // project lookups in flight and drop work queued for a previous list.
@@ -2681,10 +2792,10 @@ function historyView(){
  list.replaceChildren()
  resetHistoryPreviews()
  localSnapshot=completedSnapshot()
- const rows=[...jobs.filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
+ const rows=[...visibleJobs().filter(j=>j.state==='Done').reverse(),...remote].filter(j=>{
  if(mediaFilter!=='all'&&(j.mode==='sequence'||!j.origin&&isVideo(j)?'video':!j.origin&&isImage(j)?'image':j.media)!==mediaFilter&&
     !j.artifacts?.some(a=>jobKind(a)===mediaFilter))return false
- if(scope==='local'&&j.origin||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
+ if(scope==='local'&&(j.origin||j.linked)||scope==='linked'&&!j.linked||scope==='remote'&&!j.origin||scope==='workflow'&&j.mode!=='workflow')return false
  return [labelOf(j),j.id,j.model,j.identity,j.personaText,j.record?.appSource,...j.shots,...(j.projectIds||[])].join(' ').toLowerCase().includes(q)
  }).sort((a,b)=>(b.finished||b.created||0)-(a.finished||a.created||0))
  const visible=new Set(rows.map(j=>j.uid))
@@ -2693,7 +2804,7 @@ function historyView(){
  for(const j of rows){
  const card=node('article','','record'),head=node('div','','row'),meta=node('div','','meta'),body=node('div'),foot=node('div','','row')
  const local=!j.origin,time=j.finished||j.created
- meta.append(node('small',(local?'Takechain':j.origin==='workflow'?'Workflow':'Sogni')+' · '+j.state+(j.mode==='sequence'?' · '+(j.duration??j.shots.length*15)+'s':''),'stamp'),node('h3',labelOf(j)),node('p',j.shots[0]||'No prompt'),node('small',time?new Date(time).toLocaleString():'Earlier generation','stamp'))
+ meta.append(node('small',(j.linked?deviceName(j):local?'Takechain':j.origin==='workflow'?'Workflow':'Sogni')+' · '+j.state+(j.mode==='sequence'?' · '+(j.duration??j.shots.length*15)+'s':''),'stamp'),node('h3',labelOf(j)),node('p',j.shots[0]||'No prompt'),node('small',time?new Date(time).toLocaleString():'Earlier generation','stamp'))
  if(j.visualStyle?.name)meta.append(node('small','Style · '+j.visualStyle.name,'stamp'))
  if(j.origin==='remote')meta.append(node('small',(j.media?j.media.toUpperCase()+' · ':'')+j.id,'stamp'))
  head.append(meta);card.append(head,body,foot)
@@ -2707,9 +2818,11 @@ function historyView(){
    if(mobile&&['mp4','webm'].includes(j.ext))foot.append(button('Save another copy',()=>save(j.output,'Takechain-'+j.uid+'.'+j.ext,true)))
    else if(!mobile&&url){
     const download=node('a',isImage(j)?'Download image':'Download video')
-    download.href=url;download.download=j.output;foot.append(download)
+    download.href=url;download.download=outputName(j);foot.append(download)
    }
   }
+ }else if(j.linked&&!j.output){
+  body.textContent=j.linked.files.some(f=>f.slot==='output')?'Syncing result…':'Waiting for the original file…'
  }else{
   if(activePreviews.get(j.uid)?.signature)closePreview(j.uid)
   if(activePreviews.has(j.uid))body.append(activePreviews.get(j.uid).panel)
@@ -2730,6 +2843,12 @@ function historyView(){
    }catch{if(!signal.aborted)panel.textContent='Could not load this result. Try Refresh history.'}
   })
   foot.append(view)
+ }
+ if(j.archiveCopy){
+  const original=remote.find(row=>j.remote===row.id||j.projectIds?.includes(row.id))
+  if(original)foot.append(button('Reuse settings',event=>reuse(original,event.currentTarget),'primary'))
+  list.append(card)
+  continue
  }
  foot.append(button('Reuse settings',event=>reuse(j,event.currentTarget),'primary'))
  const saveActions=node('div','','savedHistory')

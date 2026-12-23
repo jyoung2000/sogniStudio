@@ -27,3 +27,7 @@
  select.workflowPicker optgroup option {font-size:15px;color:var(--ink)}
  @media(hover:hover){select.workflowPicker option:hover{background:var(--subtle)}}
 }
+label[for=cloudModel],label[for=workflow],label[for=modelWorkflow],#workflowRow,#workflow,#modelWorkflow,#activeModel,#browseModel {cursor:pointer}
+dialog.workflowChoices {width:min(92vw,420px);max-height:75vh;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);overflow:auto}
+.workflowChoices button {display:block;width:100%;min-height:44px;text-align:left;color:var(--ink);background:var(--surface)}
+.workflowChoices [aria-pressed=true] {color:var(--action);background:var(--tint)}

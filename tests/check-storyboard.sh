@@ -12,8 +12,12 @@ wait_for_worker() {
 }
 bash bundle.sh
 python -u tests/desktop-studio.py
+python -u tests/model-opening.py
+python -u tests/workflow-icons.py
 python -u tests/pair-gateway.py
 python -u tests/pair-ui.py
+python -u tests/workspace-sync.py
+python -u tests/workspace-ui.py
 export TEST_DIR="$(mktemp -d)"
 export DATA_DIR="$TEST_DIR/data" FFMPEG="${FFMPEG:-ffmpeg}"
 ffmpeg -loglevel error -f lavfi -i testsrc2=s=320x180:r=24 -f lavfi -i sine=frequency=440 -t 15.083 -c:v libx264 -c:a aac "$TEST_DIR/test.mp4"

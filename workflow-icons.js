@@ -67,13 +67,57 @@ function icon(path){
  return svg
 }
 
+// A label normally just focuses a select. Older WebViews lack showPicker,
+// so offer the same options in a short-lived dialog for label taps there.
+function activatePicker(event,select){
+ if(select.contains(event.target)||select.disabled)return
+ select.focus({preventScroll:true})
+ try{
+  select.showPicker()
+  event.preventDefault()
+  return
+ }catch{ /* Older WebViews can still open the select directly. */ }
+ const dialog=document.createElement('dialog')
+ if(!dialog.showModal)return
+ event.preventDefault()
+ dialog.className='workflowChoices'
+ dialog.setAttribute('aria-label',select.labels?.[0]?.textContent||'Workflow')
+ const item=(title,choose)=>{
+  const button=document.createElement('button')
+  button.type='button'
+  button.textContent=title
+  button.onclick=()=>{dialog.close();choose()}
+  dialog.append(button)
+  return button
+ }
+ item('Cancel',()=>{})
+ for(const option of select.options){
+  if(option.matches(':disabled'))continue
+  const button=item(option.text,()=>{
+   if(select.disabled||!select.contains(option)||option.matches(':disabled')||option.selected)return
+   select.value=option.value
+   for(const name of ['input','change'])select.dispatchEvent(new Event(name,{bubbles:true}))
+  })
+  button.setAttribute('aria-pressed',String(option.selected))
+ }
+ dialog.onclose=()=>dialog.remove()
+ document.body.append(dialog)
+ dialog.showModal()
+}
+
 // Leave the real select in charge of keyboard, accessibility, focus, locking,
 // selection events and the current value. Rebuilt catalogs replace its options.
 export function setupWorkflowIcons(){
+ const cloud=document.getElementById('cloudModel')
+ cloud?.labels?.[0]?.addEventListener('click',event=>activatePicker(event,cloud))
  const custom=CSS.supports('appearance','base-select')&&'HTMLSelectedContentElement' in window
  for(const id of ['workflow','modelWorkflow','defaultVideoWorkflow','defaultImageWorkflow']){
   const select=document.getElementById(id)
   if(!select||select.hasAttribute('data-workflow-icons'))continue
+  // A native label click only focuses the select in some browsers. Treat
+  // the visible label and the space beside it as part of the picker.
+  const hit=id==='workflow'?document.getElementById('workflowRow'):select.labels?.[0]
+  hit?.addEventListener('click',event=>activatePicker(event,select))
   select.dataset.workflowIcons=custom?'svg':'text'
   if(custom)select.classList.add('workflowPicker')
   // Some WebViews stop cloning the selected option after replaceChildren.
