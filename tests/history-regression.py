@@ -56,7 +56,23 @@ window.fetch=async(url,init)=>{
  if(u.pathname.startsWith('/archive-inputs/'))return Response.json({items:[]})
  if(u.pathname.startsWith('/archive-result/')){
   if(new Headers(init.headers).get('x-takechain')!=='1')problems.push('missing backup header')
-  await new Promise(ok=>window.releasePreview=ok)
+  // Filters can cancel an earlier request before the image row is
+  // visible. Match fetch cancellation and expose only a live read to sync.
+  await new Promise((ok,fail)=>{
+   const {signal}=init
+   function release(){
+    signal.removeEventListener('abort',cancel)
+    if(window.releasePreview===release)delete window.releasePreview
+    ok()
+   }
+   function cancel(){
+    if(window.releasePreview===release)delete window.releasePreview
+    fail(new DOMException('Canceled','AbortError'))
+   }
+   if(signal.aborted)return cancel()
+   window.releasePreview=release
+   signal.addEventListener('abort',cancel,{once:true})
+  })
   const canvas=document.createElement('canvas')
   canvas.width=32;canvas.height=24
   const blob=await new Promise(ok=>canvas.toBlob(ok))
