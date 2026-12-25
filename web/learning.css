@@ -21,3 +21,9 @@
 #learningList p{margin:6px 0;line-height:1.45;color:#e6e4ed;white-space:normal}
 #learningList blockquote{padding-left:10px;border-left:2px solid var(--accent);margin:8px 0}
 #learningList button{width:auto;background:none;color:#efa9a9;padding:11px 0;font-size:13px}
+#teachPanel #teachSave{background:var(--action);color:white}
+#teachPanel #teachStatus{color:var(--action)}
+#teachPanel #teachCheck{padding:6px 0;white-space:normal}
+#teachExamples{padding:12px;border-radius:10px;background:var(--subtle);font-size:13px;max-height:34vh;overflow:auto;overflow-wrap:anywhere}
+#teachExamples p{white-space:pre-line;line-height:1.5;margin:5px 0 14px}
+#teachExamples p:last-child{margin-bottom:0}

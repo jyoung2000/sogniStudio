@@ -98,6 +98,18 @@ with sync_playwright() as pw:
         return calls[-1]
 
     assert improve()['memory']['prefer'][0]['feedback'] == 'Keep the rim light'
+    fill('#s0', 'The boat glides left past the last pier.')
+    if not page.is_visible('#teachPanel summary'):
+        click('#openWriter')
+    click('#teachPanel summary')
+    expect(loc('#teachBefore')).to_have_value('New boat at sunset')
+    expect(loc('#teachAfter')).to_have_value('The boat glides left past the last pier.')
+    fill('#teachWhy', 'Give travel direction. api_key=discard-this')
+    click('#teachSave')
+    expect(loc('#teachStatus')).to_contain_text('Lesson saved')
+    assert improve()['memory']['corrections'] == [{
+        'before':'New boat at sunset','preferred':'The boat glides left past the last pier.',
+        'why':'Give travel direction.'}]
     click('#account')
     page.uncheck('#learningShare')
     click('#closeKey')

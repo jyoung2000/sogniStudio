@@ -11,7 +11,7 @@
     "yazl": "3.3.1"
   },
   "scripts": {
-    "test": "node --test tests/remote-access.cjs tests/asset-store.cjs tests/workspace-server.cjs tests/docker-adoption.cjs tests/catalog-writer.mjs tests/text-video.mjs tests/render-monitor.mjs tests/queue-recovery.mjs tests/writer-server.cjs tests/content-filter.mjs tests/cloud-runtime.mjs tests/history-media.mjs tests/archive-sync.cjs tests/archived-result.mjs tests/hosted-mcp.mjs tests/storyboard.mjs tests/h3-director.mjs tests/screenwriter.mjs tests/continuity.mjs tests/image-references.mjs && node tests/sequences.mjs",
+    "test": "node --test tests/remote-access.cjs tests/asset-store.cjs tests/workspace-server.cjs tests/docker-adoption.cjs tests/catalog-writer.mjs tests/text-video.mjs tests/render-monitor.mjs tests/queue-recovery.mjs tests/writer-server.cjs tests/content-filter.mjs tests/cloud-runtime.mjs tests/history-media.mjs tests/archive-sync.cjs tests/archived-result.mjs tests/hosted-mcp.mjs tests/storyboard.mjs tests/h3-director.mjs tests/screenwriter.mjs tests/continuity.mjs tests/remake.mjs tests/image-references.mjs && node tests/sequences.mjs",
     "setup:writer": "npm ci --prefix tooling && npm run setup --prefix tooling",
     "test:writer": "npm test && npm test --prefix tooling && bash tests/check-storyboard.sh"
   }

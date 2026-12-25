@@ -613,6 +613,13 @@ public class Main extends Activity {
    if(working&&trustedDocument&&web==kept)inform(app,message,true);
   }
 
+  @JavascriptInterface public void shotEdit(final String ref,final String job,final String key,final String token,final String body){
+   if(!trustedDocument||web!=kept)return;
+   new Thread(new Runnable(){public void run(){
+    final String script=ShotEdit.request(ref,job,key,token,body);
+    runOnUiThread(new Runnable(){public void run(){if(trustedDocument&&web==kept)web.evaluateJavascript(script,null);}});
+   }}).start();
+  }
   // The WebView can only request discovery, account info and quotes here.
   @JavascriptInterface public void hostedRead(final String id,final String key,final String body,final String session,final String version){
    if(!trustedDocument||web!=kept)return;
@@ -632,7 +639,7 @@ public class Main extends Activity {
      h.setInstanceFollowRedirects(false);h.setUseCaches(false);
      h.setConnectTimeout(15000);h.setReadTimeout(30000);h.setRequestMethod("POST");
      h.setRequestProperty("Authorization","Bearer "+key);
-     h.setRequestProperty("User-Agent","Takechain/0.39 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.40 Android");
      h.setRequestProperty("Content-Type","application/json");
      h.setRequestProperty("Accept","application/json, text/event-stream");
      h.setRequestProperty("MCP-Protocol-Version",version);
@@ -672,7 +679,7 @@ public class Main extends Activity {
      h.setConnectTimeout(20000);h.setReadTimeout(chat?600000:60000);h.setInstanceFollowRedirects(false);
      if(chat)h.setRequestProperty("X-Sogni-Nonstream-Keepalive","true");
      h.setRequestMethod(method);h.setRequestProperty("Content-Type",mime);
-     h.setRequestProperty("User-Agent","Takechain/0.39 Android");
+     h.setRequestProperty("User-Agent","Takechain/0.40 Android");
      SogniHeaders.apply(h,key,idempotencyKey);
      if(!body.isEmpty()){
       byte[] data=body.getBytes("UTF-8");
@@ -719,14 +726,19 @@ public class Main extends Activity {
   @JavascriptInterface public void startCopy(String name)throws IOException{startOutput(name,true);}
   private void startOutput(String name,boolean copy)throws IOException{
    explicitCopy=copy;
-   if(!name.matches("[A-Za-z0-9-]+[.](mp4|webm)"))throw new IOException();
+   if(!name.matches("[A-Za-z0-9-]+[.](mp4|webm|jpg)"))throw new IOException();
    discardPending();
-   ContentValues cv=new ContentValues();cv.put("_display_name",name);cv.put("mime_type",name.endsWith(".webm")?"video/webm":"video/mp4");cv.put("relative_path","Movies/Takechain");cv.put("is_pending",1);
+   boolean image=name.endsWith(".jpg");
+   ContentValues cv=new ContentValues();
+   cv.put("_display_name",name);
+   cv.put("mime_type",image?"image/jpeg":name.endsWith(".webm")?"video/webm":"video/mp4");
+   cv.put("relative_path",image?"Pictures/Takechain":"Movies/Takechain");
+   cv.put("is_pending",1);
    try{
-    uri=app.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
+    uri=app.getContentResolver().insert(image?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);
     if(uri==null)throw new IOException("Gallery unavailable");
     OutputStream output=app.getContentResolver().openOutputStream(uri);
-    if(output==null)throw new IOException("Could not open video");
+    if(output==null)throw new IOException("Could not open media");
     stream=new DigestOutputStream(output,ArchiveStore.digest());
    }catch(IOException|RuntimeException e){discardPending();throw e;}
   }

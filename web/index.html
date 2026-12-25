@@ -181,6 +181,17 @@
 <label for=genre>Style</label><select id=genre><option>Follow my prompt</option><option>Cinematic</option><option>Naturalistic documentary</option><option>Stylized animation</option><option>Music video</option><option>Product photography</option><option>Editorial portrait</option></select>
 <button id=writerSearch class=link>Web search</button><div id=webSources></div>
 <textarea rows=2 id=writerNotes aria-label="Additional direction" placeholder="Optional notes on camera, pacing or dialogue…"></textarea>
+<details id="teachPanel"><summary>Teach Screenwriter</summary>
+<small id="teachTarget"></small>
+<label>Earlier wording (optional)<textarea id="teachBefore" rows="2" maxlength="8192" placeholder="The camera follows the cyclist."></textarea></label>
+<label>Preferred wording<textarea id="teachAfter" rows="3" maxlength="8192" placeholder="Track beside the cyclist at handlebar height. Keep the horizon level."></textarea></label>
+<label>What should carry over? (optional)<textarea id="teachWhy" rows="2" maxlength="180" placeholder="Specify camera height and direction."></textarea></label>
+<div class="swGrid"><button id="teachLoad" type="button">Use current prompt</button><button type="button" id="teachSave" class="primary">Save lesson</button></div>
+<small id="teachStatus" role="status"></small>
+<small>Saves a short text excerpt on this device. Settings → Prompt learning controls sharing, pause and deletion. No training charge.</small>
+<button type="button" id="teachCheck" class="link">Preview examples for this draft</button>
+<div id="teachExamples" hidden></div>
+</details>
 <div class=writerTools><details id=directionSettings><summary>Camera &amp; continuity</summary>
 <div class=swGrid>
 <label>Creativity<select id=creativity><option>Faithful</option><option>Balanced</option><option>Expressive</option></select></label>
@@ -238,7 +249,7 @@
 <div id=shots></div>
 <div id=promptActions>
 <button id=mention title="Mention a reference" aria-label="Mention a reference">@</button>
-<button id=reverseOpen data-icon=film title="Reverse engineer an image or video" aria-label="Reverse engineer an image or video">From media</button>
+<button id=reverseOpen data-icon=film title="Recreate an image or scene, or extract a prompt" aria-label="From media · Remake an image or scene">From media</button>
 <button id=openWriter data-icon=spark aria-controls=assistant aria-expanded=false>Screenwriter</button>
 </div></div>
 </div></div></div>
@@ -382,10 +393,11 @@
 </details>
 </article>
 <article id=appUpdates hidden>
-<div class=spread><h2>Updates</h2><small><span id=updatePlatform></span> · Version <span id=updateVersion>0.39</span></small></div>
+<div class=spread><h2>Updates</h2><small><span id=updatePlatform></span> · Version <span id=updateVersion>0.40</span></small></div>
+<p>These links open the stable GitHub release. It may be older than this preview.</p>
 <div id=updateActions>
-<button id=downloadUpdate hidden>Download latest update</button>
-<a id=downloadDocker href="https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain-docker.tar.gz" target=_blank rel="noopener noreferrer" title="Download the latest Docker archive from GitHub" hidden>Download latest update</a>
+<button id=downloadUpdate hidden>Download stable release</button>
+<a id=downloadDocker href="https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain-docker.tar.gz" target=_blank rel="noopener noreferrer" title="Download the latest Docker archive from GitHub" hidden>Download stable release</a>
 <a id=downloadApk href="https://github.com/jyoung2000/sogniStudio/releases/latest/download/Takechain.apk" target=_blank rel="noopener noreferrer" title="Download the latest Android APK from GitHub" hidden>Android APK</a>
 </div>
 <p id=updateStatus role=status></p>

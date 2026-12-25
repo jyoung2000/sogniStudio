@@ -71,7 +71,7 @@ with sync_playwright() as pw:
       }
     }""")
     click('#expandShots')
-    p.wait_for_function('!!window.draft')
+    expect(loc('#writerStatus')).to_contain_text('Review your 4 shots')
     assert p.evaluate("""()=>{
      const parts=draft[1].content
      const brief=JSON.parse(parts.find(x=>x.type==='text'&&x.text.startsWith('{')).text)

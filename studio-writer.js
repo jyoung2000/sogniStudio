@@ -1,3 +1,4 @@
+import {prepareStill as resize} from './remake.mjs'
 import {complete,sampleVideo,referencePictures,anatomy,continuityCheck,h3Direction} from './screenwriter.js'
 import {reviewSamples} from './review-joins.mjs'
 import {directorNotes,validateBoard} from './storyboard.mjs'
@@ -18,20 +19,6 @@ const input=(label,element)=>{const el=document.createElement('label');el.append
 function button(label,click,cls=''){
  const b=document.createElement('button')
  b.textContent=label;b.onclick=click;b.className=cls;return b
-}
-async function resize(file){
- if(!file?.size||file.size>32*1024**2||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP up to 32 MB.')
- const bitmap=await createImageBitmap(file)
- try{
-  const canvas=document.createElement('canvas')
-  const scale=Math.min(1,1536/Math.max(bitmap.width,bitmap.height))
-  canvas.width=Math.max(1,Math.round(bitmap.width*scale))
-  canvas.height=Math.max(1,Math.round(bitmap.height*scale))
-  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height)
-  const data=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.94))
-  if(!data?.size||data.size>8*1024**2)throw Error('Cannot prepare this still.')
-  return new File([data],'storyboard.jpg',{type:data.type})
- }finally{bitmap.close()}
 }
 export function setupWriter({lock,enabled,plan,context,generate,key,active,refresh,frame}){
  let cards=[],urls=[],previousLayout='',focused

@@ -32,15 +32,48 @@ function terms(text){
   .filter(w=>w.length>1&&!['the','of','to','and','in','with','for','an','on','is','it','at'].includes(w)))
 }
 
+// Keep the changed passage even when the correction is near the end of a
+// long screenplay. Redact both versions before finding the first difference.
+function correction(before,text,feedback){
+ const a=excerpt(before,8192),b=excerpt(text,8192),note=excerpt(feedback,180)
+ if(!b)throw Error('Enter the wording you want Screenwriter to learn.')
+ if(a===b&&!note)throw Error('Change the wording or add a lesson first.')
+ let i=0
+ while(i<a.length&&a[i]===b[i])i++
+ const start=Math.max(0,i-70)
+ const clip=value=>value.slice(start,start+320).trim()
+ return {before:a===b?'':clip(a),text:clip(b),feedback:note}
+}
+
+function matchingLessons(items,keywords){
+ const score=item=>{
+  const words=terms([item.before,item.text,item.feedback].join(' '))
+  let n=0
+  for(const w of keywords)if(words.has(w))n++
+  return n/Math.sqrt(Math.max(1,keywords.size*words.size))
+ }
+ return items.filter(i=>i.kind==='lesson').map(i=>({i,score:score(i)}))
+  .sort((a,b)=>b.score-a.score||b.i.created-a.i.created).slice(0,2)
+  .map(({i})=>({before:i.before||undefined,preferred:i.text,why:i.feedback||undefined}))
+}
+
 // Aggregate votes for equivalent prompts without conflating individual outputs.
 // A tied prompt has no trustworthy direction. An unrated job isn't a success.
 function selectExamples(profile,{model,media,text}){
  if(!profile.share||profile.paused||!model||!['image','video'].includes(media))return
  const key=s=>s.toLowerCase().replace(/\s+/g,' ').trim()
  const query=key(excerpt(text,900)),keywords=terms(query)
+ const items=profile.items.filter(item=>item.model===model&&item.media===media&&item.text)
+ const result={}
+ const superseded=new Set()
+ for(const item of items)if(item.kind==='lesson'&&item.before)superseded.add(key(item.before))
+ for(const lesson of matchingLessons(items,keywords)){
+  const corrections=[...(result.corrections||[]),lesson]
+  if(JSON.stringify({corrections}).length<=1800)result.corrections=corrections
+ }
  const groups=new Map()
- for(const item of profile.items){
-  if(item.model!==model||item.media!==media||!item.text)continue
+ for(const item of items){
+  if(item.kind==='lesson'||superseded.has(key(item.text)))continue
   const id=key(item.text),group=groups.get(id)||{votes:0}
   const bucket=item.vote>0?'prefer':item.vote<0?'avoid':'unrated'
   group.votes+=item.vote||0
@@ -68,7 +101,6 @@ function selectExamples(profile,{model,media,text}){
   ranked.push({bucket,item,score})
  }
  ranked.sort((a,b)=>b.score-a.score||b.item.created-a.item.created)
- const result={}
  for(const bucket of ['prefer','avoid','unrated']){
   for(const entry of ranked){
    if(entry.bucket!==bucket)continue
@@ -117,6 +149,7 @@ function remember(data,item,action,value){
  const index=data.items.findIndex(i=>i.id===item.id)
  const prev=data.items[index]
  const next={...item,vote:prev?.vote||0,feedback:prev?.feedback||''}
+ if(item.kind==='lesson')next.feedback=item.feedback
  if(prev){
   for(const field of ['model','media','notes','text'])if(!next[field])next[field]=prev[field]
   next.created=prev.created
@@ -127,7 +160,7 @@ function remember(data,item,action,value){
  if(index>=0)data.items.splice(index,1)
  data.items.unshift(next)
  let rated=0,other=0
- data.items=data.items.filter(row=>row.vote||row.feedback?++rated<=ratingLimit:++other<=historyLimit)
+ data.items=data.items.filter(row=>row.kind==='lesson'||row.vote||row.feedback?++rated<=ratingLimit:++other<=historyLimit)
 }
 
 const icon='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 10h4v11H3zM7 10c3-2 5-5 5-8 4 0 4 4 3 7h4q3 0 2 4l-2 6q-.5 2-3 2H7z"/></svg>'
@@ -138,7 +171,7 @@ export function setupLearning({scope,flash=()=>{}}){
  let profile,active,hinted=false,revision=0,reset=0
  if(settings)settings.innerHTML=`
   <div class="spread"><h2>Prompt learning</h2><small id="learningCount" role="status"></small></div>
-  <p>Rate individual results to tell Director and Screenwriter what works for each model. New profiles use selected examples in AI requests by default. Turn this off to keep examples on this device.</p>
+  <p>Teach a correction in Screenwriter or rate individual results. Lessons are kept separately for each model. New profiles use selected examples in AI requests by default. Turn this off to keep examples on this device.</p>
   <details id="learningReview">
    <summary>Review stored examples</summary>
    <small>Keep up to ${ratingLimit} rated or annotated examples and ${historyLimit} other recent examples. Forgetting an example also removes its rating and note.</small>
@@ -178,8 +211,9 @@ export function setupLearning({scope,flash=()=>{}}){
     row.append(el)
     return el
    }
-   add('small',[label(item),item.media,item.kind,item.vote>0?'Thumbs up':item.vote<0?'Thumbs down':'Unrated'].filter(Boolean).join(' · '))
-   add('p',item.text||'No prompt available')
+   add('small',[label(item),item.media,item.kind,item.kind==='lesson'?'Saved correction':item.vote>0?'Thumbs up':item.vote<0?'Thumbs down':'Unrated'].filter(Boolean).join(' · '))
+   if(item.before)add('small','Before · '+item.before)
+   add('p',(item.kind==='lesson'?'Preferred · ':'')+(item.text||'No prompt available'))
    if(item.notes)add('small',item.notes)
    if(item.feedback)add('blockquote',item.feedback)
    const forget=add('button','Forget')
@@ -248,6 +282,31 @@ export function setupLearning({scope,flash=()=>{}}){
   }
  }
  const refresh=()=>update()
+ async function teach({model,media,before,text,feedback,edits}){
+  const owner=scope(),started=reset
+  if(!owner||owner!==active||!profile)throw Error('Wait for the current learning profile to load.')
+  model=excerpt(model,180)
+  if(!model||!['image','video'].includes(media))throw Error('Choose a generation model for this lesson.')
+  const changes=edits||[{before,text,feedback}]
+  if(!changes.length||changes.length>41)throw Error('Choose up to 40 shots and their continuity note.')
+  const lessons=changes.map(c=>({kind:'lesson',model,media,...correction(c.before,c.text,c.feedback),
+   id:'lesson/'+crypto.randomUUID(),created:Date.now()}))
+  let written=false,sharing=false
+  await update(data=>{
+   if(owner!==scope()||started!==reset||data.paused)return false
+   sharing=data.share
+   for(const lesson of lessons){
+    // The latest revision supersedes a conflicting correction on the same input.
+    data.items=data.items.filter(i=>!(i.kind==='lesson'&&i.model===model&&i.media===media&&
+     (lesson.before?i.before===lesson.before:!i.before&&i.text===lesson.text)))
+    remember(data,lesson)
+   }
+   written=true
+  })
+  if(owner!==scope()||started!==reset)throw Error('The active profile changed. Check your learning history.')
+  if(!written||!profile)throw Error(profile?.paused?'Learning is paused in Settings.':'Could not save this lesson.')
+  return (lessons.length===1?'Lesson saved':lessons.length+' lessons saved')+(sharing?' for this model.':' locally. Sharing is off.')
+ }
  if(settings){
   review.ontoggle=()=>{limit=12;reviewItems()}
   model.onchange=()=>{limit=12;reviewItems()}
@@ -345,5 +404,5 @@ export function setupLearning({scope,flash=()=>{}}){
   draw(group,new Map([[item.id,profile?.items.find(i=>i.id===item.id)]]))
   return group
  }
- return {record,context,mount,refresh}
+ return {record,context,mount,refresh,teach}
 }

@@ -1,13 +1,13 @@
-# Takechain Studio 0.39
+# Takechain Studio 0.40 preview
 
-**Source preview** — Build this checkout to try [longer local edits](#join-local-clips), [shot handoffs](#make-a-continuous-minute) and [visual style comparison](#match-a-style-from-a-picture). The signed 0.39 downloads predate these changes.
+This branch adds [image and scene remakes](#remake-an-image-or-scene), [prompt corrections](#prompt-learning), [longer local edits](#join-local-clips), [shot handoffs](#make-a-continuous-minute) and [visual style comparison](#match-a-style-from-a-picture). The stable 0.39 downloads predate these changes.
 
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
-On Unraid, use the [0.39 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
+On Unraid, use the [0.40 preview installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
 Personal preview for Android 10+ and Docker. Each runs independently using a Sogni developer key. This is an independent client. Link the two installations with [Device sync](#link-android-with-one-code) to share your work and render new batches on Docker. Use the APK for automatic saving to your phone.
 
-**Settings → Updates → Download latest update** opens the [latest GitHub release](https://github.com/jyoung2000/sogniStudio/releases/latest) download for your platform. Android downloads the signed Takechain 2 APK. Open it and approve installation. Docker downloads an image archive to the browser, with a separate Android link. Downloads do not restart a container. On Unraid, use the [installer](#unraid) to update the running service after pending jobs finish.
+**Settings → Updates → Download stable release** opens the [latest GitHub release](https://github.com/jyoung2000/sogniStudio/releases/latest) download for your platform. This can be older than your preview. Android downloads the signed Takechain 2 APK. Open it and approve installation. Docker downloads an image archive to the browser, with a separate Android link. Downloads do not restart a container. On Unraid, use the [installer](#unraid) to update the running service after pending jobs finish.
 
 ## Studio workspace
 
@@ -304,6 +304,21 @@ Open **Create → My prompts** and tap the generation count on a prompt. Each re
 
 For older generations, Takechain compares text and media type. A saved single shot can match a shot in a video. Whole sequences also check timing and continuity. Matching text alone cannot establish which copy of an identical prompt was used. To include work from other apps, open **History → Refresh history** with the right key, then reopen **My prompts**. Some projects expose only IDs until you use **Save prompt** or rate the result. Missing prompts, unavailable media, or expired projects can limit matches and previews. Browsing the library never requests a render.
 
+### Remake an image or scene
+
+1. In **Create → From media**, choose a still or MP4. Select **Remake image** or **Remake scene**. Pick what to keep and describe the change in **Creative direction**. A second image serves as the visual style, while the source supplies the composition or performance.
+2. For a movie, set the start and duration first. Under **Edited frames**, choose a source time or the playhead. **Save source frame** exports a JPEG for external editing. Upload the edited still or confirm a one-frame Qwen edit, which can use Sparks. Compare with the source and choose **Use edited frame**. You can place up to five guides across the scene.
+3. **Build draft locally** needs no AI request. **Analyze** sends sampled frames and the selected reference stills to Sogni for a written breakdown. Review the resulting prompts and continuity notes. **Use in Create** attaches the source, optional style reference and approved frames. **Save prompt** keeps the text and timing only.
+4. Review the planned shots and storyboard before queuing. A source marker at 13 seconds in a 17-second selection starting at 3 seconds becomes second 1 of shot 2. H3 reserves edge frames for continuity, so the editor shows its nearest usable frame. Generated clips can still vary. Compare the handoffs before exporting.
+
+#### Direct LTX Shot Edit
+
+For a single shot choose **Remake scene → Shot Edit · LTX**. Select 5–10 whole seconds and approve at least one edited still. For a change across the shot, start with the first frame. Keep the source crop and aspect ratio within 1%. The style donor is for the storyboard route. Incorporate the desired look into edited stills for LTX.
+
+Enter a separate LTX API key on a trusted Android installation or Studio server. Takechain trims the selection locally to a 24 fps MP4 up to 1280 × 720 or its portrait equivalent. After confirmation it sends the clip including its audio, approved stills, edit instruction and strength to [LTX Shot Edit](https://docs.ltx.io/api-documentation/api-reference/async-video-generation/submit-video-shot-edit). LTX bills by input duration and resolution. No Sogni key or prompt memory accompanies this request. Unlimited-only mode blocks paid submissions, including on the default Unraid installation.
+
+Save the job ID before closing. To resume, open Shot Edit with a video, enter the ID and key and press **Check job**. A check never starts a new render. If the initial response is lost, keep the same dialog open and retry the original submission with the same LTX account. Closing discards the retry information. Stopping checks does not cancel a billed render. Use **Save MP4** or the private temporary link to download the result. The app keeps the key in memory only during the request and checks.
+
 ### Reverse engineer a reference
 
 1. Open **Create → From media** and choose a JPEG, PNG, WebP or MP4. You can also start from a compatible result in **Gallery**. Check the target model. Images can use the current text-to-image model or a Qwen Edit model with the source attached. Videos use H3 Reference or the selected H3 Control model.
@@ -315,6 +330,10 @@ For older generations, Takechain compares text and media type. A saved single sh
 To recreate a still, select **Use source as a reference in Create**. The analysis uses the image proportions, dominant colors, contrast and a 3 × 3 grid of average colors to describe the layout. In Qwen Edit, the attached image starts as **Composition**. To change the treatment, add a second image and choose **References → Elements → Visual style** for that image. The edit prompt identifies each photo by its actual input position. Check the dimensions and name the details you want to preserve. Unlike saving a text prompt, generating this edit sends the attached images to the selected model.
 
 ### Prompt learning
+
+Use **Screenwriter → Teach Screenwriter** to save a preferred prompt or a correction with an optional reason. Edit the last generated draft before opening the panel to compare the earlier wording with your change. **Preview examples for this draft** shows what the current model can receive. In a remake review, **Learn from my edits** saves changes to individual prompts and continuity notes. These controls make no AI call.
+
+The next matching writing request can include up to two edited examples within the shared 3,000-character budget. Each retains the changed passage and a short explanation. A new correction to the same passage supersedes the old one. Use the current model and media type when teaching. Avoid entering sensitive information in examples.
 
 Tap **Thumbs up** or **Thumbs down** in **Gallery**, **History** or a prompt's results. Rate videos directly below each player. For external image projects, rate each output directly below its image. Tap the same thumb to clear it. Use **Add note** to describe what worked or failed, such as “keep the camera still during the turn.” A vote on an unavailable external prompt can be retained locally even if the model cannot use it.
 
@@ -367,9 +386,9 @@ Assembly and join playback run on this device without Sogni requests. The encode
 
 ## Android
 
-The 0.39 APK updates Takechain 2 versions 0.27 through 0.38 in place. It appears as **Takechain 2** (studio.takechain.screenwriter). It uses a separate signing certificate and leaves earlier installations intact. Keep your existing installation for its private queue, saved key and local data. Set up your key in the new app. Avoid running duplicate queues or background downloads in both apps. Keep Android System WebView current.
+**Takechain-0.40-Preview.apk** installs as **Takechain Preview** (`studio.takechain.preview`) alongside the stable **Takechain 2** app. It uses separate storage and a separate certificate. Keep the original installation for its queue and data, enter your own key in Preview and avoid starting the same jobs twice. Keep Android System WebView current.
 
-Build with SIDE_BY_SIDE=1 for this application ID. The default source build retains studio.takechain.queue for owners of the original signing key. An in-place update needs the matching application ID and certificate.
+Build with `TAKECHAIN_PREVIEW=1 APK_OUT=../Takechain-0.40-Preview.apk bash build.sh` using the signing configuration below. `SIDE_BY_SIDE=1` selects the stable Takechain 2 ID. The default source build retains `studio.takechain.queue`. An in-place update needs the matching application ID and certificate.
 
 1. Allow notifications so you can see job progress. Enter your developer key in Settings and choose whether to save it.
 2. Attach reference media if needed. For [H3 Reference](https://docs.sogni.ai/models/minimax-h3/), use up to nine images, three MP4 videos and three audio files, with a combined limit of twelve files including persona assets. Reference videos must each be at least two seconds, with a total of at most 15 seconds. Use the same character role for multiple views of one person and different roles for different people.
@@ -392,10 +411,11 @@ The private WebView database stores queued input copies, roles, prompt text, com
 
 Back up appdata and let active jobs, uploads and Screenwriter finish. The previous 0.34 installer published the UI on the server's loopback address only. This installer preserves the existing bind mount at `/mnt/user/appdata/takechain-studio`. It checks for a running queue, keeps the prior container stopped and attempts to restore it if startup fails. A stopped container shares the same data and is not a data backup. Do not run both together.
 
-Run this in the Unraid terminal. Use the full 0.39 commit ID for both the installer and source. Set the IP to the server's actual LAN address.
+This preview command resolves the branch once and pins the installer and source to the same commit. Run it in the Unraid terminal with curl and jq. Set the IP to the server's actual LAN address.
 
 ```bash
-rev=966304fc9df79d3b6a33acec8efd42b146d7fc45
+rev=$(curl -fsSL 'https://api.github.com/repos/jyoung2000/sogniStudio/git/ref/heads/codex/takechain-continuity' | jq -er '.object.sha') &&
+[[ $rev =~ ^[0-9a-f]{40}$ ]] &&
 script=$(curl -fsSL "https://raw.githubusercontent.com/jyoung2000/sogniStudio/$rev/install-unraid.sh") &&
   TAKECHAIN_LAN_IP=192.168.8.119 bash -c "$script" -- "$rev"
 ```
@@ -406,7 +426,7 @@ Open [the HTTPS WebGUI](https://192.168.8.119:18443/) or use [the HTTP redirect]
 
 ### Link Android with one code
 
-Update Docker and install Takechain 2 version 0.39. On an already linked phone, choose **Settings → Device sync → Sync full workspace** to include generations. For a new connection, start on your home network.
+Use the matching 0.40 preview builds on Docker and Android. On an already linked phone, choose **Settings → Device sync → Sync full workspace** to include generations. For a new connection, start on your home network.
 
 1. Sign in to the [desktop WebGUI](https://192.168.8.119:18443/) and choose **Settings → Device sync → Quick copy code**. Confirm sharing when prompted. The desktop creates the code. If copying is blocked, copy the selected text. **Show code** displays a fresh code for two minutes.
 2. On Android, open **Settings → Device sync**, paste it into **Pairing code** and tap **Pair with Docker**. Confirm the server address and sharing. The invitation works once within five minutes. A new code replaces any unused one. Android stores the resulting credential using Android Keystore. Docker keeps up to 32 phone links per connection type.
@@ -462,8 +482,8 @@ Optional live testing requires a saved key on the LAN browser and explicit appro
 
 Use the Linux x86-64 image or build the source on another architecture. When upgrading, finish your queue and stop the old container. Rename it if it already uses the name below. Keep the same data volume and browser address.
 
-    docker load -i Takechain-0.39-docker.tar.gz
-    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.39
+    docker load -i Takechain-0.40-docker.tar.gz
+    docker run -d --name takechain-studio --restart unless-stopped -p 127.0.0.1:8080:8080 -p 8787:8787 -v takechain-data:/data takechain:0.40
 
 Set the username and password before opening the standalone WebGUI. Run the same command to reset it. For Compose, replace the container name with your running service container name.
 

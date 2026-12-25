@@ -18,6 +18,7 @@ python -u tests/learning.py
 python -u tests/feedback-studio.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
+python -u tests/remake-studio.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
 python -u tests/style-match-studio.py

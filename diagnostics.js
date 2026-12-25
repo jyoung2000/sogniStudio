@@ -9,7 +9,7 @@ const valid=row=>Array.isArray(row)&&row.length>=2&&row.length<=6&&Number.isSafe
 let rows=[],lastQueue
 try{rows=JSON.parse(localStorage.getItem(storage)||'[]').filter(valid).slice(-300)}catch{}
 function report(){
- return 'Takechain 0.39 · '+(window.Takechain?'Android':'Docker')+' · UTC\n'+rows.map(([time,event,...n])=>{
+ return 'Takechain 0.40 · '+(window.Takechain?'Android':'Docker')+' · UTC\n'+rows.map(([time,event,...n])=>{
   const labels=/^batch_/.test(event)?['jobs','rendersLeft']:/^shot_|^job_saved$/.test(event)?['job','shot','of']:
    event==='queue'?['jobs','active','done','stopped']:event==='prepare'?['prompts','references','passes']:
    event==='complete'?['prompts','ms']:event==='script_error'?['line','column']:['HTTP','ms']

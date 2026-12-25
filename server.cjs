@@ -435,6 +435,7 @@ async function app(req,res,authorized=false){
  if(req.method==='GET'&&p.startsWith('/shot/'))return shotFile(req,res,p)
  if(p.startsWith('/assets/')&&(req.method==='GET'||req.headers['x-takechain']==='1'))return await assetStore.handle(req,res,readJSON,file)
  if(req.headers['x-takechain']!=='1')throw Error('Invalid client')
+ if(p==='/ltx-shot'&&req.method==='POST')return await require('./ltx-server.cjs').shotEdit(req,res,readJSON,()=>unlimitedOnly)
  if(p==='/writer-result'&&req.method==='GET')return writers.result(req,res,k)
  if(req.method==='POST'&&p==='/mcp-read')return await require('./mcp-server.cjs').hostedRead(req,res,k,await readJSON(req,65536))
  if(p.startsWith('/input/')&&req.method==='GET')return inputFile(req,res,p)
@@ -518,7 +519,7 @@ async function app(req,res,authorized=false){
    body=JSON.stringify(options)
   }
  }
- const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.39'},method:req.method,body,duplex:'half',redirect:'error'})
+ const r=await fetch('https://api.sogni.ai'+p.slice(6),{headers:{...extra,...(p==='/sogni/v1/chat/completions'?{'X-Sogni-Nonstream-Keepalive':'true'}:{}),...(k?(history&&!p.includes('/creative-agent/')?{'api-key':k}:{Authorization:'Bearer '+k}):{}),'Content-Type':'application/json','User-Agent':'Takechain/0.40'},method:req.method,body,duplex:'half',redirect:'error'})
  res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())
  }finally{if(post)interactive--}
  }
@@ -574,7 +575,7 @@ if(accessDir){
  http.createServer((req,res)=>{
   if(req.method!=='GET'||req.url!=='/health'){res.writeHead(404);return res.end()}
   res.setHeader('Content-Type','application/json')
-  res.end(JSON.stringify({version:'0.39',busy:busy()||mcp.working()||assetStore.busy()||workspace.busy(),unlimitedOnly}))
+  res.end(JSON.stringify({version:'0.40',busy:busy()||mcp.working()||assetStore.busy()||workspace.busy(),unlimitedOnly}))
  }).listen(8080,'127.0.0.1')
 }else if(loginRequired){
  const gate=require('./secure-access.cjs').createAccess({app,readJSON,local:true,dir:dir+'/.access'})

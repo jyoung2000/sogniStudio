@@ -166,6 +166,27 @@ def exercise(browser, url):
     assert page.inner_text('#learningCount') == '0 examples · 0 rated'
     assert page.evaluate('ask()') is None
     assert not share.is_checked()
+    # Explicit corrections are local until sharing is enabled and later
+    # revisions supersede earlier changes to the same long passage.
+    page.evaluate("""async () => {
+      const prefix='Wave breaks. '.repeat(130)
+      for(const word of ['old','preferred']){
+        await memory.teach({...base,before:prefix+'first',text:prefix+word,
+          feedback:'Keep the last beat. https://private.test/api'})
+      }
+    }""")
+    assert page.evaluate('ask()') is None
+    share.check()
+    page.wait_for_selector('#learningShare:enabled')
+    row, = page.evaluate('ask()')['corrections']
+    assert row['preferred'].endswith('preferred') and row['before'].endswith('first')
+    assert row['why'] == 'Keep the last beat.'
+    assert page.evaluate("memory.context({...base,media:'image'})") is None
+    assert page.evaluate("memory.context({...base,model:'other'})") is None
+    pause.check()
+    page.wait_for_selector('#learningPause:enabled')
+    assert page.evaluate("memory.teach({...base,text:'blocked'}).catch(e=>e.message)") == 'Learning is paused in Settings.'
+    assert page.evaluate('ask()') is None
     assert not errors, errors
     context.close()
 

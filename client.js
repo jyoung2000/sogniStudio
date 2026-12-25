@@ -1,3 +1,4 @@
+import {setupTeaching} from './teach.js'
 import bundledModels from './web/models.json'
 import tools from './web/tools.json'
 import {studioLayout} from './studio-layout.js'
@@ -62,7 +63,8 @@ import {readMetadata} from './history-metadata.js'
 import {writeShots,enhancePersona} from './screenwriter.js'
 import {initPersonas} from './personas.js'
 import {styleControls} from './styles.js'
-import {observeRequests} from './transport.js'
+import {observeRequests,shotRequest} from './transport.js'
+import {setupShotEdit} from './ltx-shot.mjs'
 import {logEvent,logQueue,logError,setupDiagnostics} from './diagnostics.js'
 import {setupWorkspace} from './writer-workspace.js'
 import {SogniClient} from '@sogni-ai/sogni-client'
@@ -235,7 +237,7 @@ async function save(blob,name,copy=false){
  const r=new FileReader();await new Promise((resolve,reject)=>{r.onload=resolve;r.onerror=reject;r.readAsDataURL(blob.slice(i,i+196608))})
  Takechain.write(r.result.split(',')[1])
  }
- Takechain.finish();status('Saved to Movies/Takechain');return true
+ Takechain.finish();status(name.endsWith('.jpg')?'Saved to Pictures/Takechain':'Saved to Movies/Takechain');return true
  }catch{status('Save failed. Check free space.')}finally{saving=false}
 }
 function show(blob,name,box,lengths){
@@ -862,6 +864,7 @@ function improve(expand=false){
    promptMode='shots'
    $('style').selectedIndex=0
   }
+  teaching?.suggest(targetModel,improved)
   improved.forEach((s,i)=>fields[i+1].value=s)
   showShot(expand?0:current)
   const examples=memory?Object.values(memory).flat().length:0
@@ -2043,7 +2046,7 @@ async function saveCapture(options,image){
  visual.prompt()
 }
 
-let learning,links,reverse,profile='device',profileReady=Promise.resolve()
+let learning,links,reverse,teaching,profile='device',profileReady=Promise.resolve()
 
 // Store only a domain-separated fingerprint in the local learning database.
 // Invalidate the previous identity synchronously, even on rapid key edits.
@@ -2054,6 +2057,7 @@ async function changeProfile(){
  void learning.refresh()
  links.changeAccount()
  reverse.cancel()
+ teaching?.clear()
  capture?.cancel()
  if($('savedDialog').open)$('savedClose').click()
  let next='device'
@@ -2080,10 +2084,11 @@ function selectedModel(media){
  if($('mode').value==='workflow'||picked()?.mediaType!==media)return
  return picked()?.id
 }
-function reverseTarget(media,attach){
+function reverseTarget(media,attach,remake=false){
  let model=picked()
  if(media==='video'){
   if(!model||!isSequence(model.id))model=catalogUI.initial()
+  if(remake&&(!model||isControl(model.id)))model=catalog.find(m=>m.id==='minimax-h3-ref2va-fp8_r2v_turbo')||catalog.find(m=>isSequence(m.id)&&!isControl(m.id))
  }else if(attach){
   if(!model||!isEdit(model.id))model=catalog.find(m=>m.id==='qwen_image_edit_2511_fp8')||catalog.find(m=>isEdit(m.id))
  }else if(!model||flow(model)!=='Text to image'){
@@ -2112,6 +2117,7 @@ async function runReverse(options){
 async function applyReverse(result,options){
  const {media,shots,identity,duration,seconds,width,height}=result
  const video=media==='video',model=options.targetModel,refs=[],warnings=[]
+ const board=options.board?.length?options.board:undefined
  if(video&&seconds<2)warnings.push('Attach a photo or a video of at least 2 seconds to generate.')
  else if(options.attach){
   const epoch=historyGeneration,file=await keepFile(options.file)
@@ -2120,13 +2126,18 @@ async function applyReverse(result,options){
   refs.push({file,kind:media,name:file.name,tag:'@'+media+'1',role:video?'Character and action':'Composition',
    seconds,timeline,start:timeline?options.start:undefined})
  }
+ if(options.look){
+  const file=options.look
+  refs.push({file,kind:'image',name:'style-reference.jpg',tag:video?'@image1':'@image2',role:'Visual style'})
+ }
+ if(board)warnings.push(board.length+' edited frame'+(board.length===1?'':'s')+' in Storyboard. Check keyframe costs before rendering.')
  // Preserve the source proportions within practical image-model dimensions.
  const scale=width&&height?Math.min(1536/Math.max(width,height),1024/Math.sqrt(width*height)):0
  const side=n=>scale?Math.max(512,Math.round(n*scale/16)*16):1024
  const params=video?{}:{width:side(width),height:side(height)}
  if(!video&&width&&height&&Math.abs(params.width/params.height/(width/height)-1)>.03)
   warnings.push('The source needs a wider aspect range. Check the custom dimensions before rendering.')
- const item={mode:video?'sequence':'single',fromReverse:true,media,model,shots,identity,duration,
+ const item={mode:video?'sequence':'single',fromReverse:true,media,model,shots,identity,duration,board,
   continuous:video&&shots.length>1,pin:video&&shots.length>1&&!isControl(model),
   portrait:height>width*1.1,square:Math.abs(height-width)<=width*.1,params,refs,warnings}
  return !!await reuse(item)
@@ -2198,6 +2209,7 @@ function pendingLearning(jobsToRun=[]){
 // active work and discard session-only credentials.
 function resetCreate(){
  writerWorkspace.dismiss()
+ teaching?.clear()
  studioWriter.restore()
  const medium=$('choices').querySelector('.selected')?.dataset.medium||'video'
  links.reset()
@@ -2315,8 +2327,14 @@ function installUI(){
   }
  }})
  learning=setupLearning({scope:()=>profile,flash})
+ teaching=setupTeaching({learning,read:()=>({
+  model:picked()?.id,name:picked()?.name,media:sequence()?'video':$('kind').value,
+  text:texts()[current]||'',query:texts().join(' '),index:current
+ })})
  links=generationLinks({jobs,linked:()=>linkedJobs,remote:()=>remote,learning,scope:()=>profile,mount:mountResult,reuse,label:labelOf,selected:selectedModel})
- reverse=setupReverse({run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,locked:()=>busy,flash})
+ reverse=setupReverse({
+  connectShot:tools=>setupShotEdit({...tools,request:shotRequest,cut:cutReference,limited:()=>protection.enabled(),save}),
+  run:runReverse,apply:applyReverse,save:saveReverse,target:reverseTarget,generate:generateSheet,frame,saveFrame:save,teach:info=>learning.teach(info),locked:()=>busy||makingSheet,flash})
  $('reverseOpen').onclick=()=>reverse.open()
  capture=setupStyleCapture({analyze:analyzeCapture,test:testCapture,save:saveCapture,locked:()=>busy||makingSheet||previewing,flash})
  $('captureStyle').onclick=()=>capture.open()
@@ -2640,6 +2658,7 @@ async function reuse(j,trigger){
  if((hasDraftText()||assets.length||attached.length||$('brief').value.trim()||$('visualNotes').value.trim())&&
  !confirm('Replace the current draft with these settings? Queued jobs are unchanged.'))return
  links.reset()
+ teaching?.clear()
  research.clear()
  for(const a of assets)URL.revokeObjectURL(a.url)
  attached.splice(0,attached.length,...people);assets.splice(0);ids={image:0,video:0,audio:0}

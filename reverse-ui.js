@@ -1,3 +1,5 @@
+import {remakeEditor} from './remake-editor.js'
+import {localRemake} from './remake.mjs'
 import {shotPlan} from './engine.mjs'
 import {estimateReverse,MAX_EXACT_SECONDS,MAX_EXACT_FRAMES} from './reverse-engine.js'
 
@@ -6,19 +8,19 @@ const count=(n,what)=>n+' '+what+(n===1?'':'s')
 const clock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
 const waitMessage='Wait for the current operation to finish.'
 
-export function setupReverse({run,apply,save,flash,locked,target}){
+export function setupReverse({run,apply,save,flash,locked,target,generate,frame,saveFrame,teach,connectShot}){
  const dialog=document.createElement('dialog')
  dialog.id='reverseDialog'
  dialog.setAttribute('aria-labelledby','reverseTitle')
  dialog.innerHTML=`
   <div class="spread reverseHead">
-   <div><small>DIRECTOR + SCREENWRITER</small><h2 id="reverseTitle">Reverse engineer</h2></div>
+   <div><small>DIRECTOR + SCREENWRITER</small><h2 id="reverseTitle">Remake from media</h2></div>
    <button id="reverseClose" aria-label="Close reverse engineer">×</button>
   </div>
   <div id="reverseBody">
    <input id="reverseFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" hidden>
    <div id="reverseEmpty">
-    <p>Turn an image or video into editable prompts for the model you’ll use in Create.</p>
+    <p>Remake an image or scene with visual references, or extract an editable prompt.</p>
     <button id="reversePick">
      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9v6l5-3zM5 7h1M5 17h1M18 7h1M18 17h1"/>
@@ -35,6 +37,10 @@ export function setupReverse({run,apply,save,flash,locked,target}){
     </div>
    </div>
    <div id="reverseSetup" hidden>
+    <div class="types" id="remakeModes" role="group" aria-label="How to use this source">
+     <button id="reverseExtractMode">Extract prompt</button>
+     <button id="reverseRemakeMode">Remake image</button>
+    </div>
     <small id="reverseStillHint">For a closer match, use the source as a reference. Qwen Edit can keep the original layout while applying your changes.</small>
     <small id="reverseTarget"></small>
     <small id="reverseWarning" hidden></small>
@@ -50,9 +56,14 @@ export function setupReverse({run,apply,save,flash,locked,target}){
      </div>
      <div class="spread"><small id="reverseRange"></small><button id="reverseSeek" class="link">Use playhead</button></div>
     </div>
+    <div id="remakeOptions" hidden></div>
     <label for="reverseDirection">Creative direction <small>Optional</small></label>
     <textarea id="reverseDirection" rows="2" maxlength="1000" placeholder="Keep the lighting, change the season to winter…"></textarea>
     <label class="row"><input id="reverseAttach" type="checkbox"> Use source as a reference in Create</label>
+    <div id="reverseLocal" hidden>
+     <button id="reverseBuild">Build draft locally</button>
+     <small>Skip paid analysis. Only generation sends the source and approved references to the model.</small>
+    </div>
    </div>
    <div id="reverseWork" hidden>
     <progress aria-label="Analyzing source"></progress>
@@ -72,6 +83,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
      <p id="reverseNotes" tabindex="0"></p>
     </details>
     <div id="reverseFields"></div>
+    <div id="reverseLesson" hidden><button class="link" id="reverseLearn">Learn from my edits</button><small id="reverseLearned" role="status"></small></div>
     <p>Save the prompt without the source file, or replace your draft in Create and review it before generating.</p>
    </div>
   </div>
@@ -90,6 +102,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
  document.body.append(dialog)
  const $=suffix=>dialog.querySelector('#reverse'+suffix)
  let source,mode,last,job,confirm,submitting=false
+ const editor=remakeEditor({source:()=>source,validate,problem,generate,frame,saveFrame,connectShot})
 
  function show(view){
   const ready=view==='setup',working=view==='work',review=view==='review'
@@ -121,6 +134,8 @@ export function setupReverse({run,apply,save,flash,locked,target}){
    URL.revokeObjectURL(source.url)
    source=null
   }
+  editor.reset()
+  $('Learn').onclick=null
   $('Viewer').replaceChildren()
   $('Fields').replaceChildren()
   $('PrevFrame').onclick=$('NextFrame').onclick=$('Frame').oninput=$('Details').ontoggle=null
@@ -177,6 +192,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
     $('Start').max=Math.max(0,source.length-5)
    }
    viewer.onloadedmetadata=viewer.onload=viewer.onerror=null
+   editor.paint()
    setMode('sample')
    show('setup')
   }
@@ -208,10 +224,13 @@ export function setupReverse({run,apply,save,flash,locked,target}){
   const {file,media}=source,video=media==='video'
   const start=video?$('Start').valueAsNumber:0
   const duration=video?$('Length').valueAsNumber:undefined
-  const model=target(media,$('Attach').checked)
+  const remake=editor.enabled()
+  const model=target(media,remake||$('Attach').checked,remake)
+  $('Local').hidden=!remake
+  $('StillHint').hidden=video||remake
   const tooShort=video&&source.viewer.duration<2
-  $('Attach').disabled=tooShort||!!model.requiresAttach
-  if(model.requiresAttach)$('Attach').checked=!tooShort
+  $('Attach').disabled=tooShort||!!model.requiresAttach||remake
+  if(model.requiresAttach||remake)$('Attach').checked=!tooShort
   $('Target').textContent='Target model · '+model.name+(model.requiresAttach&&!tooShort?' · Reference required':'')
   if(video){
    $('Range').textContent=''
@@ -220,21 +239,22 @@ export function setupReverse({run,apply,save,flash,locked,target}){
    if(start+duration>Math.max(5,source.length))throw Error('This clip ends after the video. Shorten it or start earlier.')
    $('Range').textContent=clock(start)+' – '+clock(Math.min(start+duration,source.length))+' · '+count(shotPlan(duration).length,'shot')
   }
-  return {file,mode,start,duration,direction:$('Direction').value.trim(),targetModel:model.id,attach:$('Attach').checked}
+  return {...editor.settings(),file,mode,start,duration,direction:$('Direction').value.trim(),targetModel:model.id,attach:$('Attach').checked}
  }
  function cost({frames,calls},upper=false){
   const content=source.media==='image'?'your image':count(frames,'frame')
   return 'Sogni receives '+(upper?'up to ':'')+content+' and prompt context. '+(upper?'Up to ':'')+count(calls,'AI call')+' may use Sparks.'
  }
  function validate(){
-  $('Analyze').disabled=true
+  $('Analyze').disabled=$('Build').disabled=true
   $('Cost').textContent=$('Error').textContent=''
   try{
    const opts=options()
    const exact=mode==='frames'
-   $('Cost').textContent=cost(estimateReverse({...opts,media:source.media}),exact)
+   const extras=(opts.board?.length||0)+Number(!!opts.look)
+   $('Cost').textContent=cost(estimateReverse({...opts,media:source.media}),exact)+(extras?' Analysis includes '+count(extras,'additional still')+'.':'')
    $('Analyze').textContent=exact?'Count frames':last?'Analyze again':'Analyze'
-   $('Analyze').disabled=false
+   $('Analyze').disabled=$('Build').disabled=false
    return opts
   }catch(e){problem(e.message)}
  }
@@ -281,7 +301,8 @@ export function setupReverse({run,apply,save,flash,locked,target}){
   if(result.media==='image')result={...result,width:source.viewer.naturalWidth,height:source.viewer.naturalHeight}
   const {shots,identity,duration,frames}=result
   const plan=duration?shotPlan(duration):null
-  $('Summary').textContent=count(frames,'frame')+' analyzed · '+count(shots.length,'prompt')+' · '+target(result.media,opts.attach).name
+  $('Summary').textContent=(frames?count(frames,'frame')+' analyzed':'Local draft')+' · '+count(shots.length,'prompt')+' · '+target(result.media,opts.attach,opts.remake).name+
+   (opts.board?.length?' · '+count(opts.board.length,'edited frame'):'')+(opts.look?' · Style reference':'')
   const palette=$('Palette')
   palette.hidden=!result.palette?.length
   palette.replaceChildren(...(result.palette||[]).map(color=>{
@@ -313,7 +334,35 @@ export function setupReverse({run,apply,save,flash,locked,target}){
    return field(name,shot,6)
   })
   last={opts,read:()=>({...result,shots:prompts.map(a=>a.value.trim()),identity:continuity?.value.trim()||''})}
+  const review=last
+  $('Lesson').hidden=!teach
+  $('Learned').textContent=''
+  $('Fields').oninput=()=>{$('Learned').textContent=''}
+  $('Learn').onclick=async()=>{
+   const draft=review.read()
+   const edits=draft.shots.map((text,i)=>({before:shots[i],text})).filter(e=>e.before!==e.text)
+   if(draft.identity!==(identity||''))edits.push({before:identity,text:draft.identity})
+   if(!edits.length){$('Learned').textContent='Edit a prompt or continuity note first.';return}
+   $('Learn').disabled=true
+   try{
+    const saved=await teach({model:opts.targetModel,media:result.media,edits})
+    if(last===review)$('Learned').textContent=saved
+   }catch(e){if(last===review)$('Learned').textContent=e.message}
+   finally{$('Learn').disabled=false}
+  }
   show('review')
+ }
+ function build(){
+  if(job||locked())return problem(waitMessage)
+  const opts=validate()
+  if(!opts?.remake)return
+  source.viewer.pause?.()
+  const {media,viewer}=source
+  try{
+   const result=localRemake({media,width:viewer.videoWidth||viewer.naturalWidth,height:viewer.videoHeight||viewer.naturalHeight,
+    seconds:viewer.duration},opts,media==='video'?shotPlan(opts.duration):[])
+   render(result,opts)
+  }catch(e){problem(e.message)}
  }
  async function analyze(){
   if(job||locked())return problem(waitMessage)
@@ -383,9 +432,16 @@ export function setupReverse({run,apply,save,flash,locked,target}){
   const start=Math.max(0,Math.min(Math.floor(source.viewer.currentTime),source.length-5))
   $('Start').value=start
   $('Length').value=Math.max(5,Math.min(+$('Length').value,source.length-start))
+  $('Start').oninput()
+ }
+ $('Start').oninput=$('Length').oninput=()=>{
+  const time=$('Start').valueAsNumber
+  if(Number.isFinite(time)&&document.getElementById('guideTime').valueAsNumber<time)document.getElementById('guideTime').value=time
+  editor.paint()
   validate()
  }
- $('Start').oninput=$('Length').oninput=$('Attach').onchange=validate
+ $('Attach').onchange=validate
+ $('Build').onclick=build
  $('Analyze').onclick=analyze
  $('Confirm').onclick=()=>{
   $('Confirm').hidden=true

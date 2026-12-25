@@ -52,6 +52,7 @@ python -u tests/learning.py
 python -u tests/reverse-ui.py
 python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
+python -u tests/remake-studio.py
 node --test tests/reuse-seconds.mjs tests/reference-recovery.mjs tests/coverage.mjs tests/image-references.mjs tests/cloud-upload.mjs tests/cloud-runtime.mjs tests/text-video.mjs tests/video-sizes.mjs tests/style-test.mjs
 python -u tests/whole-studio.py
 python -u tests/create-order.py

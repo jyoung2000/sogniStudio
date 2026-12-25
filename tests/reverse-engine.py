@@ -15,7 +15,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             mime, data = 'text/html', b'<!doctype html><input type="file">'
-        elif self.path in ('/reverse-engine.js', '/screenwriter.js', '/content-filter.mjs', '/engine.mjs', '/continuity.mjs','/h3.mjs', '/storyboard.mjs'):
+        elif self.path in ('/reverse-engine.js', '/remake.mjs', '/screenwriter.js', '/content-filter.mjs', '/engine.mjs', '/continuity.mjs','/h3.mjs', '/storyboard.mjs'):
             mime, data = 'text/javascript', (ROOT/self.path[1:]).read_bytes()
         elif self.path in ('/reverse-frames.js', '/ffmpeg-core.js', '/ffmpeg-core.wasm'):
             mime = 'application/wasm' if self.path.endswith('.wasm') else 'text/javascript'
@@ -86,7 +86,10 @@ def exercise(page, tmp):
                 result={observations:Object.fromEntries(brief.ids.map(id=>[id,'Details for '+id]))}
                 if(fail==='missing') delete result.observations[brief.ids.at(-1)]
             } else {
-                assert(!pictures.length&&schema.draft.properties.shots.minItems===brief.plan.length,'incorrect writer plan')
+                const expected=brief.remake?Number(brief.remake.styleReference)+brief.remake.editedFrames.length:0
+                assert(pictures.length===expected&&schema.draft.properties.shots.minItems===brief.plan.length,'incorrect writer plan')
+                if(expected)assert(content[1].text.includes('Style reference only'),'style role lost')
+                if(expected>1)assert(content[3].text.includes('shot 2 at 1 seconds'),'guide time lost')
                 result={draft:{identity:'Blue hat',shots:brief.plan.map(s=>'Shot '+s.number)}}
                 if(fail==='count') result.draft.shots.pop()
                 if(fail==='tag') result.draft.shots[0]='Looks like @unknown'
@@ -184,6 +187,15 @@ def exercise(page, tmp):
         assert(out.width===2048&&out.height===128&&out.palette[0]==='#0000ff','lost composition or palette')
         assert(requests.every(({brief})=>brief.composition.aspectRatio===16 &&
             brief.composition.grid3x3RowMajor.every(cell=>cell==='#0000ff')),'analysis missing from a pass')
+        requests.length=0
+        await run({file:image,attach:true,remake:true,preserve:['look','layout'],look:image})
+        const still=requests.at(-1).brief
+        assert(still.sourceAttached && still.remake.styleReference && still.remake.preserve.length===1,'style separation')
+        requests.length=0
+        await run({mode:'sample',start:2,duration:17,attach:true,remake:true,look:image,
+          board:[{clip:1,frameIndex:24,file:image,caption:'Copper coat'}]})
+        const shot=requests.at(-1).brief.remake.editedFrames[0]
+        assert(shot.shot===2&&shot.movieTime===10&&shot.caption==='Copper coat','writer guide metadata')
         for(const [type,pattern] of [['missing',/observation/],['count',/incomplete/],['tag',/tag/],['cancel',/AbortError/]]){
             window.controller=new AbortController()
             fail=type

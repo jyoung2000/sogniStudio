@@ -20,8 +20,18 @@ with sync_playwright() as pw:
     expect(marks.first).to_have_css('background-color','rgb(9, 102, 202)')
     assert not page.locator('#shots .refInk img').count()
     field.press('Control+End')
-    page.wait_for_function("""()=>{const f=document.querySelector('#s0')
-        return f.scrollTop>0&&f.scrollTop===f.parentElement.querySelector('.refInk').scrollTop}""")
+    # Let the scroll listener run without compiling a polling expression
+    # inside the page. Studio's CSP deliberately rejects unsafe-eval.
+    aligned=field.evaluate("""f=>new Promise(resolve=>{
+        const deadline=performance.now()+4500
+        function check(){
+            if(f.scrollTop>0&&f.scrollTop===f.parentElement.querySelector('.refInk').scrollTop)return resolve(true)
+            if(performance.now()>=deadline)return resolve(false)
+            requestAnimationFrame(check)
+        }
+        check()
+    })""")
+    assert aligned
     expect(field).to_have_value(draft)
     field.evaluate("f=>{f.value='Follow ';f.setRangeText('@Guide-2 ',7,7,'end')}")
     expect(marks).to_have_text(['@Guide-2'])

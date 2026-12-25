@@ -9,7 +9,7 @@ window.tcResponse=(id,code,data,session)=>{
  const job=pending.get(id)
  if(!job)return
  job.cleanup()
- if(!code){job.reject(Error('Sogni API connection failed'));return}
+ if(!code){job.reject(Error(job.ltx?'LTX connection failed':'Sogni API connection failed'));return}
  job.resolve(new Response(code===204?null:Uint8Array.from(atob(data),c=>c.charCodeAt(0)),{status:code,headers:{'content-type':'application/json',...(session?{'MCP-Session-Id':session}:{})}}))
 }
 window.fetch=async(input,init)=>{
@@ -78,5 +78,26 @@ export async function hostedRead(key,rpc,session,version){
   pending.set(id,{resolve,reject,cleanup})
   signal.addEventListener('abort',timeout,{once:true})
   try{Takechain.hostedRead(id,key,body,session,version)}catch(e){cleanup();reject(e)}
+ })
+}
+
+// Kept separate from Sogni transport, request metrics and saved credentials.
+export async function shotRequest({key,id='',body='',token='',signal}){
+ signal.throwIfAborted()
+ if(!window.Takechain){
+  const headers={'x-takechain':'1','x-ltx-key':key,'Content-Type':'application/json'}
+  if(id)headers['x-ltx-job']=id
+  else headers['Idempotency-Key']=token
+  return network('/ltx-shot',{method:'POST',headers,body:body||'{}',cache:'no-store',redirect:'error',signal})
+ }
+ if(!Takechain.shotEdit)throw Error('Shot Edit needs Takechain 0.40 or later.')
+ return new Promise((resolve,reject)=>{
+  const ref=crypto.randomUUID()
+  const timer=setTimeout(abort,130000)
+  function cleanup(){pending.delete(ref);signal.removeEventListener('abort',abort);clearTimeout(timer)}
+  function abort(){cleanup();reject(Error('LTX request interrupted.'))}
+  pending.set(ref,{resolve,reject,cleanup,ltx:true})
+  signal.addEventListener('abort',abort,{once:true})
+  try{Takechain.shotEdit(ref,id,key,token,body)}catch(e){cleanup();reject(e)}
  })
 }
