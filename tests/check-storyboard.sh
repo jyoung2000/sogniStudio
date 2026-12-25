@@ -16,7 +16,12 @@ python -u tests/model-opening.py
 python -u tests/workflow-icons.py
 python -u tests/learning.py
 python -u tests/feedback-studio.py
+python -u tests/reverse-engine.py
 python -u tests/reverse-studio.py
+python -u tests/style-test-vision.py
+python -u tests/style-capture.py
+python -u tests/style-match-studio.py
+python -u tests/local-join.py
 python -u tests/pair-gateway.py
 python -u tests/pair-ui.py
 python -u tests/workspace-sync.py
@@ -55,4 +60,5 @@ python -u tests/writer-workspace.py
 python -u tests/video-controls.py
 python -u tests/sdk-queue.py
 node tests/continuous-export.cjs
+node --test tests/join-grid.cjs
 python -u tests/long-export.py

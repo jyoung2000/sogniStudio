@@ -70,6 +70,8 @@ python -u tests/sdk-queue.py
 python -u tests/style-test-vision.py
 python -u tests/style-capture.py
 python -u tests/style-match-studio.py
+python -u tests/local-join.py
+node --test tests/join-grid.cjs
 python -u tests/feedback-studio.py
 python -u tests/screenwriter-vision.py
 python -u tests/prompt-references.py

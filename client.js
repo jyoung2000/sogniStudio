@@ -52,6 +52,8 @@ import {setupAccount} from './account.js'
 import {cutReference} from './sourcecuts.js'
 import {setupResearch} from './research.js'
 import {timeline} from './continuity.mjs'
+import {joinInspector,scriptChecks} from './review-joins.mjs'
+import {setupLocalJoin} from './local-join.js'
 import {render,sequenceRequest,workflowClient,extension,shotPlan,sequencePlan,sourceWindow,isControl,isTextSequence} from './engine.mjs'
 import {modelBrowser,isSequence,isEdit,flow} from './catalog.js'
 import {connected,bounded,pulseQueue,retryRead} from './engine.mjs'
@@ -216,9 +218,10 @@ $('copies').oninput=headline
 $('clear').onclick=async()=>{
  if(!busy&&confirm('Clear the current draft and forget the key? Queue items, personas and history stay on this device.')&&await account.forget())location.reload()
 }
-function watch(blob){
+function watch(blob,lengths){
  const old=$('preview').querySelector('video');if(old)URL.revokeObjectURL(old.src)
  const v=document.createElement('video');v.controls=true;v.playsInline=true;v.src=URL.createObjectURL(blob);$('preview').replaceChildren(v)
+ joinInspector($('preview'),v,lengths)
 }
 let saving=false
 async function save(blob,name,copy=false){
@@ -235,16 +238,16 @@ async function save(blob,name,copy=false){
  Takechain.finish();status('Saved to Movies/Takechain');return true
  }catch{status('Save failed. Check free space.')}finally{saving=false}
 }
-function show(blob,name,box){
+function show(blob,name,box,lengths){
  const row=document.createElement('div');row.className='row'
- for(const [title,action] of [['Play '+name,()=>watch(blob)],['Save MP4',()=>save(blob,name+'.mp4')]]){
+ for(const [title,action] of [['Play '+name,()=>watch(blob,lengths)],['Save MP4',()=>save(blob,name+'.mp4')]]){
  const b=document.createElement('button');b.textContent=title;b.onclick=action;row.append(b)
  }
- $(box).append(row);watch(blob)
+ $(box).append(row);watch(blob,lengths)
 }
-async function frame(blob,seconds){
+async function frame(blob,seconds,closing=false){
  // Video elements may stop decoding when the Android task is hidden.
- if(mobile&&Takechain.beginQueue){
+ if(closing){
   const worker=new Worker('render.js')
   try{
    return await bounded(new Promise((ok,no)=>{
@@ -257,15 +260,15 @@ async function frame(blob,seconds){
  return new Promise((resolve,reject)=>{
  const v=document.createElement('video'),src=URL.createObjectURL(blob)
  v.muted=true;v.playsInline=true
- v.onloadedmetadata=()=>v.currentTime=Math.max(0,Math.min(v.duration,seconds)-1/24)
+ v.onloadedmetadata=()=>v.currentTime=Math.max(0,Math.min(v.duration-.001,seconds))
  v.onerror=()=>{URL.revokeObjectURL(src);reject(Error('Could not read previous video'))}
  v.onseeked=()=>{const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);URL.revokeObjectURL(src);c.toBlob(x=>x?resolve(x):reject(Error('Frame failed')),'image/jpeg',.97)}
  v.src=src
  })
 }
-async function join(files,durations=files.map(()=>15),signal,smooth=true,offsets,continuous){
+async function join(files,durations,{signal,smooth=true,offsets,continuous=false,local=false,report=status}={}){
  if(!files.length||files.length>40)throw Error('Choose 1–40 clips.')
- for(const [i,file] of files.entries()){
+ if(!local)for(const [i,file] of files.entries()){
  signal?.throwIfAborted()
  if(mobile&&Takechain.beginQueue){
   const {movieSeconds}=await readMetadata(file)
@@ -277,7 +280,7 @@ async function join(files,durations=files.map(()=>15),signal,smooth=true,offsets
  })
  }
  signal?.throwIfAborted()
- status('Loading local encoder…')
+ report('Loading local encoder…')
  const w=new Worker('render.js')
  let stop
  try{
@@ -285,8 +288,8 @@ async function join(files,durations=files.map(()=>15),signal,smooth=true,offsets
  stop=()=>no(signal.reason)
  signal?.addEventListener('abort',stop,{once:true})
  w.onerror=e=>no(Error(e.message||'Encoder unavailable'))
- w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?status(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
- w.postMessage({files,durations,smooth,offsets,continuous})
+ w.onmessage=({data:d})=>d.error?no(Error(d.error)):d.status?report(d.status):ok(new Blob([d.data],{type:'video/mp4'}))
+ w.postMessage({files,durations,smooth,offsets,continuous,local})
  })
  return blob
  }finally{signal?.removeEventListener('abort',stop);w.terminate()}
@@ -480,7 +483,7 @@ function renderAssets(){
  sourceDisplay()
  $('refCount').textContent=assets.length?String(assets.length):''
  $('assets').replaceChildren()
- $('editRoles').hidden=!sequence()||control()||!assets.length
+ $('editRoles').hidden=!assets.length||!(sequence()&&!control()||currentImageSpec()?.field==='contextImages')
  $('elementMap').hidden=$('editRoles').hidden
  $('elementMap').textContent=assets.map(a=>a.tag+' · '+a.role).join('   /   ')
  for(const a of assets){
@@ -512,7 +515,7 @@ async function lock(fn){
  if(busy)return
  busy=true
  const controls=[...document.querySelectorAll('input,textarea,select,button')].filter(el=>
-  !el.matches('#browseModel,#workflow,#models :not(#refresh),#accessPanel #stopRemote,#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
+  !el.matches('#stopJoin,#browseModel,#workflow,#models :not(#refresh),#accessPanel #stopRemote,#diagnostics *,#writerNav button,#writerTrack button,#pause,#cancelBatch,.queueThumb,.fullMovie,#queuePlayer button,#directLink,#output button,nav button,#history button,#account,#closeKey,#testKey,#backupPanel button,#backupGallery button,#reverseDialog *,#styleCaptureDialog *,#learningSettings *,.learningRating *'))
  const disabled=controls.filter(el=>el.disabled);controls.forEach(el=>el.disabled=true)
  try{await fn()}catch(e){logError(e);note(safe(e));status('Stopped · '+safe(e));flash(safe(e))}
  finally{busy=false;controls.forEach(el=>el.disabled=false);disabled.forEach(el=>el.disabled=true);$('undo').disabled=!previous;account.controls();draw()}
@@ -876,14 +879,19 @@ $('previewH3').onclick=()=>lock(async()=>{
  if(!cast.shots[0])throw Error('Write the first action to preview H3.')
  const job={...cast,refs,board:studioWriter.snapshot(refs),model:$('model').value,duration:+$('length').value,promptMode,
   visualStyle:visual.snapshot(),continuous:continuous(),pin:(continuous()||$('pin').checked)&&!control()&&!textVideo(),controlNet:guideSettings()}
- const list=$('h3Requests')
+ const list=$('h3Requests'),lengths=plan(),notes=scriptChecks(job,lengths),skips=timeline(job,lengths)
  list.replaceChildren()
- for(const [i,seconds] of plan().entries()){
+ let start=0
+ for(const [i,seconds] of lengths.entries()){
   // No export or upload. For a timeline use the source file to inspect audio metadata.
   const p=await sequenceRequest(job,i,async file=>file)
   const section=node('details')
   section.open=i===current
-  section.append(node('summary','Clip '+(i+1)+' · '+seconds+'s'),node('pre',(p.modelId!==job.model?p.modelId+' · previous frame\n':'')+p.positivePrompt))
+  section.append(node('summary','Clip '+(i+1)+' · '+fmt(start)+'–'+fmt(start+seconds)+(notes[i].length?' · Check script':'')))
+  start+=seconds
+  for(const text of notes[i])section.append(node('p',text,'scriptNote'))
+  if(skips[i])section.append(node('p','The export skips '+skips[i]+' opening frame'+(skips[i]===1?'':'s')+'. Timed images below include this offset.'))
+  section.append(node('pre',(p.modelId!==job.model?p.modelId+' · previous frame\n':'')+p.positivePrompt))
   list.append(section)
  }
  $('h3Preview').showModal()
@@ -1081,7 +1089,11 @@ function gallery(j){
  if(!mobile){const a=node('a','Download '+ext.toUpperCase());a.href=url;a.download=filename;row.append(a)}
  else if(ext==='mp4'||ext==='webm')row.append(button('Save another copy',()=>save(j.output,filename,true)))
  else if(['txt','json'].includes(ext))j.output.text().then(t=>row.append(node('pre',t)))
- if(j.mode==='sequence'&&entry.video)addReview(row,{...j,durations:sequencePlan(j)},url,writerAccess,()=>reuse(j))
+ if(j.mode==='sequence'&&entry.video){
+  const durations=sequencePlan(j)
+  joinInspector(row,row.querySelector('video'),durations)
+  addReview(row,{...j,durations},url,writerAccess,()=>reuse(j))
+ }
  if(!j.archiveCopy)rate(row,j)
  if(j.linked&&!j.archiveCopy)row.append(button('Reuse settings',event=>reuse(j,event.currentTarget),'link'))
  if(['jpg','png','webp','mp4'].includes(ext))row.append(button('Reverse engineer',async()=>{
@@ -1357,7 +1369,7 @@ async function enqueue(direct=false){
  if(!shots[0])throw Error(whole()?'Describe your video first.':'Describe the first shot.')
  if(!refs.length&&!textVideo())throw Error('Add an image or video, or select Text to video for a prompt alone.')
  for(const a of refs)if(a.kind==='video'&&!a.seconds)a.seconds=await duration(assets.find(x=>x.tag===a.tag).url)
- sourceWindow({refs,shots,duration:+$('length').value,model,controlNet:guideSettings()},0)
+ sourceWindow({refs,shots,promptMode,duration:+$('length').value,model,controlNet:guideSettings()},0)
  if((control()||sourceAsset()||shots.length>12)&&!confirm(action+(shots.length*n)+' separate Sogni renders for '+n+' video'+(n>1?'s':'')+'? Each request can use plan capacity or Spark. Longer jobs need extra storage and time.'))return false
  }else if(mode==='single'){
  const m=catalog.find(x=>x.id===$('pick').value)
@@ -1603,7 +1615,7 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  else await store()
  const previousFrame=()=>{
   const lengths=sequencePlan(j)
-  return frame(j.files[i-1],lengths[i-1]+timeline(j,lengths)[i-1]/24)
+  return frame(j.files[i-1],lengths[i-1]+timeline(j,lengths)[i-1]/24,true)
  }
  const blob=await render(j,i,client,previousFrame,store,apiKey,cutReference,fetch,(phase,percent)=>{
   if(signal.aborted||j.phase===phase&&j.percent===percent)return
@@ -1624,7 +1636,7 @@ async function runMobile(work,apiKey,verifiedAt,direct,token){
  }
  if(j.completed<j.shots.length){j.state='Paused';await store();break}
  j.state='Exporting';draw();Takechain.progress('Saving job '+j.id)
- const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),signal,j.smooth!==false,timeline(j,sequencePlan(j)),j.continuous):j.files[0]
+ const result=j.mode==='sequence'?await join(j.files,sequencePlan(j),{signal,smooth:j.smooth!==false,offsets:timeline(j,sequencePlan(j)),continuous:j.continuous}):j.files[0]
  signal.throwIfAborted()
  j.state='Saving';draw()
  j.ext=extension(result.type,j.media)
@@ -1673,10 +1685,7 @@ function recoverQueue(){
 }
 window.tcRecoverQueue=recoverQueue
 $('run').onclick=()=>lock(batch)
-$('join').onclick=()=>lock(async()=>{
- const blob=await join([...$('local').files].sort((a,b)=>a.name.localeCompare(b.name)))
- show(blob,'Local','output');if(mobile)await save(blob,'Local-'+Date.now()+'.mp4')
-})
+setupLocalJoin({lock,readMetadata,join,show,save,mobile})
 function showFilter(){
  const off=filterOff()
  $('contentFilter').checked=$('nsfwMode').checked=off
@@ -2108,13 +2117,17 @@ async function applyReverse(result,options){
   const epoch=historyGeneration,file=await keepFile(options.file)
   if(epoch!==historyGeneration)return false
   const timeline=video&&seconds>4.0001
-  refs.push({file,kind:media,name:file.name,tag:'@'+media+'1',role:video?'Motion':'Character A',
+  refs.push({file,kind:media,name:file.name,tag:'@'+media+'1',role:video?'Character and action':'Composition',
    seconds,timeline,start:timeline?options.start:undefined})
  }
  // Preserve the source proportions within practical image-model dimensions.
- const side=n=>width&&height?Math.max(512,Math.round(n*16/Math.max(width,height))*64):1024
- const params=video?{}:{width:side(width),height:side(height),...(refs.length?{contextImages:['@image1']}:{})}
+ const scale=width&&height?Math.min(1536/Math.max(width,height),1024/Math.sqrt(width*height)):0
+ const side=n=>scale?Math.max(512,Math.round(n*scale/16)*16):1024
+ const params=video?{}:{width:side(width),height:side(height)}
+ if(!video&&width&&height&&Math.abs(params.width/params.height/(width/height)-1)>.03)
+  warnings.push('The source needs a wider aspect range. Check the custom dimensions before rendering.')
  const item={mode:video?'sequence':'single',fromReverse:true,media,model,shots,identity,duration,
+  continuous:video&&shots.length>1,pin:video&&shots.length>1&&!isControl(model),
   portrait:height>width*1.1,square:Math.abs(height-width)<=width*.1,params,refs,warnings}
  return !!await reuse(item)
 }

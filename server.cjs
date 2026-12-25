@@ -7,7 +7,7 @@ const {SogniClient}=require('@sogni-ai/sogni-client')
 const {assertIncluded,assertActive}=require('./plan-guard.mjs')
 const models=require('./web/models.json')
 const {render,extension,sequencePlan,sourceWindow}=require('./engine.mjs')
-const {prepareShot,needsSilence,finishMovie}=require('./web/stitch.js')
+const {prepareShot,needsSilence,finishMovie,closingFrame,checkPart}=require('./web/stitch.js')
 const {createArchive,mimeTypes,storage}=require('./archive.cjs')
 const dir=path.resolve(process.env.DATA_DIR||'data'),db=dir+'/queue.json',ff=process.env.FFMPEG||'/ffmpeg'
 fs.mkdirSync(dir+'/gallery',{recursive:true})
@@ -132,15 +132,16 @@ async function stitch(root,plan,signal,j){
  const offsets=timeline(j,plan),smooth=j.smooth!==false
  const parts=[]
  try{
-  let list=''
+  let list='',canvas
   for(const [i,duration] of plan.entries()){
    const input=root+'/'+i+'.mp4',name='part'+i+'.mov',output=root+'/'+name
-   const options={offset:offsets[i],continuous:smooth&&j.continuous===true,previous:smooth?parts[i-1]:null,previousSeconds:plan[i-1]}
+   const options={canvas,offset:offsets[i],continuous:smooth&&j.continuous===true,previous:smooth?parts[i-1]:null,previousSeconds:plan[i-1]}
    parts.push(output)
    try{await exec(ff,['-y',...prepareShot(input,duration,output,options)],{signal})}catch(e){
     if(signal.aborted||!needsSilence(e.stderr))throw e
     await exec(ff,['-y',...prepareShot(input,duration,output,{...options,silent:true})],{signal})
    }
+   canvas=await checkPart(await fs.openAsBlob(output),duration,i,canvas)
    list+='file '+name+'\nduration '+duration+'\n'
   }
   const manifest=root+'/segments.txt'
@@ -296,9 +297,14 @@ async function processQueue(apiKey,queue,beforeSubmit){
  const work={...j,refs,board:j.board?.map((b,k)=>({...b,file:b.clip===i?fs.readFileSync(root+'/asset'+(j.refs.length+k)):undefined}))}
  const sync=()=>{if(!signal.aborted){j.approval=work.approval;j.waitingReason=work.waitingReason}j.remote=work.remote;j.projectId=work.projectId;j.projectShot=work.projectShot;persist()}
  const blob=await render(work,i,client,async()=>{
- fs.rmSync(root+'/guide.jpg',{force:true})
- await exec(ff,['-loglevel','error','-y','-ss',String(plan[i-1]+(timeline(j,plan)[i-1]-1)/24),'-i',root+'/'+(i-1)+'.mp4','-frames:v','1',root+'/guide.jpg'])
- return fs.readFileSync(root+'/guide.jpg')
+ const guide=root+'/guide.png'
+ const end=plan[i-1]+timeline(j,plan)[i-1]/24
+ try{
+  fs.rmSync(guide,{force:true})
+  await exec(ff,['-y',...closingFrame(root+'/'+(i-1)+'.mp4',end,guide)],{signal})
+  if(!fs.existsSync(guide))throw Error('Shot '+i+' ends before its closing frame.')
+  return fs.readFileSync(guide)
+ }finally{fs.rmSync(guide,{force:true})}
  },sync,apiKey,cutVideo,downloadWorkflow,(phase,percent)=>{
   if(signal.aborted)return
   j.phase=phase;j.percent=percent;message='Job '+j.id+' · '+phase

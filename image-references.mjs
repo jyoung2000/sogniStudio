@@ -1,3 +1,5 @@
+import {imageRole} from './h3.mjs'
+
 // Direct Projects API only. The SDK's default context image limit is NOT a
 // capability flag. Only auto-bind for workflows that consume these inputs.
 const specs=new Map()
@@ -93,6 +95,17 @@ export function bindImageReferences(modelId,params,refs,prompt='',personaText=''
   if(!indices.length)throw Error('Attach a reference photo for '+tag+'.')
   labels.set(tag,p.name+' (reference '+indices.join(', ')+')')
  }
- const text=[prompt,personaText].filter(Boolean).join('\n').replace(/@[\w-]+/g,tag=>labels.get(tag)||tag)
+ // Honor the order actually submitted, including reordered advanced
+ // options. Plain, unassigned photo edits retain their original wording.
+ const roles=images.map(tag=>photos.find(a=>a.tag===tag)?.role)
+ const direction=[]
+ if(roles.some(role=>['Visual style','Composition','Setting','Prop','Wardrobe'].includes(role))){
+  roles.forEach((role,i)=>{
+   if(!role||!['Visual style','Composition','Setting','Prop','Wardrobe','Character A','Character B','Character C','Separate subject'].includes(role))return
+   direction.push('Image '+(i+1)+' ('+role+'): '+imageRole(role)[1]+'.')
+  })
+  if(roles.includes('Visual style'))direction.push('Transfer the rendering technique across the entire frame. Exclude people, objects, lettering and layout from the style reference. Keep identities distinct. No collage or split screen.')
+ }
+ const text=[prompt,personaText,...direction].filter(Boolean).join('\n').replace(/@[\w-]+/g,tag=>labels.get(tag)||tag)
  return {params:bound,prompt:text===prompt?undefined:text}
 }

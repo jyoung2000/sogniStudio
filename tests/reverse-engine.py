@@ -181,6 +181,9 @@ def exercise(page, tmp):
         const out=await run({file:image})
         assert(out.frames===1 && out.media==='image' && !out.duration && !out.identity && out.calls===2,'incorrect image response')
         assert(await colors()==='x','unexpected pixels')
+        assert(out.width===2048&&out.height===128&&out.palette[0]==='#0000ff','lost composition or palette')
+        assert(requests.every(({brief})=>brief.composition.aspectRatio===16 &&
+            brief.composition.grid3x3RowMajor.every(cell=>cell==='#0000ff')),'analysis missing from a pass')
         for(const [type,pattern] of [['missing',/observation/],['count',/incomplete/],['tag',/tag/],['cancel',/AbortError/]]){
             window.controller=new AbortController()
             fail=type

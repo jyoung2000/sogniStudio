@@ -48,10 +48,10 @@ async function encoder(wasm,path,blobs){
  }
  return {fs,run}
 }
-async function prepare(wasm,file,duration,last,previousSeconds,offset,continuous){
+async function prepare(wasm,file,duration,last,previousSeconds,offset,continuous,canvas){
  const inputs=[{name:'input.mp4',data:file}]
  if(last)inputs.push({name:'previous.mov',data:last.data})
- const options={mobile:true,continuous,offset,previous:last&&'/raw/previous.mov',previousSeconds}
+ const options={mobile:true,continuous,offset,canvas,previous:last&&'/raw/previous.mov',previousSeconds}
  const {fs,run}=await encoder(wasm,'/raw',inputs)
  const input='/raw/input.mp4',name='part.mov',output=blobOutput(fs,name)
  try{run(prepareShot(input,duration,name,options))}catch(e){
@@ -68,35 +68,36 @@ onmessage=async ({data})=>{
    const fs=core.FS
    fs.mkdir('/raw')
    fs.mount(fs.filesystems.WORKERFS,{blobs:[{name:'input.mp4',data:data.lastFrame}]},'/raw')
-   if(!Number.isFinite(data.seconds)||data.seconds<5||data.seconds>15.09)throw Error('Invalid shot duration.')
-   if(core.exec('-loglevel','error','-threads','1','-filter_threads','1','-protocol_whitelist','file','-f','mov',
-    '-enable_drefs','0','-use_absolute_path','0','-ss',String(data.seconds-1/24),
-    '-i','/raw/input.mp4','-map','0:V:0','-map_metadata','-1','-an',
-    '-threads','1','-c:v','png','-fps_mode','passthrough','-frames:v','1','-f','image2','frame%04d.png'))throw Error('Closing frame extraction failed.')
-   const bytes=fs.readFile('frame0001.png')
+   if(core.exec(...closingFrame('/raw/input.mp4',data.seconds,'guide.png')))throw Error('Closing frame extraction failed.')
+   let bytes
+   try{bytes=fs.readFile('guide.png')}catch{throw Error('The previous clip ends before the requested closing frame.')}
    if(!bytes.length)throw Error('No closing frame available.')
    postMessage({frame:new Blob([bytes],{type:'image/png'})})
    return
   }
   const files=data.files||data
-  const durations=data.durations||files.map(()=>15)
+  const durations=data.local?localPlan(data.durations):data.durations||files.map(()=>15)
   if(files.length<1||files.length>40||files.length!==durations.length||
-     durations.some(s=>!Number.isInteger(s)||s<5||s>15))throw Error('Invalid shot durations.')
+     (!data.local&&durations.some(s=>!Number.isInteger(s)||s<5||s>15)))throw Error('Invalid shot durations.')
   const wasm=await WebAssembly.compile(await (await fetch('ffmpeg-core.wasm')).arrayBuffer())
   const parts=[]
-  let list=''
+  let list='',canvas,elapsed=0
   for(const [i,duration] of durations.entries()){
    postMessage({status:'Preparing shot '+(i+1)+' of '+files.length})
    const name='part'+i+'.mov'
-   parts.push({name,data:await prepare(wasm,files[i],duration,data.smooth===false?null:parts[i-1],durations[i-1],data.offsets?.[i],data.continuous===true&&data.smooth!==false)})
+   parts.push({name,data:await prepare(wasm,files[i],duration,data.smooth===false?null:parts[i-1],durations[i-1],data.offsets?.[i],data.continuous===true&&data.smooth!==false,canvas)})
+   canvas=await checkPart(parts[i].data,duration,i,canvas)
    files[i]=null // Drop the worker's input reference once its part is ready.
-   list+='file /parts/'+name+'\nduration '+duration+'\n'
+   const start=elapsed
+   elapsed+=Math.round(duration*24)
+   const micros=Math.round(elapsed*1e6/24)-Math.round(start*1e6/24)
+   list+='file /parts/'+name+'\nduration '+(micros/1e6).toFixed(6)+'\n'
   }
   postMessage({status:'Joining '+files.length+' shot(s)'})
   const {fs,run}=await encoder(wasm,'/parts',parts)
   fs.writeFile('list.txt',list)
   const movie=blobOutput(fs,'final.mp4')
-  run(finishMovie('list.txt',durations.reduce((a,b)=>a+b,0),'final.mp4',true))
+  run(finishMovie('list.txt',elapsed/24,'final.mp4',true))
   postMessage({data:movie()})
  }catch(e){postMessage({error:String(e)})}
 }

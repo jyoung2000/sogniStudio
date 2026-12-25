@@ -15,16 +15,31 @@ export function timeline(j,plan){
   Math.min(duplicate,frameCount(seconds)-24*seconds):0)
 }
 
-export const takeDirection='Direct one uninterrupted take. No establishing shot after the first beat. No fade, cut, pause or camera reset unless requested. End each nonfinal scene with a short sentence describing the exact pose, prop positions, motion vector and camera movement still underway. Open the next scene a fraction of a second later. Preserve lens, lighting, ambient bed, musical tempo and voice across boundaries. Resolve the action only once, at the end.'
+export const takeDirection='Direct one uninterrupted take. No establishing shot after the first beat. No fade, cut, pause or camera reset unless requested. Match the outgoing pose, prop positions, motion vector and camera movement to the next opening. Open the next scene a fraction of a second later. Preserve lens, lighting, ambient bed, musical tempo and voice across boundaries. Resolve the action only once, at the end.'
 
-function exitState(text){
+// Respect intentional edits in a source timeline. An action-only donor
+// still allows the director to choose the camera and the cuts.
+export function followsSource(refs,model){
+ return refs?.some(a=>a.timeline&&(/controlnet/.test(model)||['Scene structure','Character and action'].includes(a.role)))
+}
+export const sourceDirection='Follow the source timing and intentional cuts. Match the outgoing pose, camera and motion across continuous action only. At a cut, use the new source framing and blocking.'
+
+// Explicit handoffs are editable and survive history and library sync as
+// plain text. Never turn an outgoing line of speech into a second performance.
+export function safeExit(value){
+ return typeof value==='string'&&value.length<=320&&
+  !/[\r\n"“”«»「」『』<>]|(?:^|\s)['‘].+['’]|\(S\d+\b|^(?:Beat \d+|Sound|Score|Summary|Exit):/i.test(value)
+}
+export function exitState(text){
+ const explicit=text.match(/^Exit:[ \t]*(.+)$/im)
+ if(explicit)return safeExit(explicit[1])?explicit[1].trim():''
  const lines=text.split('\n').filter(l=>!/^(Sound|Summary|Score):/i.test(l))
  const last=lines.join(' ').trim().split(/(?<=[.!?])\s+/).at(-1)
- return last&&last.length<=320&&!/["“”]|<\/?d>|\(S\d+\)/i.test(last)?last:''
+ return safeExit(last)?last:''
 }
 // An unnumbered paragraph per clip is also a timed draft. Don't split
 // arbitrary sentences, quotes or the sound cues of a single scene.
-function paragraphs(text,count){
+export function paragraphs(text,count){
  const parts=text.trim().split(/\n\s*\n/).map(s=>s.trim())
  if(parts.length===count&&parts.every(s=>!/^(Summary|Sound|Score):/i.test(s)&&
    (s.match(/["“”]/g)||[]).length%2===0))return parts
@@ -33,10 +48,12 @@ export function continuousAction(j,i,plan,beats){
  const start=plan.slice(0,i).reduce((a,b)=>a+b,0),end=start+plan[i]
  const total=plan.reduce((a,b)=>a+b,0),last=i===plan.length-1
  const scenes=beats||(j.promptMode==='whole'?paragraphs(j.shots[0],plan.length):j.shots)
- const previous=scenes&&i&&scenes[i-1]?exitState(scenes[i-1]):''
- const opening=i?'Already in motion. Continue immediately with the same velocity, eyeline, grips, camera path, lens and light. Keep ambience, voice and score flowing without restarting.':'Begin one uninterrupted take.'
- const closing=last?'Resolve the final action.':'Stay in motion through the last frame. No fade, stop or conclusion.'
- const direction=[`Seconds ${start}–${end} of ${total}.`,opening,previous&&'Initial state only, do not replay: '+previous,closing].filter(Boolean)
+ const prior=scenes?.slice(0,i).findLast(s=>s.trim())
+ const previous=prior?exitState(prior):''
+ const source=followsSource(j.refs,j.model)
+ const opening=source?sourceDirection:i?'Continue immediately with the same velocity, eyeline, grips, camera path, lens and light. Keep ambience and voice flowing without restarting.':'Begin one uninterrupted take.'
+ const closing=last?'Respect the requested ending.':source?'End at the corresponding source frame.':'Carry the action or deliberate hold through the last frame. No premature fade or conclusion.'
+ const direction=[`Seconds ${start}–${end} of ${total}.`,opening,previous&&(source?'Prior state for uninterrupted action only: ':scenes[i-1]?'Initial state only, do not replay: ':'Last known state, advance from the current frame without resetting: ')+previous,closing].filter(Boolean)
  if(scenes){
   // Inherit explicit audio direction when a later beat omits it.
   for(const cue of ['Sound','Score']){

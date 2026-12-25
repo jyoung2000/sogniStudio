@@ -54,6 +54,7 @@ with sync_playwright() as runner:
       await img.decode()
       assert(pictures.length===1&&img.src.startsWith('data:image/jpeg;base64,')&&
         img.width===1024&&img.height===512,'Expected a single reduced JPEG')
+      assert(brief.reference.palette[0]==='#ffffff','Transparent image needs a white matte')
       async function invalid(changes){
         try{await analyzeStyle({...input,...changes})}catch{return}
         throw Error('Invalid input was accepted')
@@ -67,6 +68,16 @@ with sync_playwright() as runner:
         await invalid({})
         assert(calls.length===before+1,'Invalid output automatically retried')
       }
+      result='Use blue-black shadows and broken strokes.'
+      const ctx=canvas.getContext('2d')
+      ctx.fillStyle='#102040'
+      ctx.fillRect(0,0,canvas.width,canvas.height)
+      const preview=await new Promise(ok=>canvas.toBlob(ok))
+      await analyzeStyle({...input,preview})
+      const comparison=calls.at(-1).messages[1].content
+      const measured=JSON.parse(comparison[0].text)
+      assert(comparison.filter(p=>p.type==='image_url').length===2,'Missing test for comparison')
+      assert(measured.previousTest.palette[0]==='#102040'&&measured.reference.palette[0]==='#ffffff','Mixed up style and test')
       const before=calls.length
       controller.abort()
       await invalid({})

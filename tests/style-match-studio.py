@@ -105,6 +105,9 @@ def exercise(browser, url, bundle, mobile):
     expect(loc('#styleCaptureApprove')).to_be_visible()
     expect(loc('#styleCaptureNotes')).to_have_value(TEXT)
     assert page.evaluate("document.querySelector('#styleCaptureRight img').naturalWidth===1024")
+    click('#styleCaptureAdjust summary')
+    click('#styleCaptureMatch')
+    expect(loc('#styleCaptureApprove')).to_be_visible()
     page.fill('#styleCaptureNotes', EDIT)
     expect(loc('#styleCaptureApprove')).not_to_be_visible()
     click('#styleCaptureRetry')
@@ -125,12 +128,15 @@ def exercise(browser, url, bundle, mobile):
         analyses = page.evaluate('analyses')
         digest = list(hashlib.sha256((ROOT/'web/style-stock.webp').read_bytes()).digest())
         calls = page.evaluate('edits')
-        assert len(calls) == 2
-        for (prompt, actual), expected in zip(calls, [TEXT, EDIT]):
+        assert len(calls) == 3
+        for (prompt, actual), expected in zip(calls, [TEXT, TEXT, EDIT]):
             assert prompt.endswith(expected) and actual == digest
     else:
-        assert edits == [{'notes': TEXT}, {'notes': EDIT}]
-    assert len(analyses) == 1
+        assert edits == [{'notes': TEXT}, {'notes': TEXT}, {'notes': EDIT}]
+    assert len(analyses) == 2
+    comparison = analyses[1]['messages'][1]['content']
+    assert len([p for p in comparison if p['type'] == 'image_url']) == 2
+    assert 'private.png' not in str(comparison)
     content = analyses[0]['messages'][1]['content']
     assert len([part for part in content if part['type'] == 'image_url']) == 1
     assert 'private.png' not in str(content)

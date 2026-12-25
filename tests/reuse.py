@@ -44,6 +44,11 @@ const network=window.fetch.bind(window)
 window.inputs=[]
 window.fetch=async(url,init)=>{
  if(url==='/archive/status')return Response.json({enabled:false,items:[]})
+ if(url==='/assets/upload'){
+  if(init.method!=='POST'||!(init.body instanceof Blob)||new Headers(init.headers).get('x-takechain')!=='1')
+   throw Error('Invalid local asset upload')
+  return Response.json({ok:true})
+ }
  if(url==='/add'||url==='/status'){
   const rows=await queue(url==='/add'?jobs=>{
    const form=init.body,job=JSON.parse(form.get('job'))
@@ -166,6 +171,7 @@ def exercise(browser, url, mobile):
     page.fill('#identity', 'Keep the copper suit and blue sky')
     click('[data-shape=portrait]')
     expect(loc('#shape')).to_have_js_property('selectedIndex', 1)
+    page.uncheck('#continuous')
     page.uncheck('#pin')
     click('#openWriter')
     page.select_option('#genre', 'Cinematic')

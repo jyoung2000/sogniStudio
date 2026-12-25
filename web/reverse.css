@@ -56,3 +56,6 @@ html:has(#reverseDialog[open]){overflow:hidden}
  #reverseDialog{overflow:auto;max-height:98vh;max-height:98dvh}
  #reverseBody{overflow:visible}
 }
+#reversePalette{display:flex;gap:4px;margin:12px 0;overflow:hidden;border-radius:8px}
+#reversePalette span{flex:1;height:22px;border:1px solid #8884}
+#reverseStillHint{margin:10px 0}

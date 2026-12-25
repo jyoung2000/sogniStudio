@@ -35,6 +35,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
     </div>
    </div>
    <div id="reverseSetup" hidden>
+    <small id="reverseStillHint">For a closer match, use the source as a reference. Qwen Edit can keep the original layout while applying your changes.</small>
     <small id="reverseTarget"></small>
     <small id="reverseWarning" hidden></small>
     <div id="reverseVideo" hidden>
@@ -60,6 +61,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
    <div id="reverseReview" hidden>
     <div class="spread"><h2>Edit prompt</h2><button id="reverseAdjust" class="link">Adjust & retry</button></div>
     <small id="reverseSummary"></small>
+    <div id="reversePalette" hidden aria-label="Sampled colors"></div>
     <details id="reverseDetails">
      <summary>Director’s observations</summary>
      <div class="row" id="reverseScrub" hidden>
@@ -159,6 +161,7 @@ export function setupReverse({run,apply,save,flash,locked,target}){
   function ready(){
    if(source?.viewer!==viewer)return
    $('Video').hidden=!video
+   $('StillHint').hidden=video
    $('Attach').checked=video&&viewer.duration>=2
    $('Warning').hidden=!video||viewer.duration>=5
    if(video&&viewer.duration<5)$('Warning').textContent=viewer.duration<2?
@@ -279,6 +282,16 @@ export function setupReverse({run,apply,save,flash,locked,target}){
   const {shots,identity,duration,frames}=result
   const plan=duration?shotPlan(duration):null
   $('Summary').textContent=count(frames,'frame')+' analyzed · '+count(shots.length,'prompt')+' · '+target(result.media,opts.attach).name
+  const palette=$('Palette')
+  palette.hidden=!result.palette?.length
+  palette.replaceChildren(...(result.palette||[]).map(color=>{
+   const sample=document.createElement('span')
+   sample.style.backgroundColor=color
+   sample.title=color
+   sample.setAttribute('aria-label',color)
+   sample.setAttribute('role','img')
+   return sample
+  }))
   observations(result,opts)
   $('Fields').replaceChildren()
   function field(name,value,rows){

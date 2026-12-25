@@ -142,6 +142,13 @@ def exercise(page, root, tmp):
     expect(loc('.asset .tag')).to_have_text('@image1')
     expect(loc('.asset')).not_to_contain_text('sketch.png')
     assert loc('.asset img').evaluate('img=>img.complete&&img.naturalWidth>0')
+    expect(loc('#elementMap')).to_contain_text('@image1 · Composition')
+    page.set_input_files('#refs', photo)
+    expect(loc('.asset')).to_have_count(2)
+    click('#editRoles')
+    loc('#purposeOptions .roleChoices').nth(1).get_by_role('button', name='Visual style', exact=True).click()
+    click('#closePurpose')
+    expect(loc('#elementMap')).to_contain_text('@image2 · Visual style')
     assert not errors and not page.evaluate('unexpected'), (errors, page.evaluate('unexpected'))
     print('PASS · Reverse editor into Create and saved prompts, queued source offset and opt-in model isolation')
 

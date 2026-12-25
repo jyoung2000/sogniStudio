@@ -54,7 +54,7 @@ export function validateReferences(refs){
   throw Error('Use 2–15 second videos, 15 seconds combined.')
 }
 export const isControl=id=>id==='minimax-h3-ref2va-fp8_v2v_controlnet'
-import {isTextSequence,continuationModel,continuousAction,frameCount} from './continuity.mjs'
+import {isTextSequence,continuationModel,continuousAction,frameCount,timeline} from './continuity.mjs'
 export {isTextSequence}
 // The queued reference remains whole. Each SDK call gets a fresh cut at the
 // cumulative offset (the two final shots can be shorter than 15 seconds).
@@ -359,7 +359,11 @@ async function request(j,i){
  }
  const pin=j.pin&&i>0,pic='<Picture '+(images.length+1)+'>'
  if(pin){defs.push(pic+' is the keyframe of [Shot 1], showing the previous closing pose.');retain.push(pic+' ([Shot 1] keyframe): fully_preserved - match framing.')}
- const points=(j.board||[]).filter(b=>b.clip===i).sort((a,b)=>a.frameIndex-b.frameIndex)
+ // Saved card times are in the finished movie. Translate to the model's
+ // frame grid only here, keeping preview, resume and reuse on the same clock.
+ const skip=timeline(j,sequencePlan(j))[i]
+ const points=(j.board||[]).filter(b=>b.clip===i)
+  .map(b=>({...b,frameIndex:b.frameIndex+skip})).sort((a,b)=>a.frameIndex-b.frameIndex)
  const timed=boardPrompt(points,images.length+Number(!!pin),replace)
  defs.push(...timed.defs)
  retain.push(...timed.retain)

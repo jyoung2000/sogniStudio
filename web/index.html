@@ -100,7 +100,7 @@
 <button id=findImages class=link>Search character images</button>
 <select id=personaPick aria-label="Add a saved persona"><option value="">Add a persona…</option></select>
 <small hidden id=elementMap></small>
-<dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Elements</h2><button class=link id=closePurpose>Done</button></div><p>Choose the same letter for multiple views of one person. Use different letters for different people. Mention the tags in your prompt to assign actions.</p><div id=purposeOptions></div></dialog>
+<dialog id=referencePurpose aria-labelledby=purposeName><div class=spread><h2 id=purposeName>Elements</h2><button class=link id=closePurpose>Done</button></div><p>Use Composition for the scene layout and Visual style for the look alone. Give different people different letters. Reuse a letter for multiple views of one person.</p><div id=purposeOptions></div></dialog>
 <div id=missingInputs></div><div id=cast></div><div id=castFiles></div>
 <div class=upload><label data-icon=image>Images<input type=file id=refs accept="image/png,image/jpeg,image/webp" multiple></label><label data-icon=film>Videos<input type=file id=videos accept=video/mp4 multiple></label><label data-icon=audio>Audio<input type=file id=audio accept="audio/*" multiple></label></div><p id=assetmsg></p><div id=assets></div><small hidden id=refHint></small></div>
 <section id=controlGuide hidden>
@@ -190,7 +190,7 @@
 <label>Continuity<select id=continuityMode><option>Match exit pose</option><option>Single continuous take</option><option>Allow hard cuts</option></select></label>
 <label>Reference priority<select id=priority><option>By assigned role</option><option>Identity first</option><option>Motion first</option><option>Setting first</option></select></label>
 </div>
-<label>Dialogue<select id=speechLock><option>Verbatim only</option><option>Keep words and speaker timing</option></select></label>
+<label>Dialogue<select id=speechLock><option>Verbatim only</option><option>Keep words and speaker timing</option><option>Write new dialogue</option></select></label>
 
 </details>
 <details id=writerMore><summary>Vision &amp; content <span id=writerBadge></span></summary>
@@ -292,7 +292,22 @@
 <div class=backupFilters hidden><button data-saved=all aria-pressed=true>All</button><button data-saved=image aria-pressed=false>Images</button><button data-saved=video aria-pressed=false>Videos</button></div>
 <div id=backupFiles></div><button id=moreFiles hidden>Show more</button>
 </article>
-<article><div class=cardtitle data-icon=film><h2>Join local clips</h2></div><p>Pick up to forty 15-second MP4s with audio. Files are joined in filename order.</p><input id=local type=file accept=video/mp4 multiple><button id=join>Join clips</button></article></section><section id=settings hidden>
+<article id=localAssembly><div class=cardtitle data-icon=film><h2>Join local clips</h2></div>
+<p>Combine up to 40 MP4s on this device, with or without audio. Each clip can run up to 10 minutes, with 20 minutes total. The first clip sets the canvas.</p>
+<input id=local type=file accept=video/mp4 multiple aria-label="Choose MP4 clips">
+<ol id=localOrder aria-label="Playback order"></ol>
+<div id=localOptions hidden>
+<label for=localTransition>Between clips</label>
+<select id=localTransition>
+<option value=match>Continuous action · smooth audio</option>
+<option value=cut>Direct cut</option>
+<option value=blend>Four-frame dissolve</option>
+</select>
+</div>
+<p id=localStatus role=status></p>
+<button id=join class=primary disabled>Join clips</button>
+<button id=stopJoin hidden>Cancel export</button>
+</article></section><section id=settings hidden>
 <div class="spread pageTitle"><h1>Settings</h1><button id=closeKey class=link>Done</button></div>
 <div class=preferenceGroup><article id=keyPanel>
 <div class=spread><h2>Sogni API key</h2><button class=link id=clearKey>Clear key</button></div>

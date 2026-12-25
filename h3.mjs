@@ -25,7 +25,7 @@ export function sceneParts(text) {
   const body=[], sound=[], score=[], synopsis=[]
   for (const line of text.split('\n')) {
     const cue=line.match(/^(Sound|Score|Summary):\s*(.+)$/i)
-    if (!cue) body.push(line)
+    if (!cue) body.push(line.replace(/^Exit:\s*/i,'At the end of this interval, match this visible state: '))
     else ({score,sound,summary:synopsis})[cue[1].toLowerCase()].push(cue[2].trim())
   }
   if(!body.join('').trim()) throw Error('Describe a visible action before Sound or Score.')
@@ -66,7 +66,7 @@ export function framePrompt(params,job) {
 }
 
 export const roles={
-  image:['Character A','Character B','Character C','Separate subject','Prop','Wardrobe','Setting','Visual style'],
+  image:['Character A','Character B','Character C','Separate subject','Prop','Wardrobe','Setting','Composition','Visual style'],
   video:['Motion','Camera movement','Character and action','Scene structure'],
   audio:['Audio','Voice','Rhythm','Sound effects']
 }
@@ -76,7 +76,8 @@ export function newImageRole(assets) {
 
 export function imageRole(role) {
   switch(role) {
-    case 'Visual style':return ['weak_reference','palette, contrast and texture only. Keep the cast and layout of the target scene']
+    case 'Composition':return ['fully_preserved','crop, viewpoint, subject placement, silhouette and depth. Preserve the scene except for requested changes']
+    case 'Visual style':return ['weak_reference','palette, contrast, medium, mark-making, edges and texture only. Keep the cast and layout of the target scene']
     case 'Setting':return ['fully_preserved','the location, layout and light direction only. Exclude incidental people']
     case 'Wardrobe':return ['attribute_transfer','garment cut, material and colors on the intended wearer. Keep the wearer’s own face']
     case 'Prop':return ['fully_preserved','the object’s shape, proportions, markings and materials only']

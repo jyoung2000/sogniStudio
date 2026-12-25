@@ -47,7 +47,8 @@ def exercise(browser):
       const input=document.querySelector('#start')
       const ui=window.ui=setupStyleCapture({
         locked:()=>!!s.locked,flash:message=>s.message=message,
-        async analyze({file,feedback,prior,signal}){
+        async analyze({file,feedback,prior,signal,preview}){
+          if(feedback&&!(preview instanceof Blob))throw Error('Missing previous test')
           s.calls.push(['analyze',file.name,feedback,prior])
           s.signal=signal
           if(s.fail==='analysis')throw Error('Analysis failed')

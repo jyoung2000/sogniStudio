@@ -1,5 +1,7 @@
 # Takechain Studio 0.39
 
+**Source preview** — Build this checkout to try [longer local edits](#join-local-clips), [shot handoffs](#make-a-continuous-minute) and [visual style comparison](#match-a-style-from-a-picture). The signed 0.39 downloads predate these changes.
+
 <img alt="Video opens on Reference to video with model coverage visible" src="docs/create.png" width="290"> <img alt="Choose Add to queue or Generate now below the prompt" src="docs/prompt.png" width="290">
 
 On Unraid, use the [0.39 installer](#unraid). For local Docker Compose, run `docker compose up -d --build`, [set the Studio password](#docker) and open [localhost](http://127.0.0.1:8080). For Android builds, run `npm ci` and `bash bundle.sh` before following the build instructions below.
@@ -118,8 +120,9 @@ Takechain checks the latest 100 completed render entries from up to seven days, 
 
 1. Select **1 min** and leave **Continuous take** on. H3 generates four clips. With **Text to video**, the first clip uses your chosen H3 text model. Later clips use its matching image-to-video variant with the last visible frame as the opening image. Unlimited only checks both models. Turn the option off to keep text-only generation throughout.
 2. For the strongest character anchor, choose **References → Search character images** or upload your own. Choose one or more views of the same person as **Character A** and use **Character B** for a second person. Tap a reference tag to insert it. H3 Reference keeps the photos throughout and uses a keyframe at frame 1 to carry the closing pose. H3 Control follows the original source timeline.
-3. Describe the action and where it ends. Under **Screenwriter**, choose **Write 4 shot prompts**. Check that the final pose and camera motion of each scene lead into the next. The renderer carries the previous final sentence as starting context when suitable and inherits explicit sound and score cues. For manual timing, use one paragraph per clip separated by blank lines, numbered Beat lines, or Per shot.
-4. Review the full export in Gallery. Each clip is generated separately and visual or sound drift can still occur. Already queued videos keep their original settings.
+3. Describe the action and where it ends. Under **Screenwriter**, choose **Write 4 shot prompts**. Check that the final pose and camera motion of each scene lead into the next. A line such as `Exit: The left hand holds the red latch at shoulder height. The camera keeps moving right.` sets the next clip’s starting state. Keep speech out of this line. Without it, Takechain uses the last suitable sentence. Later beats inherit sound and score cues until you change them. For manual timing, use one paragraph per clip separated by blank lines, numbered Beat lines, or Per shot.
+4. Choose **Preview H3 prompts** to check each time range locally. The preview flags possible repeated actions, crowded dialogue, speaker changes and missing handoffs. Timed images stay on the finished movie’s clock even when Takechain trims a repeated opening frame.
+5. In Gallery, open **Review joins** to check the last and first frames. Each clip is generated separately and visual or sound drift can still occur. Already queued videos keep their original settings.
 
 **Screenwriter → Web search** finds Wikipedia articles. Select **Use in script** to include an excerpt in the current writing and storyboard requests. Remove selected sources with ×. The Images option searches Wikipedia and Wikimedia Commons. Open the linked source to check usage rights. Choose **Add reference** to copy approved imagery into the draft. Normal reference storage and vision settings apply. The searches send the entered terms to those providers without your Sogni key or draft. **Search DuckDuckGo** opens a wider web or image search in your browser. Results there require manual selection and upload.
 
@@ -146,6 +149,8 @@ Choose **Create → Video → Reference to video**, attach a photo or persona, d
 
 **Camera & continuity** controls creative latitude, camera movement, action detail, character consistency, continuity, reference priority and speech. These guide the writing model. Explicit quotes and speaker bindings such as `@Nova (S1) whispers [English] "Wait."` are also checked locally. Use **Elements** to assign each file a specific role. Use **Settings → Prompt learning** to opt in to sharing prior rated examples with the writer.
 
+For a multi-clip H3 draft, Screenwriter uses the actual length of each clip to pace action and leave room for reactions. Choose **Camera & continuity → Dialogue → Write new dialogue** to let it add lines. The default keeps supplied quotes. Review the editable `Exit:` lines before queuing, especially after moving a prop between hands or changing camera direction.
+
 #### Build a storyboard
 
 1. In **Storyboard**, select a clip and a panel count. **Plan with AI** uses your script, neighboring frame descriptions and enabled visual references. **Add frame** inserts a blank card locally.
@@ -153,7 +158,7 @@ Choose **Create → Video → Reference to video**, attach a photo or persona, d
 3. Upload a JPEG, PNG or WebP, or choose **Generate still**. Each generation uses one Qwen Image Edit request with up to three reference photos, prioritizing tags named in the card. With video alone it uses one sampled frame. Inspect the result and choose **Use this still** or **Discard**. Regenerating keeps your previous image until you accept the new one.
 4. **Improve prompt** receives card times and captions. Sharing the actual stills for writing is opt-in. The writing request supports up to 20 images including reference photos and sampled video frames. **Preview H3 prompts** checks the final text locally. All attached keyframe images are sent when rendering.
 5. Queue the draft. The app saves the board with the local job for **History → Reuse settings**. An unqueued board is temporary. Saved text prompts and library sync do not include board images.
-6. On a finished sequence, **Gallery → Review against script** requests a visual critique using up to 80 sampled frames. **Revise in Screenwriter** restores the draft and adds the critique to the direction for review. It does not trigger another render.
+6. On a finished sequence, **Gallery → Review against script** requests a visual critique using up to 80 sampled frames. Continuous sequences prioritize the two frames on either side of each join, including all 39 joins in a 40-clip sequence. **Revise in Screenwriter** restores the draft and adds the critique to the direction for review. It does not trigger another render.
 
 The timeline editor supports H3 Reference. The optional previous closing frame uses one of the eight keyframe slots on subsequent clips. Each clip requires distinct intermediate frames within its trimmed duration. Sogni can charge extra beyond two keyframes per clip. Check the [H3 guide](https://docs.sogni.ai/models/minimax-h3/) for availability. Text, stills and review requests can use Sparks. A visual review cannot check spoken words, sound or motion between samples. A timed image guides composition without guaranteeing exact motion.
 
@@ -279,7 +284,7 @@ The app adds the visual direction at render time to each H3 shot, supported sing
 
 1. Choose **Create → Style → Match a style**. Select a JPEG, PNG or WebP up to 32 MB. You can inspect the image and the bundled sample before sending anything.
 2. **Analyze & test** asks Screenwriter to describe the look from a reduced copy of your image. Qwen Image Edit 2511 then applies the style text to the same AI-generated sample photograph of a bicycle, using a fixed seed. Qwen receives the sample and style text. Your original stays out of the edit request. Analysis and test renders can consume plan capacity or Sparks. Stopping a request may leave a charge or a result in Sogni history.
-3. Tap either image to inspect it and switch between the original sample and your reference for comparison. Edit the style text and tap **Test again**, or describe what to change under **Refine with Screenwriter** and choose **Refine & test**. A change needs a fresh preview. Results on other subjects and generation models can vary.
+3. Tap either image to inspect it and switch between the original sample and your reference for comparison. Edit the style text and tap **Test again**, or describe what to change under **Refine with Screenwriter** and choose **Refine & test**. Choose **Match closer** to compare the test with the reference without writing feedback. Both refinement options send reduced copies of the reference and last test to Screenwriter, followed by one new Qwen test. They can use Sparks. A change needs a fresh preview. Results on other subjects and generation models can vary.
 4. Choose **Looks right**, name the style and tap **Save style**. The preset goes into **My styles** and the style text goes into **My prompts** unless you uncheck that option. The current subject prompt stays in place.
 
 ### My prompts and My styles
@@ -306,6 +311,8 @@ For older generations, Takechain compares text and media type. A saved single sh
 3. Review the estimated request count. A still uses two AI requests. Every-frame analysis waits for confirmation after counting and can use up to 31 requests. Requests may consume plan capacity or Sparks. Cancel stops further analysis. Already sent requests may still be billed.
 4. Director sends reduced stills to Sogni Intelligence and records visual observations in time order. Screenwriter converts them into editable shot prompts and continuity notes. The analysis sends no original soundtrack or MP4. Review the frame notes with the slider, change direction and try again, or edit the draft. This is a visual approximation. It cannot recover a hidden prompt, exact seed, dialogue, or guarantee identical frames.
 5. **Save prompt** stores text and timing. **Use in Create** applies the draft and attaches the source when selected. Check reference roles, aspect ratio, start and duration before queuing. A clip shorter than two seconds requires a replacement reference. Generating the draft uses the attached source media and is a separate action.
+
+To recreate a still, select **Use source as a reference in Create**. The analysis uses the image proportions, dominant colors, contrast and a 3 × 3 grid of average colors to describe the layout. In Qwen Edit, the attached image starts as **Composition**. To change the treatment, add a second image and choose **References → Elements → Visual style** for that image. The edit prompt identifies each photo by its actual input position. Check the dimensions and name the details you want to preserve. Unlike saving a text prompt, generating this edit sends the attached images to the selected model.
 
 ### Prompt learning
 
@@ -336,6 +343,15 @@ New profiles enable **Use my examples in AI requests** by default. Existing prof
 - Sogni's [recent project lookup](https://sdk-docs.sogni.ai/interfaces/ListRecentProjectsOptions.html) covers up to 100 completed renders from the last seven days, grouped by project. The lookup includes Sogni Web and other apps. Takechain leaves a minute for network delay. If the server rejects the date range, History and automatic backup each retry once with six days. A rate limit does not trigger an immediate retry. Takechain follows the available [workflow history pages](https://docs.sogni.ai/api-reference/workflows/) separately. There is no guaranteed lifetime list. Try **Find or recover a project → Find by Sogni project ID** for a known project outside the recent window. Sogni [retains generated media for about two days](https://docs.sogni.ai/api-reference/media/). A history record can outlast the file.
 - Each installation keeps a separate local project index for each verified account. It stores project IDs, delivered render IDs, model details, media type, source, render count and completion time. It omits prompts, signed links and files. Records seen on an earlier sync can remain visible when they drop out of the recent list. This index is local metadata and is not encrypted by the saved-key feature. Local Takechain jobs and personas remain accessible across account changes.
 - **Updating from 0.12**. Open **History**, clear the search and select **All sources** and **All**. Choose **Refresh history**. Previously indexed projects remain visible after account verification even if the recent list fails to refresh. The player can use an exact local backup if the original result link expires. It can also request a fresh link from Sogni while the result is available. Older records without render IDs may need a successful refresh first.
+
+### Join local clips
+
+1. In **Gallery → Join local clips**, select up to 40 MP4s. Each can run from 0.25 seconds to 10 minutes. The total limit is 20 minutes. For a longer film, save two finished sequences and select both files here. A single H3 generation sequence still has a 10-minute limit.
+2. Clips start in numeric filename order. Use the arrows to reorder them and × to remove a clip. The first clip sets the canvas. Other sizes are scaled to fit with padding. Check the total before exporting.
+3. Choose **Continuous action** for a matched move with a short audio blend, **Direct cut** for a hard transition or **Four-frame dissolve** to blend the outgoing picture into the next shot. Select **Join clips**. Canceling leaves the current order intact.
+4. Open **Review joins** under the player. Select a boundary and use **Last frame**, **First frame** or **Play join** to check it. Save the MP4 before leaving the session. Android also tries to save a copy to Movies/Takechain.
+
+Assembly and join playback run on this device without Sogni requests. The encoder converts each clip to 24 fps H.264, supplies silence for missing sound and encodes the final audio as stereo AAC. Re-encoding can change image quality. Long, high-resolution films need extra memory and temporary storage. Keep the page open during a local export.
 
 ### Recreate a generation
 

@@ -30,6 +30,8 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
     <small id="styleCaptureHint" role="status"></small>
     <details id="styleCaptureAdjust">
      <summary>Refine with Screenwriter</summary>
+     <p id="styleCaptureCompareHint">Refining sends reduced copies of your reference and the last test to Screenwriter. One analysis and one test render may use Sparks.</p>
+     <button type="button" id="styleCaptureMatch">Match closer</button>
      <label for="styleCaptureFeedback">What should change?</label>
      <textarea id="styleCaptureFeedback" rows="2" maxlength="600" placeholder="Soften the shadows and bring out more grain…"></textarea>
     </details>
@@ -97,12 +99,14 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
   const change=!!feedback()
   $('Retry').textContent=change?'Refine & test':'Test again'
   $('Retry').disabled=!valid()
+  $('Match').hidden=$('CompareHint').hidden=!result
+  $('Match').disabled=!valid()
   $('Approve').hidden=!approved()
   if(result)$('Sample').textContent=approved()?'Style test':'Previous test'
   $('Hint').textContent=!valid()?'Enter up to 600 characters without tags or links.':
     change?'Test the refinement to review it before saving.':
     approved()?'':'Test this prompt before saving it.'
-  $('Cost').textContent=change?'Refining sends your image and feedback to Sogni. One analysis and one test render may use Sparks.':
+  $('Cost').textContent=change?(result?$('CompareHint').textContent:'Refining sends the reference and your feedback to Sogni. Two requests may use Sparks.'):
     'Each test asks Sogni for one image and may use Sparks.'
  }
  function compare(){
@@ -175,16 +179,16 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
    error(e.message)
   }finally{if(job===controller)job=null}
  }
- async function run(){
+ async function run(closer=false){
   if(job||!source||!dialog.open)return
   if(locked())return error(wait)
-  const first=view==='ready',change=feedback(),rewrite=first||!!change
+  const first=view==='ready',change=feedback(),rewrite=first||!!change||closer
   const controller=job=new AbortController(),signal=controller.signal
   let notes=edited()
   show('working',rewrite?'1 of 2 · Screenwriter is reading the style…':'Testing on the sample photo…')
   try{
    if(rewrite){
-    notes=(await analyze({file:source.file,prior:notes,feedback:change,signal})).trim()
+    notes=(await analyze({file:source.file,preview:result?.blob,prior:notes,feedback:change,signal})).trim()
     signal.throwIfAborted()
     if(!notes||notes.length>600)throw Error('Screenwriter returned an unusable style. Try again.')
     $('Progress').textContent='2 of 2 · Testing on the sample photo…'
@@ -199,7 +203,7 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
    const preview=await load(blob,'Sample photo with this style',signal)
    if(controller!==job){URL.revokeObjectURL(preview.url);return}
    if(result)URL.revokeObjectURL(result.url)
-   result={...preview,notes}
+   result={...preview,notes,blob}
    show('review')
   }catch(e){
    if(controller!==job)return
@@ -248,7 +252,8 @@ export function setupStyleCapture({analyze,test,save,locked,flash}){
  $('Zoom').onclick=()=>zoom()
  $('Compare').onclick=()=>{showStock=!showStock;compare()}
  $('Feedback').oninput=$('Notes').oninput=()=>{error('');sync()}
- $('Extract').onclick=$('Retry').onclick=run
+ $('Extract').onclick=$('Retry').onclick=()=>run()
+ $('Match').onclick=()=>run(true)
  $('Stop').onclick=()=>{
   job?.abort()
   job=null

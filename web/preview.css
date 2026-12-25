@@ -52,3 +52,15 @@ html:has(#personaPreview[open]){overflow:hidden}
  .pvHead,.pvBar,#previewDraft{padding:4px 12px}
  #previewLabel{margin:0}
 }
+#localOrder{padding:0;max-height:19rem;overflow:auto}
+#localOrder:empty{margin:0}
+#localOrder li{display:flex;align-items:center;gap:5px;padding:8px 0;border-bottom:1px solid var(--line)}
+#localOrder span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
+#localOrder button{width:40px;height:42px;flex:none;padding:0;font-size:18px}
+#localStatus{font-variant-numeric:tabular-nums}
+#gallery .joinInspector{margin:10px 0}
+#gallery .joinInspector summary{font-weight:600;color:#1668dc}
+#gallery .joinInspector div{display:flex;gap:6px;margin-top:8px}
+#gallery .joinInspector button{flex:1;font-size:13px;min-height:44px;padding:6px}
+#gallery .joinInspector select{max-width:100%}
+#h3Requests .scriptNote{background:#fff5df;border-radius:10px;color:#794709;padding:10px}
